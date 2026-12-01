@@ -17,15 +17,24 @@ from bulut_db import bulut_oku, bulut_yaz
 # 1. CANLI UYGULAMA & OYUN ÖNİZLEME (CLAUDE ARTIFACTS / CANVAS)
 # ==============================================================================
 def canli_html_bloklarini_bul(metin: str) -> list[str]:
-    """Asistan yanıtındaki çalışabilir ```html ... ``` bloklarını çıkarır."""
-    if not metin or "```" not in metin:
+    """Asistan yanıtındaki çalışabilir HTML/CSS/JS bloklarını çıkarır (hem ```html hem çıplak <!DOCTYPE html>)."""
+    if not metin:
         return []
-    bloklar = re.findall(r"```(?:html|HTML)\s*\n(.*?)```", metin, flags=re.DOTALL)
     gecerli = []
-    for b in bloklar:
-        temiz = b.strip()
-        if len(temiz) >= 80 and any(tag in temiz.lower() for tag in ["<html", "<body", "<canvas", "<script", "<style", "<div", "<svg"]):
-            gecerli.append(temiz)
+    # 1. Standart ```html ... ``` veya HTML içeren herhangi bir ``` ... ``` bloğu
+    for lang, icerik in re.findall(r"```([a-zA-Z0-9_-]*)\s*\n(.*?)```", metin, flags=re.DOTALL):
+        temiz = icerik.strip()
+        if len(temiz) < 80:
+            continue
+        low = temiz.lower()
+        if lang.lower() in ("html", "htm") or "<!doctype html" in low or ("<html" in low and "</html>" in low):
+            if any(tag in low for tag in ["<html", "<body", "<canvas", "<script", "<style", "<div", "<svg"]):
+                gecerli.append(temiz)
+    # 2. Kod çiti olmadan doğrudan <!DOCTYPE html> ... </html> yazıldıysa
+    if not gecerli:
+        for m in re.findall(r"(<!DOCTYPE\s+html[\s\S]*?</html>)", metin, flags=re.IGNORECASE):
+            if len(m.strip()) >= 80:
+                gecerli.append(m.strip())
     return gecerli
 
 
