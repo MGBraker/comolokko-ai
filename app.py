@@ -868,7 +868,7 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
     tam_metin = ""
     son_hata = None
 
-    # 1. Google Gemini 5-Model Havuzu (Bağımsız kotalı 5 canlı model + 16384 token tavanı -> HTML oyunlar asla kesilmez!)
+    # 1. Google Gemini 5-Model Havuzu (Gerçek zamanlı SSE akışı + 16384 token tavanı!)
     gemini_key = _gizli_anahtar_oku("GEMINI_API_KEY")
     if gemini_key:
         for g_model in [
@@ -884,6 +884,7 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
                     "messages": api_mesajlar,
                     "temperature": 0.35,
                     "max_tokens": max(max_tokens, 8192),
+                    "stream": bool(stream),
                 }
                 if g_model in ("gemini-3.8-flash", "gemini-3-flash-preview"):
                     g_body["reasoning_effort"] = "low"
@@ -894,15 +895,38 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
                         "Content-Type": "application/json",
                         "Authorization": f"Bearer {gemini_key}",
                     },
+                    stream=bool(stream),
                     timeout=60 if gorseller_b64 else 45,
                 )
                 if r.status_code == 200:
-                    aday = r.json()["choices"][0]["message"]["content"]
-                    if aday and aday.strip():
-                        tam_metin = aday
-                        break
+                    if stream:
+                        def _gemini_canli_akis(resp_obj=r):
+                            try:
+                                for raw_line in resp_obj.iter_lines(decode_unicode=True):
+                                    if not raw_line or not raw_line.startswith("data:"):
+                                        continue
+                                    d_str = raw_line[5:].strip()
+                                    if d_str == "[DONE]":
+                                        break
+                                    try:
+                                        chunk_j = json.loads(d_str)
+                                        delta = chunk_j.get("choices", [{}])[0].get("delta", {}).get("content", "")
+                                        if delta:
+                                            yield delta
+                                    except Exception:
+                                        pass
+                            finally:
+                                resp_obj.close()
+                        return _gemini_canli_akis()
+                    else:
+                        aday = r.json()["choices"][0]["message"]["content"]
+                        if aday and aday.strip():
+                            tam_metin = aday
+                            break
                 else:
                     son_hata = RuntimeError(f"Gemini {g_model}: HTTP {r.status_code}")
+                    if stream:
+                        r.close()
             except Exception as e:
                 son_hata = e
 
@@ -3672,39 +3696,93 @@ if kullanici_girdisi:
     # SENARYO 2: METİN / KOD / DOSYA / CANLI İNTERNET ARAMALI ZEKİ YANIT
     # --------------------------------------------------------------------------
     with st.chat_message("assistant"):
-        canli_status = st.status("Düşünüyor...", expanded=True)
+        dusunme_kutusu = st.empty()
+
+        def _saydam_dusunme_goster(metin_durum: str = "Comolokko düşünüyor…"):
+            dusunme_kutusu.markdown(
+                f"""
+                <style>
+                    @keyframes comolokkoPulse {{
+                        0%, 100% {{ opacity: 0.38; transform: scale(0.92); }}
+                        50% {{ opacity: 1; transform: scale(1.12); }}
+                    }}
+                    @keyframes comolokkoShimmer {{
+                        0% {{ background-position: -200% 0; }}
+                        100% {{ background-position: 200% 0; }}
+                    }}
+                    .comolokko-think-glass {{
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 10px;
+                        padding: 8px 15px;
+                        border-radius: 999px;
+                        background: rgba(255, 255, 255, 0.04);
+                        backdrop-filter: blur(10px);
+                        -webkit-backdrop-filter: blur(10px);
+                        border: 1px solid rgba(255, 255, 255, 0.08);
+                        margin: 2px 0 8px 0;
+                    }}
+                    .comolokko-think-dot {{
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 50%;
+                        background: linear-gradient(135deg, #d97757, #a855f7);
+                        box-shadow: 0 0 10px rgba(217, 119, 87, 0.7);
+                        animation: comolokkoPulse 1.35s ease-in-out infinite;
+                    }}
+                    .comolokko-think-text {{
+                        font-size: 0.85rem;
+                        font-weight: 500;
+                        background: linear-gradient(90deg, rgba(244,243,239,0.45) 0%, rgba(244,243,239,0.95) 50%, rgba(244,243,239,0.45) 100%);
+                        background-size: 200% auto;
+                        -webkit-background-clip: text;
+                        -webkit-text-fill-color: transparent;
+                        animation: comolokkoShimmer 2.1s linear infinite;
+                    }}
+                </style>
+                <div class="comolokko-think-glass">
+                    <span class="comolokko-think-dot"></span>
+                    <span class="comolokko-think-text">{html.escape(metin_durum)}</span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        _saydam_dusunme_goster("Comolokko düşünüyor…")
         adim_kaydet(
             f"İstek analiz ediliyor (Mod: {st.session_state.sohbet_modu} • Model: {st.session_state.secili_model})",
-            canli_status
+            None
         )
 
         if yuklenen_dosya_objeleri:
-            adim_kaydet(f"{len(yuklenen_dosya_objeleri)} adet ekli dosya/görsel bağlama dahil edildi.", canli_status)
+            adim_kaydet(f"{len(yuklenen_dosya_objeleri)} adet ekli dosya/görsel bağlama dahil edildi.", None)
         if kaydedilen_ses_objesi is not None:
-            adim_kaydet(f"Sesli mesaj Türkçe metne çevrildi: '{kullanici_girdisi}'", canli_status)
+            adim_kaydet(f"Sesli mesaj Türkçe metne çevrildi: '{kullanici_girdisi}'", None)
 
         web_baglami = ""
         # YouTube Video & Web Link Özetleyici (URL algılanırsa otomatik altyazı/içerik çeker!)
         link_baglami, link_bilgileri = youtube_ve_link_baglami_cek(kullanici_girdisi)
         if link_baglami:
+            _saydam_dusunme_goster("Bağlantı içeriği okunuyor…")
             for lb in link_bilgileri:
-                adim_kaydet(f"Bağlantı içeriği çekildi: {lb}", canli_status)
+                adim_kaydet(f"Bağlantı içeriği çekildi: {lb}", None)
             web_baglami += "\n\n" + link_baglami
 
         if st.session_state.web_arama_aktif and web_aramasi_gerekli_mi(kullanici_girdisi):
-            adim_kaydet(f"Canlı Web Araması yapılıyor: '{kullanici_girdisi[:45]}'", canli_status)
+            _saydam_dusunme_goster("Canlı web taranıyor…")
+            adim_kaydet(f"Canlı Web Araması yapılıyor: '{kullanici_girdisi[:45]}'", None)
             bulunanlar = webde_ara(kullanici_girdisi)
             if bulunanlar:
-                adim_kaydet(f"Web'den {len(bulunanlar)} güncel kaynak çekildi.", canli_status)
+                adim_kaydet(f"Web'den {len(bulunanlar)} güncel kaynak çekildi.", None)
                 kaynak_satirlari = [f"- [{b['kaynak']}]: {b['ozet']}" for b in bulunanlar]
                 web_baglami = (
                     "\n\n[CANLI İNTERNET ARAMASI SONUÇLARI (Yanıtında bu güncel bilgileri kullan)]:\n"
                     + "\n".join(kaynak_satirlari)
                 )
             else:
-                adim_kaydet("Web araması tamamlandı, model kendi bilgi birikimiyle yanıtlıyor.", canli_status)
+                adim_kaydet("Web araması tamamlandı, model kendi bilgi birikimiyle yanıtlıyor.", None)
 
-        adim_kaydet("Yanıt akışı başlatılıyor...", canli_status)
+        adim_kaydet("Yanıt akışı başlatılıyor...", None)
 
         aktif_sistem_metni = SISTEM_PROMPTLARI.get(st.session_state.sohbet_modu, SISTEM_PROMPTLARI["Sohbet"])
         if web_baglami:
@@ -3730,7 +3808,7 @@ if kullanici_girdisi:
 
         if gorsel_ocr_metinleri and ollama_mesajlar and ollama_mesajlar[-1]["role"] == "user":
             ollama_mesajlar[-1]["content"] = model_icin_kullanici_metni
-            adim_kaydet(f"Windows 11 Yerel Türkçe OCR ile {len(gorsel_ocr_metinleri)} görseldeki sorular/metinler okundu.", canli_status)
+            adim_kaydet(f"Windows 11 Yerel Türkçe OCR ile {len(gorsel_ocr_metinleri)} görseldeki sorular/metinler okundu.", None)
 
         kullanilacak_model = st.session_state.secili_model
         baglam_boyutu = 2048 if st.session_state.turbo_hiz_modu else 4096
@@ -3752,32 +3830,46 @@ if kullanici_girdisi:
         # Önce Bilişsel Zeka & Doğrulama Katmanını (bilissel_zeka.py) kontrol et (Görsel OCR metinleri dahil!)
         kesin_bilissel_yanit, bilissel_ipucu, bilissel_kaynak = bilissel_motor_coz(model_icin_kullanici_metni)
         if kesin_bilissel_yanit:
-            adim_kaydet(f"Bilişsel Zeka & OCR Katmanı doğruladı: {bilissel_kaynak}", canli_status)
+            adim_kaydet(f"Bilişsel Zeka & OCR Katmanı doğruladı: {bilissel_kaynak}", None)
 
         def ollama_akisi():
             global kullanilacak_model
-            # 0. Bilişsel Zeka Katmanı kesin doğrulanmış yanıt ürettiyse ışık hızında akıt
+            ilk_parca_geldi = False
+
+            def _efekti_kapat():
+                nonlocal ilk_parca_geldi
+                if not ilk_parca_geldi:
+                    ilk_parca_geldi = True
+                    dusunme_kutusu.empty()
+
+            # 0. Bilişsel Zeka Katmanı kesin doğrulanmış yanıt ürettiyse akıcı yazılarak akıt
             if kesin_bilissel_yanit:
+                _efekti_kapat()
                 kelimeler = re.split(r"(\s+)", kesin_bilissel_yanit)
                 for i in range(0, len(kelimeler), 3):
                     yield "".join(kelimeler[i:i + 3])
-                    time.sleep(0.01)
+                    time.sleep(0.012)
                 return
 
-            # 1. Açık uçlu / yaratıcı sorularda önce üst düzey GPT-6 Luna (Comolokko Ultra) motorunu dene
+            # 1. Canlı SSE Token Akışı (Google Gemini 5-Model Havuzu -> Yedekler)
             try:
                 for parca in bulut_turbo_chat(ollama_mesajlar, ollama_gorsel_base64, stream=True):
                     temiz_parca = temizle_turkce_parca(parca)
                     if temiz_parca:
+                        _efekti_kapat()
                         yield temiz_parca
-                return
+                if ilk_parca_geldi:
+                    return
             except Exception:
                 pass
 
-            # 2. Bulut motoru 45sn hız limitindeyse veya çevrimdışıysa hiç hata vermeden RTX 4060 üzerindeki yerel Qwen2.5:3b ile yanıtla!
-            yerel_hedef = "qwen2.5:3b" if "qwen2.5:3b" in yerel_kurulu else (yerel_kurulu[0] if yerel_kurulu else "")
+            # 2. Bulut motoru çevrimdışıysa yerel Ollama (comolokko-v1 / qwen2.5:3b) ile canlı yazarak yanıtla!
+            yerel_hedef = (
+                "comolokko-v1:latest" if "comolokko-v1:latest" in yerel_kurulu
+                else ("qwen2.5:3b" if "qwen2.5:3b" in yerel_kurulu else (yerel_kurulu[0] if yerel_kurulu else ""))
+            )
             if not yerel_hedef:
-                yerel_hedef = yerel_model_otomatik_kur("qwen2.5:3b", canli_status)
+                yerel_hedef = yerel_model_otomatik_kur("qwen2.5:3b", None)
             if yerel_hedef:
                 try:
                     yanit_akisi = ollama.chat(
@@ -3791,14 +3883,18 @@ if kullanici_girdisi:
                         ham_parca = chunk.get("message", {}).get("content", "")
                         temiz_parca = temizle_turkce_parca(ham_parca)
                         if temiz_parca:
+                            _efekti_kapat()
                             yield temiz_parca
                     return
                 except Exception as err:
+                    _efekti_kapat()
                     yield f"Yerel model yanıt üretirken hata oluştu: `{err}`"
             else:
+                _efekti_kapat()
                 yield "Şu an yoğunluk var kral, birkaç saniye sonra tekrar yazabilirsin!"
 
         ham_tam_yanit = st.write_stream(ollama_akisi())
+        dusunme_kutusu.empty()
         tam_yanit = turkce_dilbilgisi_ve_tekrar_temizle(temizle_turkce_metin(ham_tam_yanit))
 
         toplam_sure = time.time() - baslangic_zamani
@@ -3806,12 +3902,7 @@ if kullanici_girdisi:
         hiz = kelime_sayisi / toplam_sure if toplam_sure > 0 else kelime_sayisi
         sure_etiketi = f"{toplam_sure:.2f} sn • {kelime_sayisi} kelime ({hiz:.1f} kelime/sn)"
 
-        adim_kaydet(f"Yanıt tamamlandı ({sure_etiketi})", canli_status)
-        canli_status.update(
-            label=f"Tamamlandı ({sure_etiketi})",
-            state="complete",
-            expanded=False
-        )
+        adim_kaydet(f"Yanıt tamamlandı ({sure_etiketi})", None)
 
     aktif_sohbet["mesajlar"].append({
         "role": "assistant",
