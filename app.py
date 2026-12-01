@@ -811,28 +811,32 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
     tam_metin = ""
     son_hata = None
 
-    # 1. Google Gemini 2.5 Flash (GEMINI_API_KEY tanımlıysa — çoklu görsel + yüksek hız + ücretsiz kota)
+    # 1. Google Gemini 3.8 Flash (GEMINI_API_KEY tanımlıysa — çoklu görsel + yüksek hız + üst düzey Türkçe)
     gemini_key = _gizli_anahtar_oku("GEMINI_API_KEY")
     if gemini_key:
-        try:
-            r = requests.post(
-                "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-                json={
-                    "model": "gemini-2.5-flash",
-                    "messages": api_mesajlar,
-                    "temperature": 0.35,
-                    "max_tokens": max_tokens,
-                },
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {gemini_key}",
-                },
-                timeout=45 if gorseller_b64 else 25,
-            )
-            if r.status_code == 200:
-                tam_metin = r.json()["choices"][0]["message"]["content"]
-        except Exception as e:
-            son_hata = e
+        for g_model in ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"]:
+            try:
+                r = requests.post(
+                    "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                    json={
+                        "model": g_model,
+                        "messages": api_mesajlar,
+                        "temperature": 0.35,
+                        "max_tokens": max_tokens,
+                    },
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {gemini_key}",
+                    },
+                    timeout=45 if gorseller_b64 else 25,
+                )
+                if r.status_code == 200:
+                    aday = r.json()["choices"][0]["message"]["content"]
+                    if aday and aday.strip():
+                        tam_metin = aday
+                        break
+            except Exception as e:
+                son_hata = e
 
     # 2. Groq Llama 3.3 70B (GROQ_API_KEY tanımlıysa — ultra hızlı metin yanıtı)
     if not tam_metin and not gorseller_b64:

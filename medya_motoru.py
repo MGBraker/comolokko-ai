@@ -27,6 +27,14 @@ def gizli_anahtar_al(ad: str) -> str:
         sec_val = st.secrets.get(ad, "")
         if sec_val and str(sec_val).strip():
             return str(sec_val).strip()
+        # Kullanıcı TOML'da yanlışlıkla [auth] veya [auth.google] altına yazdıysa da bul
+        auth_sec = st.secrets.get("auth", None)
+        if auth_sec and hasattr(auth_sec, "get"):
+            if auth_sec.get(ad):
+                return str(auth_sec.get(ad)).strip()
+            g_sec = auth_sec.get("google", None)
+            if g_sec and hasattr(g_sec, "get") and g_sec.get(ad):
+                return str(g_sec.get(ad)).strip()
     except Exception:
         pass
     return ""
@@ -137,8 +145,8 @@ def _gemini_gorsel_uret(ingilizce_prompt: str, oran: str = "1:1") -> tuple[Image
     if not api_key:
         return None, ""
 
-    # A) Gemini 2.5 Flash Image (Native Multimodal Generation)
-    for model_ad in ["gemini-2.5-flash-image", "gemini-2.0-flash-exp-image-generation"]:
+    # A) Gemini 3.1 Flash Image / 3 Pro Image (Native Multimodal Generation)
+    for model_ad in ["gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "gemini-3-pro-image"]:
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_ad}:generateContent?key={api_key}"
             body = {
