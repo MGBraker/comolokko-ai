@@ -51,6 +51,17 @@ from medya_motoru import (
 import bulut_db
 importlib.reload(bulut_db)
 from bulut_db import bulut_oku, bulut_yaz, bulut_db_durumu
+import super_ozellikler
+importlib.reload(super_ozellikler)
+from super_ozellikler import (
+    canli_html_bloklarini_bul,
+    youtube_ve_link_baglami_cek,
+    gemini_dogal_ses_uret,
+    sinav_paketi_uret,
+    fotograf_donustur_promptu_uret,
+    sohbet_paylas,
+    paylasilan_sohbeti_yukle,
+)
 
 # ==============================================================================
 # 0. SAYFA VE KLASÖR YAPILANDIRMASI
@@ -770,8 +781,10 @@ def yuklu_ollama_modelleri():
                     m_ad = f"{model_folder.name}:{tag_file.name}"
                     if m_ad not in yerel_modeller:
                         yerel_modeller.append(m_ad)
-    # Güçlü modelleri (7b > 3b > 1.5b) en başa sırala
+    # Kendi comolokko-v1 modelini ve güçlü modelleri en başa sırala
     def _model_oncelik(ad: str) -> int:
+        if ad.startswith("comolokko-v1"):
+            return -1
         if "7b" in ad or "8b" in ad or "9b" in ad:
             return 0
         if "3b" in ad:
@@ -1112,7 +1125,8 @@ TEMEL_DIL_KURALLARI = (
     "2. Yanıtlarında ASLA Çince (汉字), Japonca, Korece veya alakasız yabancı karakterler kullanma.\n"
     "3. AŞAMALI ANLATIM, TARİF VEYA REHBER İSTENDİĞİNDE: Her adımı (1., 2., 3. ...) MUTLAKA yeni bir satırda (ALT ALTA) ve kalın başlıkla yaz. Asla adımları aynı paragrafın içinde yan yana sıkıştırma!\n"
     "4. 'Özür dilerim, daha fazla bilgiye ihtiyacım var', 'Size nasıl yardımcı olabilirim?' gibi robotik kalıpları ASLA kullanma; doğrudan doyurucu ve net cevaba gir.\n"
-    "5. Samimi ol ama bilgi, tarif, matematik, mantık, tarih ve yazılım sorularında %100 doğru, detaylı ve düzenli cevap ver."
+    "5. Samimi ol ama bilgi, tarif, matematik, mantık, tarih ve yazılım sorularında %100 doğru, detaylı ve düzenli cevap ver.\n"
+    "6. CANLI ÖNİZLEME (CANVAS) KURALI: Kullanıcı oyun (ör. yılan oyunu, tetris, flappy bird), web uygulaması, hesap makinesi, interaktif animasyon veya görsel araç istediğinde, tek dosyada kendi başına eksiksiz çalışan modern karanlık temalı HTML+CSS+JS kodunu mutlaka ```html ... ``` bloğu içinde ver ki ekranda Canlı Önizleme penceresi otomatik açılsın!"
 )
 
 SISTEM_PROMPTLARI = {
@@ -1455,6 +1469,42 @@ def yerel_gorsel_teknik_analiz(resim: Image.Image, dosya_adi: str) -> str:
         return f"[Yüklenen Görsel: {dosya_adi}]"
 
 # ==============================================================================
+# 3.9 HERKESE AÇIK PAYLAŞILAN SOHBET GÖRÜNTÜLEYİCİ (?paylas=<id>)
+# ==============================================================================
+paylas_id = st.query_params.get("paylas")
+if paylas_id:
+    paylasilan = paylasilan_sohbeti_yukle(str(paylas_id))
+    st.markdown(
+        "<style>section[data-testid='stSidebar']{display:none!important;}</style>",
+        unsafe_allow_html=True,
+    )
+    if paylasilan:
+        st.markdown(
+            f"""
+            <div style="padding:18px 22px;border-radius:16px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);margin-bottom:18px;">
+                <div style="font-size:0.75rem;color:#d97757;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">✦ Comolokko AI • Paylaşılan Sohbet</div>
+                <h2 style="font-family:'Newsreader',serif;font-weight:400;margin:6px 0 4px 0;">{html.escape(paylasilan.get('baslik', 'Sohbet'))}</h2>
+                <div style="color:#8c8a84;font-size:0.82rem;">Paylaşan: {html.escape(paylasilan.get('yazar', 'Kullanıcı'))} • {html.escape(paylasilan.get('tarih', ''))}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        for p_idx, pm in enumerate(paylasilan.get("mesajlar", [])):
+            with st.chat_message(pm.get("role", "assistant")):
+                st.markdown(pm.get("text", ""))
+                if pm.get("role") == "assistant":
+                    for hb_i, hkod in enumerate(canli_html_bloklarini_bul(pm.get("text", ""))):
+                        with st.container(border=True):
+                            st.caption("⚡ Canlı Uygulama / Oyun Önizleme (Canvas)")
+                            components.html(hkod, height=500, scrolling=True)
+    else:
+        st.warning("Bu paylaşım linki bulunamadı veya süresi dolmuş.")
+    if st.button("Comolokko AI'a Giriş Yap & Kendi Sohbetini Başlat", type="primary", icon=":material/rocket_launch:"):
+        st.query_params.clear()
+        st.rerun()
+    st.stop()
+
+# ==============================================================================
 # 4. KİMLİK DOĞRULAMA (GOOGLE OAUTH / E-POSTA / LOCAL) & KULLANICI İZOLASYONU
 # ==============================================================================
 aktif_kullanici = aktif_kullaniciyi_al()
@@ -1602,6 +1652,12 @@ with st.sidebar:
     if st.button(f"Video Stüdyosu ({video_sayisi})", icon=":material/movie:", use_container_width=True, type=t_video):
         st.session_state.aktif_ekran = "Videolar"
         canli_log_ekle("🎬", "Video Stüdyosu açıldı")
+        st.rerun()
+
+    t_sinav = "primary" if st.session_state.aktif_ekran == "SinavKocu" else "secondary"
+    if st.button("Sınav Koçu & Flashcard", icon=":material/quiz:", use_container_width=True, type=t_sinav):
+        st.session_state.aktif_ekran = "SinavKocu"
+        canli_log_ekle("📚", "Sınav Koçu & Flashcard açıldı")
         st.rerun()
 
     kitaplik_sayisi = len(kitaplik_yukle())
@@ -1906,48 +1962,90 @@ if st.session_state.aktif_ekran == "Resimler":
         unsafe_allow_html=True
     )
 
-    with st.container(border=True):
-        col_p, col_s, col_o, col_b = st.columns([3.6, 1.8, 1.3, 1.4])
-        with col_p:
-            yeni_gorsel_istegi = st.text_input(
-                "Sahne Açıklaması",
-                placeholder="Örn: İstanbul Boğazı üzerinde uçan siberpunk araçlar, sinematik gün batımı..."
-            )
-        with col_s:
-            GORSEL_STILLERI_STUDYO = ["Sinematik & Gerçekçi", "Cyberpunk", "Anime & Manga", "3D Render", "Yağlı Boya Tablo"]
-            idx_st = GORSEL_STILLERI_STUDYO.index(st.session_state.gorsel_stili) if st.session_state.gorsel_stili in GORSEL_STILLERI_STUDYO else 0
-            secili_stil = st.selectbox(
-                "Sanat & Tema Stili",
-                GORSEL_STILLERI_STUDYO,
-                index=idx_st
-            )
-            if secili_stil != st.session_state.gorsel_stili:
-                st.session_state.gorsel_stili = secili_stil
-                st.rerun()
-        with col_o:
-            oran_secim = st.selectbox("Oran", ["1:1", "16:9", "9:16"], index=0)
-        with col_b:
-            st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
-            uret_btn = st.button("Görsel Üret", icon=":material/auto_awesome:", use_container_width=True, type="primary")
+    g_tab1, g_tab2 = st.tabs(["Metinden Görsel Üret", "Fotoğraf Dönüştür (Anime / Cyberpunk / Arka Plan)"])
 
-        if uret_btn and yeni_gorsel_istegi.strip():
-            boyutlar = {"1:1": (1024, 1024), "16:9": (1280, 720), "9:16": (720, 1280)}
-            gw, gh = boyutlar.get(oran_secim, (1024, 1024))
-            with st.status("Amiral Gemisi Görsel Motoru Çalışıyor...", expanded=True) as status:
-                st.write("**Adım 1:** Türkçe açıklaman amiral gemisi İngilizce prompta dönüştürülüyor...")
-                canli_log_ekle("✦", "Görsel promptu hazırlanıyor", yeni_gorsel_istegi[:40])
-                ing_prompt = gorsel_promptu_ingilizceye_cevir(yeni_gorsel_istegi, st.session_state.secili_model, secili_stil)
-                st.code(ing_prompt, language="text")
+    with g_tab1:
+        with st.container(border=True):
+            col_p, col_s, col_o, col_b = st.columns([3.6, 1.8, 1.3, 1.4])
+            with col_p:
+                yeni_gorsel_istegi = st.text_input(
+                    "Sahne Açıklaması",
+                    placeholder="Örn: İstanbul Boğazı üzerinde uçan siberpunk araçlar, sinematik gün batımı..."
+                )
+            with col_s:
+                GORSEL_STILLERI_STUDYO = ["Sinematik & Gerçekçi", "Cyberpunk", "Anime & Manga", "3D Render", "Yağlı Boya Tablo"]
+                idx_st = GORSEL_STILLERI_STUDYO.index(st.session_state.gorsel_stili) if st.session_state.gorsel_stili in GORSEL_STILLERI_STUDYO else 0
+                secili_stil = st.selectbox(
+                    "Sanat & Tema Stili",
+                    GORSEL_STILLERI_STUDYO,
+                    index=idx_st
+                )
+                if secili_stil != st.session_state.gorsel_stili:
+                    st.session_state.gorsel_stili = secili_stil
+                    st.rerun()
+            with col_o:
+                oran_secim = st.selectbox("Oran", ["1:1", "16:9", "9:16"], index=0)
+            with col_b:
+                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                uret_btn = st.button("Görsel Üret", icon=":material/auto_awesome:", use_container_width=True, type="primary")
 
-                st.write(f"**Adım 2:** Yüksek çözünürlüklü ({gw}x{gh}) görsel çiziliyor (Gemini / Z-Image-Turbo / Qwen-Image / FLUX)...")
-                img, motor_adi = gorsel_uret(ing_prompt, genislik=gw, yukseklik=gh, oran=oran_secim)
-                if img:
-                    kayit_yolu = gorseli_diske_kaydet(img, yeni_gorsel_istegi, motor_adi=motor_adi)
-                    canli_log_ekle("✦", f"Görsel üretildi ({motor_adi})", Path(kayit_yolu).name)
-                    status.update(label=f"Görsel hazır! ({motor_adi})", state="complete")
-                    st.image(img, caption=f"{yeni_gorsel_istegi} • Motor: {motor_adi}", width=540)
-                else:
-                    status.update(label="Görsel servisine şu an ulaşılamadı.", state="error")
+            if uret_btn and yeni_gorsel_istegi.strip():
+                boyutlar = {"1:1": (1024, 1024), "16:9": (1280, 720), "9:16": (720, 1280)}
+                gw, gh = boyutlar.get(oran_secim, (1024, 1024))
+                with st.status("Amiral Gemisi Görsel Motoru Çalışıyor...", expanded=True) as status:
+                    st.write("**Adım 1:** Türkçe açıklaman amiral gemisi İngilizce prompta dönüştürülüyor...")
+                    canli_log_ekle("✦", "Görsel promptu hazırlanıyor", yeni_gorsel_istegi[:40])
+                    ing_prompt = gorsel_promptu_ingilizceye_cevir(yeni_gorsel_istegi, st.session_state.secili_model, secili_stil)
+                    st.code(ing_prompt, language="text")
+
+                    st.write(f"**Adım 2:** Yüksek çözünürlüklü ({gw}x{gh}) görsel çiziliyor (HF Router / Z-Image-Turbo / Qwen-Image / FLUX)...")
+                    img, motor_adi = gorsel_uret(ing_prompt, genislik=gw, yukseklik=gh, oran=oran_secim)
+                    if img:
+                        kayit_yolu = gorseli_diske_kaydet(img, yeni_gorsel_istegi, motor_adi=motor_adi)
+                        canli_log_ekle("✦", f"Görsel üretildi ({motor_adi})", Path(kayit_yolu).name)
+                        status.update(label=f"Görsel hazır! ({motor_adi})", state="complete")
+                        st.image(img, caption=f"{yeni_gorsel_istegi} • Motor: {motor_adi}", width=540)
+                    else:
+                        status.update(label="Görsel servisine şu an ulaşılamadı.", state="error")
+
+    with g_tab2:
+        with st.container(border=True):
+            st.caption("Kendi fotoğrafını veya herhangi bir görseli yükle — Gemini Vision ile analiz edip istediğin stile veya arka plana dönüştürelim!")
+            yuklenen_don_foto = st.file_uploader("Dönüştürülecek Fotoğraf", type=["png", "jpg", "jpeg", "webp"], key="up_foto_donustur")
+            dc1, dc2, dc3 = st.columns([3.5, 1.8, 1.5])
+            with dc1:
+                donusum_tarifi = st.text_input(
+                    "Nasıl dönüştürülsün?",
+                    placeholder="Örn: Beni cyberpunk karakter yap, neon yağmurlu Tokyo arka planı...",
+                    key="inp_foto_donusum"
+                )
+            with dc2:
+                don_stil = st.selectbox(
+                    "Hedef Stil",
+                    ["Cyberpunk", "Anime & Manga", "Sinematik & Gerçekçi", "3D Render", "Yağlı Boya Tablo"],
+                    key="sel_foto_don_stil"
+                )
+            with dc3:
+                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                don_btn = st.button("Dönüştür", icon=":material/auto_fix_high:", type="primary", use_container_width=True, key="btn_foto_don_go")
+
+            if yuklenen_don_foto is not None:
+                kaynak_d_img = Image.open(yuklenen_don_foto).convert("RGB")
+                st.image(kaynak_d_img, width=260, caption="Orijinal fotoğraf")
+                if don_btn and donusum_tarifi.strip():
+                    with st.status("Fotoğraf Dönüştürülüyor (Vision + Z-Image/FLUX)...", expanded=True) as dst:
+                        st.write("**Adım 1:** Gemini 3.8 Vision fotoğrafındaki kişiyi, pozu ve detayları analiz ediyor...")
+                        don_prompt = fotograf_donustur_promptu_uret(kaynak_d_img, donusum_tarifi, don_stil, llm_fn=bulut_turbo_chat)
+                        st.code(don_prompt, language="text")
+                        st.write("**Adım 2:** Dönüştürülmüş 1024×1024 görsel çiziliyor...")
+                        yeni_img, don_motor = gorsel_uret(don_prompt, 1024, 1024, "1:1")
+                        if yeni_img:
+                            kyol = gorseli_diske_kaydet(yeni_img, f"Dönüşüm: {donusum_tarifi}", motor_adi=don_motor)
+                            canli_log_ekle("🎨", f"Fotoğraf dönüştürüldü ({don_motor})", Path(kyol).name)
+                            dst.update(label=f"Dönüşüm tamamlandı! ({don_motor})", state="complete")
+                            st.image(yeni_img, caption=f"{donusum_tarifi} • {don_motor}", width=520)
+                        else:
+                            dst.update(label="Görsel servisine ulaşılamadı.", state="error")
 
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     gorsel_dosyalari = sorted(GORSEL_KLASORU.glob("*.png"), key=os.path.getmtime, reverse=True)
@@ -2165,6 +2263,165 @@ if st.session_state.aktif_ekran == "Videolar":
                             v_yol.unlink(missing_ok=True)
                             v_meta.unlink(missing_ok=True)
                             st.rerun()
+    st.stop()
+
+# ==============================================================================
+# 7.8 EKRAN 1.8: SINAV HAFTASI KATİLİ — DERS PDF -> FLASHCARD & İNTERAKTİF QUİZ
+# ==============================================================================
+if st.session_state.aktif_ekran == "SinavKocu":
+    st.markdown(
+        """
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+            Sınav Koçu • Flashcard & Deneme Testi
+        </h2>
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:20px;">
+            Ders slaytını / PDF'ini yükle veya notlarını yapıştır — Comolokko saniyeler içinde sınav özeti, çevirmeli bilgi kartları ve puanlı interaktif test hazırlasın.
+        </p>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    with st.container(border=True):
+        pdf_not = st.file_uploader("Ders PDF / TXT / MD Yükle", type=["pdf", "txt", "md"], key="sinav_pdf_up")
+        yapis_not = st.text_area(
+            "Veya ders notunu doğrudan buraya yapıştır",
+            height=110,
+            placeholder="Örn: Veri Yapıları bağlı listeler, ağaçlar, yığın (stack) ve kuyruk (queue) notları...",
+            key="sinav_text_in",
+        )
+        sc1, sc2, sc3 = st.columns([1.4, 1.4, 2.0])
+        with sc1:
+            s_adet = st.selectbox("Soru Sayısı", [5, 8, 10, 12], index=1)
+        with sc2:
+            k_adet = st.selectbox("Flashcard Sayısı", [6, 8, 10, 12], index=1)
+        with sc3:
+            st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+            sinav_olustur_btn = st.button("Sınav Paketini Oluştur", icon=":material/auto_awesome:", type="primary", use_container_width=True)
+
+        if sinav_olustur_btn:
+            ham_ders_metni = yapis_not.strip()
+            if pdf_not is not None:
+                raw_d = pdf_not.getvalue()
+                if pdf_not.name.lower().endswith(".pdf"):
+                    try:
+                        import pypdf
+                        rd = pypdf.PdfReader(io.BytesIO(raw_d))
+                        ham_ders_metni = "\n".join((p.extract_text() or "") for p in rd.pages[:60]).strip() + ("\n" + ham_ders_metni if ham_ders_metni else "")
+                    except Exception:
+                        ham_ders_metni = pdf_metin_cikar(raw_d)
+                else:
+                    ham_ders_metni = raw_d.decode("utf-8", errors="ignore") + ("\n" + ham_ders_metni if ham_ders_metni else "")
+
+            if len(ham_ders_metni.strip()) < 40:
+                st.warning("Lütfen en az birkaç cümlelik ders notu veya metin içeren bir PDF yükle kral.")
+            else:
+                with st.spinner("Ders notların analiz ediliyor, flashcard ve sınav soruları hazırlanıyor..."):
+                    paket = sinav_paketi_uret(ham_ders_metni, soru_sayisi=s_adet, kart_sayisi=k_adet, llm_fn=bulut_turbo_chat)
+                if paket:
+                    st.session_state["aktif_sinav_paketi"] = paket
+                    st.session_state["fc_index"] = 0
+                    st.session_state["fc_cevrildi"] = False
+                    st.session_state["fc_ogrenilenler"] = set()
+                    st.session_state["sinav_sonuc_goster"] = False
+                    canli_log_ekle("📚", "Sınav paketi üretildi", paket.get("baslik", ""))
+                    st.rerun()
+                else:
+                    st.error("Sınav paketi oluşturulamadı, lütfen tekrar dene.")
+
+    paket = st.session_state.get("aktif_sinav_paketi")
+    if paket:
+        st.markdown(f"### 📌 {paket.get('baslik', 'Ders Sınav Paketi')}")
+        st_ozet, st_fc, st_quiz = st.tabs(["Özet Notlar", "Çevirmeli Flashcardlar", "İnteraktif Deneme Sınavı"])
+
+        with st_ozet:
+            for madde in paket.get("ozet_maddeler", []):
+                st.markdown(f"- {madde}")
+
+        with st_fc:
+            kartlar = paket.get("flashcardlar", [])
+            if kartlar:
+                fc_idx = st.session_state.get("fc_index", 0) % len(kartlar)
+                kart = kartlar[fc_idx]
+                ogrenilen = st.session_state.get("fc_ogrenilenler", set())
+                st.progress((len(ogrenilen) / len(kartlar)), text=f"Kart {fc_idx + 1} / {len(kartlar)} • Öğrenilen: {len(ogrenilen)}/{len(kartlar)}")
+                cevrildi = st.session_state.get("fc_cevrildi", False)
+                etiket = "CEVAP / AÇIKLAMA" if cevrildi else "SORU / KAVRAM (Çevirmek için tıkla)"
+                goster_metin = kart.get("arka", "") if cevrildi else kart.get("on", "")
+                renk = "#22c55e" if cevrildi else "#d97757"
+                st.markdown(
+                    f"""
+                    <div style="padding:34px 28px;border-radius:18px;background:rgba(255,255,255,0.035);border:1px solid {renk}55;text-align:center;min-height:175px;display:flex;flex-direction:column;justify-content:center;margin:10px 0 14px 0;">
+                        <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.08em;color:{renk};margin-bottom:10px;">{etiket}</div>
+                        <div style="font-size:1.18rem;color:#f4f3ef;line-height:1.55;">{html.escape(goster_metin)}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                fb1, fb2, fb3, fb4 = st.columns(4)
+                with fb1:
+                    if st.button("◀ Önceki", use_container_width=True, key="fc_prev"):
+                        st.session_state["fc_index"] = (fc_idx - 1) % len(kartlar)
+                        st.session_state["fc_cevrildi"] = False
+                        st.rerun()
+                with fb2:
+                    if st.button("Kartı Çevir", type="primary", use_container_width=True, key="fc_flip"):
+                        st.session_state["fc_cevrildi"] = not cevrildi
+                        st.rerun()
+                with fb3:
+                    if st.button("Öğrendim ✅", use_container_width=True, key="fc_done"):
+                        ogrenilen.add(fc_idx)
+                        st.session_state["fc_ogrenilenler"] = ogrenilen
+                        st.session_state["fc_index"] = (fc_idx + 1) % len(kartlar)
+                        st.session_state["fc_cevrildi"] = False
+                        st.rerun()
+                with fb4:
+                    if st.button("Sonraki ▶", use_container_width=True, key="fc_next"):
+                        st.session_state["fc_index"] = (fc_idx + 1) % len(kartlar)
+                        st.session_state["fc_cevrildi"] = False
+                        st.rerun()
+
+        with st_quiz:
+            sorular = paket.get("sorular", [])
+            if sorular:
+                with st.form("sinav_test_formu"):
+                    secimler = {}
+                    for q_i, q in enumerate(sorular):
+                        st.markdown(f"**{q_i + 1}. {q.get('soru', '')}**")
+                        secenekler = q.get("secenekler", [])
+                        secimler[q_i] = st.radio(
+                            f"Soru {q_i + 1}",
+                            options=list(range(len(secenekler))),
+                            format_func=lambda idx_s, opts=secenekler: opts[idx_s],
+                            index=None,
+                            label_visibility="collapsed",
+                            key=f"quiz_q_{q_i}",
+                        )
+                        st.markdown("<hr style='border:none;border-top:1px solid rgba(255,255,255,0.06);margin:10px 0;'>", unsafe_allow_html=True)
+                    bitir_btn = st.form_submit_button("Testi Bitir ve Puanla", type="primary", use_container_width=True)
+
+                if bitir_btn:
+                    st.session_state["sinav_secimler"] = secimler
+                    st.session_state["sinav_sonuc_goster"] = True
+
+                if st.session_state.get("sinav_sonuc_goster"):
+                    kayitli_sec = st.session_state.get("sinav_secimler", {})
+                    dogru_say = 0
+                    for q_i, q in enumerate(sorular):
+                        d_idx = int(q.get("dogru_index", 0))
+                        k_sec = kayitli_sec.get(q_i)
+                        if k_sec == d_idx:
+                            dogru_say += 1
+                    puan = int(round((dogru_say / len(sorular)) * 100))
+                    st.success(f"**Sınav Sonucun: {puan} / 100** ({dogru_say} Doğru / {len(sorular) - dogru_say} Yanlış-Boş)")
+                    for q_i, q in enumerate(sorular):
+                        d_idx = int(q.get("dogru_index", 0))
+                        secenekler = q.get("secenekler", [])
+                        k_sec = kayitli_sec.get(q_i)
+                        dogru_metin = secenekler[d_idx] if 0 <= d_idx < len(secenekler) else ""
+                        if k_sec == d_idx:
+                            st.markdown(f"✅ **Soru {q_i + 1} Doğru:** {dogru_metin}")
+                        else:
+                            st.error(f"❌ **Soru {q_i + 1} Yanlış/Boş** — Doğru cevap: **{dogru_metin}**\n\n💡 *{q.get('aciklama', '')}*")
     st.stop()
 
 # ==============================================================================
@@ -2471,13 +2728,25 @@ aktif_sohbet = st.session_state.sohbetler[st.session_state.aktif_sohbet_id]
 
 # Eğer sohbette mesaj varsa zarif bir başlık ve sağ üst aksiyonlar göster
 if len(aktif_sohbet["mesajlar"]) > 0:
-    ust_col1, ust_col2, ust_col3 = st.columns([6.2, 1.3, 1.2])
+    ust_col1, ust_col_p, ust_col2, ust_col3 = st.columns([5.0, 1.3, 1.3, 1.2])
     with ust_col1:
         st.markdown(
             f"<div style='font-size:1.05rem; font-weight:600; color:#e5e4e0; padding-top:4px;'>"
             f"{html.escape(aktif_sohbet['baslik'])}</div>",
             unsafe_allow_html=True
         )
+    with ust_col_p:
+        if st.button("Paylaş", icon=":material/share:", use_container_width=True, key="btn_sohbet_paylas"):
+            sid_paylas = sohbet_paylas(
+                aktif_sohbet["baslik"],
+                aktif_sohbet["mesajlar"],
+                yazar_adi=aktif_kullanici.get("ad", "Comolokko Kullanıcısı"),
+            )
+            if sid_paylas:
+                st.session_state["son_paylasim_linki"] = f"https://comolokko-ai.streamlit.app/?paylas={sid_paylas}"
+                canli_log_ekle("🔗", "Sohbet paylaşım linki üretildi", sid_paylas)
+            else:
+                st.toast("Paylaşım için Firebase Bulut DB bağlı olmalıdır.")
     with ust_col2:
         sohbet_md = f"# {aktif_sohbet['baslik']}\n\n"
         for m in aktif_sohbet["mesajlar"]:
@@ -2498,9 +2767,12 @@ if len(aktif_sohbet["mesajlar"]) > 0:
     with ust_col3:
         if st.button("Temizle", icon=":material/ink_eraser:", use_container_width=True):
             aktif_sohbet["mesajlar"] = []
+            st.session_state.pop("son_paylasim_linki", None)
             sohbetleri_kaydet()
             canli_log_ekle("✦", "Sohbet temizlendi")
             st.rerun()
+    if st.session_state.get("son_paylasim_linki"):
+        st.info(f"🔗 **Paylaşım Linkin Hazır (Arkadaşlarına atabilirsin):** `{st.session_state['son_paylasim_linki']}`")
     st.markdown("<hr style='border:none; border-top:1px solid rgba(255,255,255,0.06); margin: 8px 0 18px 0;'>", unsafe_allow_html=True)
 
 # Karşılama Ekranı (Sohbet Boşsa — Claude & Antigravity Hero)
@@ -2570,37 +2842,70 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
             mesaj_metni = gosterilecek_txt
 
         if m["role"] == "assistant":
+            # 1. CANLI UYGULAMA & OYUN ÖNİZLEME (CLAUDE ARTIFACTS / CANVAS)
+            canli_kodlar = canli_html_bloklarini_bul(mesaj_metni)
+            for c_i, h_kod in enumerate(canli_kodlar):
+                with st.container(border=True):
+                    cv1, cv2 = st.columns([4.2, 1.3])
+                    with cv1:
+                        st.caption("⚡ **Canlı Uygulama & Oyun Önizleme (Comolokko Canvas)**")
+                    with cv2:
+                        st.download_button(
+                            "HTML İndir",
+                            data=h_kod.encode("utf-8"),
+                            file_name=f"comolokko_canvas_{idx}_{c_i}.html",
+                            mime="text/html",
+                            key=f"dl_cv_{idx}_{c_i}",
+                            use_container_width=True,
+                        )
+                    components.html(h_kod, height=520, scrolling=True)
+
             if m.get("adimlar"):
                 with st.expander(f"İşlem Telemetrisi ({m.get('sure', 'Anlık')})", icon=":material/monitoring:", expanded=False):
                     for adim in m["adimlar"]:
                         st.caption(adim)
 
-            b_col1, b_col2, b_col3 = st.columns([1.65, 1.5, 4.85])
+            b_col1, b_col2, b_col3 = st.columns([1.85, 1.5, 4.65])
             with b_col1:
-                if st.button("Sesli Oku", icon=":material/volume_up:", key=f"tts_{idx}"):
-                    temiz_ses_metni = re.sub(r"[#*`_~>\[\]\(\)]", "", mesaj_metni)[:900]
-                    js_metin = json.dumps(temiz_ses_metni, ensure_ascii=False)
-                    components.html(
-                        f"""
-                        <script>
-                            if ('speechSynthesis' in window.parent) {{
-                                window.parent.speechSynthesis.cancel();
-                                const u = new SpeechSynthesisUtterance({js_metin});
-                                u.lang = 'tr-TR';
-                                u.rate = 1.05;
-                                window.parent.speechSynthesis.speak(u);
-                            }}
-                        </script>
-                        """,
-                        height=0
-                    )
-                    canli_log_ekle("✦", "Yanıt sesli okunuyor")
+                if st.button("Doğal Sesle Oku", icon=":material/volume_up:", key=f"tts_{idx}"):
+                    tts_cache = st.session_state.setdefault("tts_audio_cache", {})
+                    cache_key = f"{st.session_state.aktif_sohbet_id}_{idx}"
+                    if cache_key not in tts_cache:
+                        with st.spinner("Doğal Türkçe ses hazırlanıyor (Gemini TTS)..."):
+                            wav_bytes = gemini_dogal_ses_uret(mesaj_metni)
+                        if wav_bytes:
+                            tts_cache[cache_key] = wav_bytes
+                    if cache_key in tts_cache:
+                        st.session_state["aktif_tts_oynat"] = cache_key
+                        canli_log_ekle("🗣️", "Gemini Doğal Türkçe TTS oynatılıyor")
+                    else:
+                        temiz_ses_metni = re.sub(r"[#*`_~>\[\]\(\)]", "", mesaj_metni)[:900]
+                        js_metin = json.dumps(temiz_ses_metni, ensure_ascii=False)
+                        components.html(
+                            f"""
+                            <script>
+                                if ('speechSynthesis' in window.parent) {{
+                                    window.parent.speechSynthesis.cancel();
+                                    const u = new SpeechSynthesisUtterance({js_metin});
+                                    u.lang = 'tr-TR';
+                                    u.rate = 1.05;
+                                    window.parent.speechSynthesis.speak(u);
+                                }}
+                            </script>
+                            """,
+                            height=0
+                        )
+                        canli_log_ekle("✦", "Tarayıcı sesiyle okunuyor")
             with b_col2:
                 if st.button("Kaydet", icon=":material/bookmark_add:", key=f"fav_{idx}"):
                     ozet_baslik = mesaj_metni.strip().split("\n")[0][:45] or "Kayıtlı Yanıt"
                     kitapliga_ekle(ozet_baslik, mesaj_metni, st.session_state.sohbet_modu)
                     canli_log_ekle("✦", "Kitaplığa eklendi", ozet_baslik)
                     st.toast("Yanıt Kitaplığa kaydedildi!")
+
+            aktif_ck = f"{st.session_state.aktif_sohbet_id}_{idx}"
+            if st.session_state.get("aktif_tts_oynat") == aktif_ck and aktif_ck in st.session_state.get("tts_audio_cache", {}):
+                st.audio(st.session_state["tts_audio_cache"][aktif_ck], format="audio/wav", autoplay=True)
 
 # ==============================================================================
 # 10. ALT MESAJ GİRİŞ ÇUBUĞU (CLAUDE / ANTIGRAVITY COMPOSER — NATIVE CTRL+V, DOSYA & SES)
@@ -3160,6 +3465,13 @@ if kullanici_girdisi:
             adim_kaydet(f"Sesli mesaj Türkçe metne çevrildi: '{kullanici_girdisi}'", canli_status)
 
         web_baglami = ""
+        # YouTube Video & Web Link Özetleyici (URL algılanırsa otomatik altyazı/içerik çeker!)
+        link_baglami, link_bilgileri = youtube_ve_link_baglami_cek(kullanici_girdisi)
+        if link_baglami:
+            for lb in link_bilgileri:
+                adim_kaydet(f"Bağlantı içeriği çekildi: {lb}", canli_status)
+            web_baglami += "\n\n" + link_baglami
+
         if st.session_state.web_arama_aktif and web_aramasi_gerekli_mi(kullanici_girdisi):
             adim_kaydet(f"Canlı Web Araması yapılıyor: '{kullanici_girdisi[:45]}'", canli_status)
             bulunanlar = webde_ara(kullanici_girdisi)
