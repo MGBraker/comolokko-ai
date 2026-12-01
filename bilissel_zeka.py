@@ -1630,8 +1630,8 @@ def bilissel_motor_coz(kullanici_metni: str):
 
     # 13. DETERMINISTIK SAYI SAYMA / LİSTELEME MOTORU ("1'den 1000'e kadar say/yaz" -> 254'te kesilmez, 0.002sn'de eksiksiz verir!)
     sayma_m = re.search(
-        r"(\d[\d\.]*)\s*(?:'?[dt]an|'?[dt]en|-)\s*(\d[\d\.]*)\s*(?:'?[ae]|'?y[ae]|'?a|'?e)?\s*kadar\s+(?:tüm\s+|bütün\s+|tek\s+tek\s+)?(?:sayıları\s+|sayı\s+)?(?:say|yaz|sırala|listele|göster)",
-        temiz_k,
+        r"(\d[\d\.]*)\s*(?:['’]?\s*(?:dan|den|tan|ten)|-)\s*(\d[\d\.]*)\s*(?:['’]?\s*(?:ya|ye|a|e))?\s*(?:kadar|arası|arasındaki)?\s*(?:tüm\s+|bütün\s+|tek\s+tek\s+)?(?:sayıları\s+|sayı\s+)?(?:say|yaz|sırala|listele|göster)",
+        m_low,
         flags=re.IGNORECASE,
     )
     if sayma_m:
@@ -1643,8 +1643,8 @@ def bilissel_motor_coz(kullanici_metni: str):
             if adet <= 5000:
                 sayilar_str = ", ".join(str(x) for x in range(bas, bit + adim, adim))
                 return (
-                    f"İşte **{bas:,}**'den **{bit:,}**'e kadar eksiksiz tam **{adet:,}** sayı kral (hiç kesilmeden!):\n\n"
-                    f"{sayilar_str}".replace(",", ", ").replace(",  ", ", "),
+                    f"İşte **{bas}**'den **{bit}**'e kadar eksiksiz tam **{adet}** sayı kral (hiç kesilmeden!):\n\n"
+                    f"{sayilar_str}",
                     "",
                     "Deterministik Sayı Dizisi Motoru (0.002 sn • Eksiksiz)",
                 )
