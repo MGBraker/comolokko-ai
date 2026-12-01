@@ -1971,7 +1971,8 @@ if st.session_state.aktif_ekran == "Resimler":
             with cols[idx % 3]:
                 with st.container(border=True):
                     st.image(str(g_yol), use_container_width=True)
-                    alt_yazi = f"**{prompt_bilgi[:42]}** • {tarih_bilgi}" + (f" • _{motor_bilgi[:28]}_" if motor_bilgi else "")
+                    temiz_etiket = prompt_bilgi.strip()[:42].strip()
+                    alt_yazi = f"**{temiz_etiket}** • {tarih_bilgi}" + (f" • _{motor_bilgi[:28]}_" if motor_bilgi else "")
                     st.caption(alt_yazi)
                     c_dl, c_vid, c_sil = st.columns(3)
                     with c_dl:
@@ -2012,6 +2013,49 @@ if st.session_state.aktif_ekran == "Videolar":
         """,
         unsafe_allow_html=True
     )
+
+    # Eğer Görsel Stüdyosu'ndan bir görsel seçilip "Video" butonuna basıldıysa en üstte direkt Canlandırma kartını aç!
+    secili_g_yol = st.session_state.get("video_kaynak_gorsel_yol", "")
+    secili_g_prompt = st.session_state.get("video_kaynak_prompt", "")
+    if secili_g_yol and os.path.exists(secili_g_yol):
+        with st.container(border=True):
+            st.markdown("#### 🎬 Seçili Görseli Videoya Dönüştür (Hazır)")
+            hc_img, hc_ctrl = st.columns([1.2, 2.8])
+            with hc_img:
+                kaynak_hizli_pil = Image.open(secili_g_yol).convert("RGB")
+                st.image(kaynak_hizli_pil, use_container_width=True)
+            with hc_ctrl:
+                hizli_hareket = st.text_input(
+                    "Videoda ne olsun? (Hareket / Kamera Tarifi)",
+                    value=secili_g_prompt or "Karakterler canlanıyor, yumuşak sinematik kamera hareketi",
+                    key="vid_hizli_i2v_prompt"
+                )
+                hizli_sure = st.selectbox("Video Süresi", [3, 4, 5], index=1, format_func=lambda x: f"{x} saniye", key="vid_hizli_i2v_sure")
+                hb1, hb2 = st.columns([2.2, 1])
+                with hb1:
+                    hizli_go = st.button("Bu Görseli Videoya Çevir (MP4)", icon=":material/movie:", type="primary", use_container_width=True, key="btn_hizli_i2v_go")
+                with hb2:
+                    if st.button("Vazgeç", use_container_width=True, key="btn_hizli_i2v_iptal"):
+                        st.session_state.pop("video_kaynak_gorsel_yol", None)
+                        st.session_state.pop("video_kaynak_prompt", None)
+                        st.rerun()
+
+            if hizli_go:
+                with st.status("Görsel Yapay Zeka ile Videoya Dönüştürülüyor...", expanded=True) as hv_st:
+                    ing_hv = gorsel_promptu_ingilizceye_cevir(hizli_hareket, st.session_state.secili_model, st.session_state.gorsel_stili)
+                    st.code(ing_hv, language="text")
+                    st.write("**Adım 2:** LTX-Video / Wan 2.1 / HD Sinematik MP4 motoru çalışıyor...")
+                    mp4_bytes, v_motor = video_uret_gelismis(ing_hv, kaynak_gorsel=kaynak_hizli_pil, sure_sn=hizli_sure)
+                    if mp4_bytes:
+                        vyol = videoyu_diske_kaydet(mp4_bytes, f"I2V: {hizli_hareket}", motor_adi=v_motor)
+                        st.session_state.pop("video_kaynak_gorsel_yol", None)
+                        st.session_state.pop("video_kaynak_prompt", None)
+                        canli_log_ekle("🎬", f"Görselden video üretildi ({v_motor})", Path(vyol).name)
+                        hv_st.update(label=f"Video hazır! ({v_motor})", state="complete")
+                        st.video(mp4_bytes)
+                        st.rerun()
+                    else:
+                        hv_st.update(label="Video üretilemedi, lütfen tekrar deneyin.", state="error")
 
     v_tab1, v_tab2 = st.tabs(["Metinden Video Üret (Text-to-Video)", "Görselden Video Üret (Image-to-Video)"])
 
