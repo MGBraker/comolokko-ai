@@ -707,22 +707,35 @@ def sohbetleri_kaydet():
     except Exception:
         pass
 
+def _sohbetleri_normalize_et(sohbetler: dict) -> dict:
+    """Firebase Realtime DB boş listeleri ([]) otomatik sildiği için eksik 'mesajlar' alanlarını güvenle tamamlar."""
+    temiz = {}
+    for sid, sdata in (sohbetler or {}).items():
+        if isinstance(sdata, dict):
+            sdata.setdefault("baslik", "Yeni Sohbet")
+            sdata.setdefault("tarih", datetime.now().strftime("%d.%m.%Y %H:%M"))
+            if not isinstance(sdata.get("mesajlar"), list):
+                sdata["mesajlar"] = []
+            temiz[sid] = sdata
+    return temiz
+
 def sohbetleri_yukle():
     """Önce kalıcı bulut veritabanından (varsa), yoksa yerel sohbetler.json dosyasından geçmiş sohbetleri yükler."""
     uid = (st.session_state.get("aktif_kullanici") or {}).get("uid", "")
     if uid and uid != "local_owner":
         bulut_veri = bulut_oku(f"sohbetler_{uid}")
         if isinstance(bulut_veri, dict) and bulut_veri.get("sohbetler"):
-            sohbetler = bulut_veri["sohbetler"]
-            try:
-                SOHBET_DOSYASI.write_text(json.dumps(bulut_veri, ensure_ascii=False, indent=2), encoding="utf-8")
-            except Exception:
-                pass
-            return sohbetler, bulut_veri.get("aktif_sohbet_id") or list(sohbetler.keys())[0]
+            sohbetler = _sohbetleri_normalize_et(bulut_veri["sohbetler"])
+            if sohbetler:
+                try:
+                    SOHBET_DOSYASI.write_text(json.dumps({"aktif_sohbet_id": bulut_veri.get("aktif_sohbet_id"), "sohbetler": sohbetler}, ensure_ascii=False, indent=2), encoding="utf-8")
+                except Exception:
+                    pass
+                return sohbetler, bulut_veri.get("aktif_sohbet_id") or list(sohbetler.keys())[0]
     if SOHBET_DOSYASI.exists():
         try:
             veri = json.loads(SOHBET_DOSYASI.read_text(encoding="utf-8"))
-            sohbetler = veri.get("sohbetler", {})
+            sohbetler = _sohbetleri_normalize_et(veri.get("sohbetler", {}))
             if sohbetler:
                 return sohbetler, veri.get("aktif_sohbet_id") or list(sohbetler.keys())[0]
         except Exception:
@@ -1722,7 +1735,7 @@ with st.sidebar:
     st_c3, st_c4 = st.columns(2)
     with st_c3:
         t_sinav = "primary" if st.session_state.aktif_ekran == "SinavKocu" else "secondary"
-        if st.button("Sınav Koçu", icon=":material/quiz:", use_container_width=True, type=t_sinav, help="PDF → Flashcard & Deneme Sınavı"):
+        if st.button("Sınav", icon=":material/quiz:", use_container_width=True, type=t_sinav, help="Sınav Koçu: PDF → Flashcard & Deneme Sınavı"):
             st.session_state.aktif_ekran = "SinavKocu"
             st.rerun()
     with st_c4:
@@ -2922,6 +2935,8 @@ if st.session_state.aktif_ekran == "Egitim":
 # 9. EKRAN 3: ANA SOHBET EKRANI (CLAUDE / ANTIGRAVITY WORKSPACE)
 # ==============================================================================
 aktif_sohbet = st.session_state.sohbetler[st.session_state.aktif_sohbet_id]
+if not isinstance(aktif_sohbet.get("mesajlar"), list):
+    aktif_sohbet["mesajlar"] = []
 
 # Eğer sohbette mesaj varsa zarif bir başlık ve sağ üst aksiyonlar göster
 if len(aktif_sohbet["mesajlar"]) > 0:
