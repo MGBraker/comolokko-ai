@@ -1,0 +1,334 @@
+import os
+import json
+import hmac
+import hashlib
+import secrets
+from pathlib import Path
+from datetime import datetime
+import streamlit as st
+
+BASE_DIR = Path(__file__).resolve().parent
+VERI_KLASORU = BASE_DIR / "veriler"
+KULLANICILAR_DB = VERI_KLASORU / "kullanicilar_db.json"
+HESAPLAR_KLASORU = VERI_KLASORU / "hesaplar"
+
+VERI_KLASORU.mkdir(exist_ok=True)
+HESAPLAR_KLASORU.mkdir(exist_ok=True)
+
+
+def google_oauth_hazir_mi() -> bool:
+    """Streamlit secrets.toml içinde Google OIDC/OAuth ayarlarının yapılandırılıp yapılandırılmadığını kontrol eder."""
+    try:
+        auth_cfg = st.secrets.get("auth", None)
+        if not auth_cfg or not hasattr(auth_cfg, "get"):
+            return False
+        g_cfg = auth_cfg.get("google", None)
+        if not g_cfg or not hasattr(g_cfg, "get"):
+            return False
+        cid = str(g_cfg.get("client_id", "") or "").strip()
+        csec = str(g_cfg.get("client_secret", "") or "").strip()
+        if not cid or not csec:
+            return False
+        if any(p in cid or p in csec for p in ("BURAYA_", "YOUR_")):
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def _kullanicilari_oku() -> dict:
+    if KULLANICILAR_DB.exists():
+        try:
+            return json.loads(KULLANICILAR_DB.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {}
+
+
+def _kullanicilari_kaydet(veri: dict):
+    try:
+        KULLANICILAR_DB.write_text(json.dumps(veri, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _sifre_hashle(sifre: str, salt: str = None) -> tuple[str, str]:
+    if not salt:
+        salt = secrets.token_hex(16)
+    h = hashlib.pbkdf2_hmac("sha256", sifre.encode("utf-8"), salt.encode("utf-8"), 120_000).hex()
+    return salt, h
+
+
+def kullanici_kayit_ol(ad: str, eposta: str, sifre: str) -> tuple[bool, str, dict | None]:
+    eposta = eposta.strip().lower()
+    ad = ad.strip()
+    if len(ad) < 2:
+        return False, "Lütfen en az 2 karakterlik bir isim girin.", None
+    if "@" not in eposta or "." not in eposta:
+        return False, "Lütfen geçerli bir e-posta adresi girin.", None
+    if len(sifre) < 4:
+        return False, "Şifreniz en az 4 karakter olmalıdır.", None
+
+    db = _kullanicilari_oku()
+    if eposta in db:
+        return False, "Bu e-posta adresiyle zaten bir hesap kayıtlı.", None
+
+    salt, sifre_hash = _sifre_hashle(sifre)
+    uid = hashlib.sha256(eposta.encode("utf-8")).hexdigest()[:14]
+    profil = {
+        "uid": uid,
+        "ad": ad,
+        "eposta": eposta,
+        "saglayici": "eposta",
+        "foto": "",
+        "salt": salt,
+        "hash": sifre_hash,
+        "kayit_tarihi": datetime.now().strftime("%d.%m.%Y %H:%M"),
+    }
+    db[eposta] = profil
+    _kullanicilari_kaydet(db)
+    return True, "Hesabın oluşturuldu!", {
+        "uid": uid,
+        "ad": ad,
+        "eposta": eposta,
+        "saglayici": "eposta",
+        "foto": "",
+    }
+
+
+def kullanici_giris_yap(eposta: str, sifre: str) -> tuple[bool, str, dict | None]:
+    eposta = eposta.strip().lower()
+    db = _kullanicilari_oku()
+    if eposta not in db:
+        return False, "Bu e-posta adresiyle kayıtlı hesap bulunamadı.", None
+    kayit = db[eposta]
+    _, denenen_hash = _sifre_hashle(sifre, kayit.get("salt", ""))
+    if not hmac.compare_digest(denenen_hash, kayit.get("hash", "")):
+        return False, "Şifre hatalı, lütfen tekrar deneyin.", None
+    return True, "Giriş başarılı!", {
+        "uid": kayit["uid"],
+        "ad": kayit["ad"],
+        "eposta": kayit["eposta"],
+        "saglayici": "eposta",
+        "foto": kayit.get("foto", ""),
+    }
+
+
+def aktif_kullaniciyi_al() -> dict | None:
+    """
+    1) Önce Streamlit native Google OIDC oturumunu (`st.user.is_logged_in`) kontrol eder.
+    2) Yoksa session_state içindeki E-posta veya Yerel (Local) oturumu döndürür.
+    """
+    try:
+        if hasattr(st, "user") and getattr(st.user, "is_logged_in", False):
+            eposta = (getattr(st.user, "email", None) or "google_user@gmail.com").lower()
+            ad = getattr(st.user, "name", None) or eposta.split("@")[0]
+            foto = getattr(st.user, "picture", None) or ""
+            uid = "g_" + hashlib.sha256(eposta.encode("utf-8")).hexdigest()[:14]
+            profil = {
+                "uid": uid,
+                "ad": ad,
+                "eposta": eposta,
+                "saglayici": "google",
+                "foto": foto,
+            }
+            st.session_state["aktif_kullanici"] = profil
+            return profil
+    except Exception:
+        pass
+    return st.session_state.get("aktif_kullanici")
+
+
+def kullanici_veri_yollarini_al(kullanici: dict | None) -> dict:
+    """
+    Her kullanıcı için izole sohbet, görsel, ses ve kitaplık klasör yollarını döndürür.
+    Yerel (local) profil mevcut veriler/ klasörünü kullanarak eski sohbetleri %100 korur.
+    """
+    if not kullanici or kullanici.get("uid") == "local_owner":
+        kok = VERI_KLASORU
+    else:
+        kok = HESAPLAR_KLASORU / kullanici["uid"]
+
+    gorsel_dir = kok / "gorseller"
+    ses_dir = kok / "sesler"
+    kok.mkdir(parents=True, exist_ok=True)
+    gorsel_dir.mkdir(parents=True, exist_ok=True)
+    ses_dir.mkdir(parents=True, exist_ok=True)
+
+    return {
+        "kok": kok,
+        "gorsel_klasoru": gorsel_dir,
+        "ses_klasoru": ses_dir,
+        "sohbet_dosyasi": kok / "sohbetler.json",
+        "kitaplik_dosyasi": kok / "kitaplik.json",
+    }
+
+
+def cikis_yap():
+    saglayici = (st.session_state.get("aktif_kullanici") or {}).get("saglayici")
+    for k in ["aktif_kullanici", "sohbetler", "aktif_sohbet_id", "aktif_veri_uid", "aktif_ekran"]:
+        st.session_state.pop(k, None)
+    if saglayici == "google" and hasattr(st, "logout"):
+        try:
+            st.logout()
+        except Exception:
+            pass
+    st.rerun()
+
+
+def yerel_ortamda_mi() -> bool:
+    """Sadece kullanıcının kendi bilgisayarından (localhost / 127.0.0.1) doğrudan erişildiğinde True döner."""
+    try:
+        headers = getattr(st, "context", None)
+        headers = getattr(headers, "headers", None) if headers else None
+        if headers:
+            host = str(headers.get("Host", "") or headers.get("host", "")).lower().split(":")[0]
+            xf_host = str(headers.get("X-Forwarded-Host", "") or headers.get("x-forwarded-host", "")).lower()
+            cf_ray = headers.get("Cf-Ray") or headers.get("cf-ray")
+            if cf_ray or ("streamlit.app" in xf_host) or ("trycloudflare.com" in xf_host):
+                return False
+            if host in ("localhost", "127.0.0.1") and not xf_host:
+                return True
+            if host and host not in ("localhost", "127.0.0.1"):
+                return False
+    except Exception:
+        pass
+    return os.name == "nt" and not os.environ.get("STREAMLIT_SHARING_MODE")
+
+
+def giris_ekranini_goster():
+    """Modern Antigravity × Claude karanlık tasarımlı Google OAuth + E-posta + Yerel Giriş kapısı."""
+    st.markdown(
+        """
+        <style>
+            section[data-testid="stSidebar"] { display: none !important; }
+            .login-hero-box {
+                max-width: 460px;
+                margin: 28px auto 18px auto;
+                text-align: center;
+            }
+            .login-orb {
+                width: 54px;
+                height: 54px;
+                border-radius: 16px;
+                background: linear-gradient(135deg, #d97757, #a855f7);
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 1.7rem;
+                color: #ffffff;
+                box-shadow: 0 8px 28px rgba(217, 119, 87, 0.45);
+                margin-bottom: 14px;
+            }
+            .login-title {
+                font-family: 'Newsreader', Georgia, serif !important;
+                font-size: 2.15rem !important;
+                font-weight: 400 !important;
+                color: #f4f3ef !important;
+                margin: 0 0 6px 0 !important;
+            }
+            .login-sub {
+                color: #9b9992;
+                font-size: 0.9rem;
+                margin: 0;
+            }
+            .login-divider {
+                display: flex;
+                align-items: center;
+                text-align: center;
+                color: #787670;
+                font-size: 0.76rem;
+                margin: 14px 0;
+            }
+            .login-divider::before, .login-divider::after {
+                content: '';
+                flex: 1;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            }
+            .login-divider:not(:empty)::before { margin-right: 10px; }
+            .login-divider:not(:empty)::after { margin-left: 10px; }
+        </style>
+        <div class="login-hero-box">
+            <div class="login-orb">✦</div>
+            <h1 class="login-title">Comolokko AI'a Hoş Geldin</h1>
+            <p class="login-sub">Sohbetlerin, görsellerin ve kitaplığın hesabına özel olarak güvenle saklanır.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    _, orta, _ = st.columns([1.15, 1.5, 1.15])
+    with orta:
+        with st.container(border=True):
+            # 1. GOOGLE İLE GİRİŞ BUTONU (Gerçek OAuth 2.0 / OIDC)
+            google_hazir = google_oauth_hazir_mi()
+            if st.button(
+                "Google Hesabıyla Giriş Yap",
+                icon=":material/account_circle:",
+                type="primary",
+                use_container_width=True,
+                key="btn_google_login",
+            ):
+                if google_hazir and hasattr(st, "login"):
+                    st.login("google")
+                else:
+                    st.session_state["google_kurulum_uyarisi"] = True
+
+            if st.session_state.get("google_kurulum_uyarisi"):
+                st.info(
+                    "**Google OAuth2 Kurulumu (2 Dakika):**\n\n"
+                    "1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) üzerinden **OAuth 2.0 Client ID (Web App)** oluştur.\n"
+                    "2. Authorized Redirect URI olarak `http://localhost:8501/oauth2callback` (ve internet adresini) ekle.\n"
+                    "3. Proje klasöründeki `.streamlit/secrets.toml` dosyasına `client_id` ve `client_secret` bilgilerini yapıştır — anında gerçek Google girişi açılır!"
+                )
+
+            st.markdown('<div class="login-divider">veya E-posta ile devam et</div>', unsafe_allow_html=True)
+
+            tab_giris, tab_kayit = st.tabs(["Giriş Yap", "Yeni Hesap Oluştur"])
+            with tab_giris:
+                with st.form("form_eposta_giris", clear_on_submit=False):
+                    g_eposta = st.text_input("E-posta", placeholder="ornek@gmail.com")
+                    g_sifre = st.text_input("Şifre", type="password", placeholder="••••••")
+                    g_ok = st.form_submit_button("Giriş Yap", use_container_width=True)
+                if g_ok:
+                    basarili, mesaj, profil = kullanici_giris_yap(g_eposta, g_sifre)
+                    if basarili and profil:
+                        st.session_state["aktif_kullanici"] = profil
+                        st.toast(f"Hoş geldin {profil['ad']}!")
+                        st.rerun()
+                    else:
+                        st.error(mesaj)
+
+            with tab_kayit:
+                with st.form("form_eposta_kayit", clear_on_submit=False):
+                    k_ad = st.text_input("Adın / Kullanıcı Adın", placeholder="Örn: Eray")
+                    k_eposta = st.text_input("E-posta", placeholder="ornek@gmail.com")
+                    k_sifre = st.text_input("Şifre (en az 4 karakter)", type="password", placeholder="••••••")
+                    k_ok = st.form_submit_button("Kayıt Ol ve Başla", use_container_width=True)
+                if k_ok:
+                    basarili, mesaj, profil = kullanici_kayit_ol(k_ad, k_eposta, k_sifre)
+                    if basarili and profil:
+                        st.session_state["aktif_kullanici"] = profil
+                        st.toast(f"Hesabın hazır, hoş geldin {profil['ad']}!")
+                        st.rerun()
+                    else:
+                        st.error(mesaj)
+
+            if yerel_ortamda_mi():
+                st.markdown('<div class="login-divider">bilgisayarında hızlı erişim</div>', unsafe_allow_html=True)
+
+                if st.button(
+                    "Yerel (Local) Profille Devam Et — Eray",
+                    icon=":material/computer:",
+                    use_container_width=True,
+                    key="btn_local_owner",
+                    help="Bilgisayarındaki mevcut sohbetlerin, görsellerin ve kitaplığınla şifresiz devam et.",
+                ):
+                    st.session_state["aktif_kullanici"] = {
+                        "uid": "local_owner",
+                        "ad": "Eray (Local)",
+                        "eposta": "yerel@comolokko.local",
+                        "saglayici": "local",
+                        "foto": "",
+                    }
+                    st.rerun()

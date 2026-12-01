@@ -1,0 +1,7 @@
+# Gizli anahtarlar ve yerel veriler (GitHub'a kesinlikle yüklenmez)
+.streamlit/secrets.toml
+veriler/
+__pycache__/
+*.pyc
+*.log
+*.bak
