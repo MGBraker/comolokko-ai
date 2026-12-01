@@ -48,6 +48,9 @@ from medya_motoru import (
     video_uret_gelismis,
     gizli_anahtar_al
 )
+import bulut_db
+importlib.reload(bulut_db)
+from bulut_db import bulut_oku, bulut_yaz, bulut_db_durumu
 
 # ==============================================================================
 # 0. SAYFA VE KLASÖR YAPILANDIRMASI
@@ -641,6 +644,10 @@ def sohbetleri_kaydet():
                         aud_path = item.get("audio_path") or item.get("audio")
                         if isinstance(aud_path, str):
                             yeni_icerik.append({"type": "audio", "audio_path": aud_path})
+                    elif item.get("type") == "video":
+                        vid_path = item.get("video_path") or item.get("video")
+                        if isinstance(vid_path, str):
+                            yeni_icerik.append({"type": "video", "video_path": vid_path})
                     elif item.get("type") == "text":
                         yeni_icerik.append({"type": "text", "text": item.get("text", "")})
                 yeni_mesajlar.append({
@@ -661,19 +668,36 @@ def sohbetleri_kaydet():
             "tarih": sdata.get("tarih", datetime.now().strftime("%d.%m.%Y %H:%M")),
             "mesajlar": yeni_mesajlar
         }
+    kayit_paketi = {
+        "aktif_sohbet_id": st.session_state.get("aktif_sohbet_id"),
+        "sohbetler": serilestirilmis
+    }
     try:
         SOHBET_DOSYASI.write_text(
-            json.dumps({
-                "aktif_sohbet_id": st.session_state.get("aktif_sohbet_id"),
-                "sohbetler": serilestirilmis
-            }, ensure_ascii=False, indent=2),
+            json.dumps(kayit_paketi, ensure_ascii=False, indent=2),
             encoding="utf-8"
         )
     except Exception:
         pass
+    try:
+        uid = (st.session_state.get("aktif_kullanici") or {}).get("uid", "")
+        if uid and uid != "local_owner":
+            bulut_yaz(f"sohbetler_{uid}", kayit_paketi)
+    except Exception:
+        pass
 
 def sohbetleri_yukle():
-    """Diskteki sohbetler.json dosyasından geçmiş sohbetleri yükler."""
+    """Önce kalıcı bulut veritabanından (varsa), yoksa yerel sohbetler.json dosyasından geçmiş sohbetleri yükler."""
+    uid = (st.session_state.get("aktif_kullanici") or {}).get("uid", "")
+    if uid and uid != "local_owner":
+        bulut_veri = bulut_oku(f"sohbetler_{uid}")
+        if isinstance(bulut_veri, dict) and bulut_veri.get("sohbetler"):
+            sohbetler = bulut_veri["sohbetler"]
+            try:
+                SOHBET_DOSYASI.write_text(json.dumps(bulut_veri, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+            return sohbetler, bulut_veri.get("aktif_sohbet_id") or list(sohbetler.keys())[0]
     if SOHBET_DOSYASI.exists():
         try:
             veri = json.loads(SOHBET_DOSYASI.read_text(encoding="utf-8"))
@@ -692,6 +716,11 @@ def sohbetleri_yukle():
     }, ilk_id
 
 def kitaplik_yukle() -> list:
+    uid = (st.session_state.get("aktif_kullanici") or {}).get("uid", "")
+    if uid and uid != "local_owner":
+        bulut_k = bulut_oku(f"kitaplik_{uid}")
+        if isinstance(bulut_k, list):
+            return bulut_k
     if KITAPLIK_DOSYASI.exists():
         try:
             return json.loads(KITAPLIK_DOSYASI.read_text(encoding="utf-8"))
@@ -710,6 +739,12 @@ def kitapliga_ekle(baslik: str, icerik: str, tur: str = "Yanıt"):
     })
     try:
         KITAPLIK_DOSYASI.write_text(json.dumps(liste, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    try:
+        uid = (st.session_state.get("aktif_kullanici") or {}).get("uid", "")
+        if uid and uid != "local_owner":
+            bulut_yaz(f"kitaplik_{uid}", liste)
     except Exception:
         pass
 
@@ -1704,10 +1739,13 @@ with st.sidebar:
 
     # Kullanıcı Hesap Kartı & Çıkış Butonu (Google / E-posta / Local)
     st.markdown("<hr style='border:none; border-top:1px solid rgba(255,255,255,0.08); margin:14px 0 10px 0;'>", unsafe_allow_html=True)
+    bulut_aktif, bulut_etiket = bulut_db_durumu()
     saglayici_etiket = (
         "Google Hesabı" if aktif_kullanici.get("saglayici") == "google"
         else ("Yerel Profil" if aktif_kullanici.get("saglayici") == "local" else "E-posta Hesabı")
     )
+    if bulut_aktif and aktif_kullanici.get("uid") != "local_owner":
+        saglayici_etiket += f" • ☁️ {bulut_etiket}"
     avatar_html = (
         f"<img src='{html.escape(aktif_kullanici['foto'])}' style='width:30px;height:30px;border-radius:50%;object-fit:cover;border:1px solid rgba(255,255,255,0.2);' />"
         if aktif_kullanici.get("foto")

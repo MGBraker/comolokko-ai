@@ -6,6 +6,7 @@ import secrets
 from pathlib import Path
 from datetime import datetime
 import streamlit as st
+from bulut_db import bulut_oku, bulut_yaz
 
 BASE_DIR = Path(__file__).resolve().parent
 VERI_KLASORU = BASE_DIR / "veriler"
@@ -37,6 +38,13 @@ def google_oauth_hazir_mi() -> bool:
 
 
 def _kullanicilari_oku() -> dict:
+    bulut_veri = bulut_oku("kullanicilar_db")
+    if isinstance(bulut_veri, dict) and bulut_veri:
+        try:
+            KULLANICILAR_DB.write_text(json.dumps(bulut_veri, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+        return bulut_veri
     if KULLANICILAR_DB.exists():
         try:
             return json.loads(KULLANICILAR_DB.read_text(encoding="utf-8"))
@@ -48,6 +56,10 @@ def _kullanicilari_oku() -> dict:
 def _kullanicilari_kaydet(veri: dict):
     try:
         KULLANICILAR_DB.write_text(json.dumps(veri, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    try:
+        bulut_yaz("kullanicilar_db", veri)
     except Exception:
         pass
 
