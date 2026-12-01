@@ -1,5 +1,6 @@
 import os
 import json
+import time
 import hmac
 import hashlib
 import secrets
@@ -126,10 +127,69 @@ def kullanici_giris_yap(eposta: str, sifre: str) -> tuple[bool, str, dict | None
     }
 
 
+def _oturum_anahtari_al() -> bytes:
+    """HMAC oturum imzası için gizli anahtarı okur."""
+    try:
+        auth_cfg = st.secrets.get("auth", None)
+        if auth_cfg and hasattr(auth_cfg, "get") and auth_cfg.get("cookie_secret"):
+            return str(auth_cfg.get("cookie_secret")).encode("utf-8")
+    except Exception:
+        pass
+    return b"comolokko_yerel_oturum_imza_anahtari_2026"
+
+
+def _oturum_imzala(uid: str, gun: int = 30) -> str:
+    """F5/sayfa yenilemede oturumun korunması için sahteciliğe dayanıklı HMAC-SHA256 token üretir."""
+    bitis = int(time.time()) + gun * 86400
+    govde = f"{uid}.{bitis}"
+    imza = hmac.new(_oturum_anahtari_al(), govde.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+    return f"{govde}.{imza}"
+
+
+def _oturum_dogrula(token: str) -> str | None:
+    """HMAC-SHA256 imzalı oturum tokenını doğrular ve geçerliyse uid döndürür."""
+    try:
+        parcalar = str(token or "").strip().split(".")
+        if len(parcalar) != 3:
+            return None
+        uid, bitis_s, gelen_imza = parcalar
+        if int(bitis_s) < int(time.time()):
+            return None
+        beklenen = hmac.new(_oturum_anahtari_al(), f"{uid}.{bitis_s}".encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+        if hmac.compare_digest(gelen_imza, beklenen):
+            return uid
+    except Exception:
+        pass
+    return None
+
+
+def oturumu_kalici_yap(profil: dict):
+    """Oturumu hem session_state hem de F5'e dayanıklı imzalı URL tokenına bağlar."""
+    st.session_state["aktif_kullanici"] = profil
+    uid = profil.get("uid", "")
+    if uid and uid != "local_owner":
+        try:
+            bulut_yaz(f"profil_{uid}", {
+                "uid": uid,
+                "ad": profil.get("ad", "Kullanıcı"),
+                "eposta": profil.get("eposta", ""),
+                "saglayici": profil.get("saglayici", "eposta"),
+                "foto": profil.get("foto", ""),
+            })
+        except Exception:
+            pass
+    try:
+        if uid:
+            st.query_params["sid"] = _oturum_imzala(uid)
+    except Exception:
+        pass
+
+
 def aktif_kullaniciyi_al() -> dict | None:
     """
     1) Önce Streamlit native Google OIDC oturumunu (`st.user.is_logged_in`) kontrol eder.
-    2) Yoksa session_state içindeki E-posta veya Yerel (Local) oturumu döndürür.
+    2) Yoksa session_state içindeki aktif oturumu döndürür.
+    3) Sayfa yenilendiyse (F5) imzalı `sid` tokenını doğrulayıp kullanıcıyı sıfır kopmayla geri yükler!
     """
     try:
         if hasattr(st, "user") and getattr(st.user, "is_logged_in", False):
@@ -144,11 +204,54 @@ def aktif_kullaniciyi_al() -> dict | None:
                 "saglayici": "google",
                 "foto": foto,
             }
-            st.session_state["aktif_kullanici"] = profil
+            if st.session_state.get("aktif_kullanici", {}).get("uid") != uid:
+                oturumu_kalici_yap(profil)
+            else:
+                st.session_state["aktif_kullanici"] = profil
             return profil
     except Exception:
         pass
-    return st.session_state.get("aktif_kullanici")
+
+    if st.session_state.get("aktif_kullanici"):
+        return st.session_state["aktif_kullanici"]
+
+    # F5 / Yenileme kurtarma: İmzalı sid tokenı varsa doğrula ve hesabı geri yükle
+    try:
+        sid_token = st.query_params.get("sid")
+        if sid_token:
+            uid = _oturum_dogrula(str(sid_token))
+            if uid:
+                if uid == "local_owner" and yerel_ortamda_mi():
+                    profil = {
+                        "uid": "local_owner",
+                        "ad": "Eray (Local)",
+                        "eposta": "yerel@comolokko.local",
+                        "saglayici": "local",
+                        "foto": "",
+                    }
+                    st.session_state["aktif_kullanici"] = profil
+                    return profil
+                # Bulut profil önbelleğinden (Google veya E-posta) yükle
+                bulut_p = bulut_oku(f"profil_{uid}")
+                if isinstance(bulut_p, dict) and bulut_p.get("uid") == uid:
+                    st.session_state["aktif_kullanici"] = bulut_p
+                    return bulut_p
+                # E-posta veritabanından uid eşleşmesi ara
+                db = _kullanicilari_oku()
+                for kayit in db.values():
+                    if kayit.get("uid") == uid:
+                        profil = {
+                            "uid": kayit["uid"],
+                            "ad": kayit["ad"],
+                            "eposta": kayit["eposta"],
+                            "saglayici": "eposta",
+                            "foto": kayit.get("foto", ""),
+                        }
+                        st.session_state["aktif_kullanici"] = profil
+                        return profil
+    except Exception:
+        pass
+    return None
 
 
 def kullanici_veri_yollarini_al(kullanici: dict | None) -> dict:
@@ -188,6 +291,11 @@ def cikis_yap():
     saglayici = (st.session_state.get("aktif_kullanici") or {}).get("saglayici")
     for k in ["aktif_kullanici", "sohbetler", "aktif_sohbet_id", "aktif_veri_uid", "aktif_ekran", "google_kurulum_uyarisi"]:
         st.session_state.pop(k, None)
+    try:
+        if "sid" in st.query_params:
+            del st.query_params["sid"]
+    except Exception:
+        pass
     if (google_oturumu or saglayici == "google") and hasattr(st, "logout"):
         # st.logout() tarayıcıyı /auth/logout adresine yönlendirip OAuth çerezini siler.
         # Arkasından st.rerun() çağrılmamalıdır; aksi halde çerez silme yönlendirmesi iptal olur!
@@ -313,7 +421,7 @@ def giris_ekranini_goster():
                 if g_ok:
                     basarili, mesaj, profil = kullanici_giris_yap(g_eposta, g_sifre)
                     if basarili and profil:
-                        st.session_state["aktif_kullanici"] = profil
+                        oturumu_kalici_yap(profil)
                         st.toast(f"Hoş geldin {profil['ad']}!")
                         st.rerun()
                     else:
@@ -328,7 +436,7 @@ def giris_ekranini_goster():
                 if k_ok:
                     basarili, mesaj, profil = kullanici_kayit_ol(k_ad, k_eposta, k_sifre)
                     if basarili and profil:
-                        st.session_state["aktif_kullanici"] = profil
+                        oturumu_kalici_yap(profil)
                         st.toast(f"Hesabın hazır, hoş geldin {profil['ad']}!")
                         st.rerun()
                     else:
@@ -344,11 +452,11 @@ def giris_ekranini_goster():
                     key="btn_local_owner",
                     help="Bilgisayarındaki mevcut sohbetlerin, görsellerin ve kitaplığınla şifresiz devam et.",
                 ):
-                    st.session_state["aktif_kullanici"] = {
+                    oturumu_kalici_yap({
                         "uid": "local_owner",
                         "ad": "Eray (Local)",
                         "eposta": "yerel@comolokko.local",
                         "saglayici": "local",
                         "foto": "",
-                    }
+                    })
                     st.rerun()
