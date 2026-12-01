@@ -334,3 +334,253 @@ def paylasilan_sohbeti_yukle(share_id: str) -> dict | None:
     if isinstance(veri, dict) and veri.get("mesajlar"):
         return veri
     return None
+
+
+# ==============================================================================
+# 7. KİŞİSELLEŞTİRİLMİŞ İLGİ ALANI ANALİZİ & DİNAMİK SAYFA ÖNERİLERİ
+# ==============================================================================
+ILGI_HAVUZU = {
+    "oyun": {
+        "anahtarlar": ["oyun", "html", "candy", "yılan", "tetris", "flappy", "satranç", "canvas", "oyna", "fps", "minecraft", "valorant", "lol", "gta", "cs2"],
+        "sohbet": [
+            ("Canlı Canvas: Neon uzay nişancı oyunu yap", "Bana tek dosyada oynanabilir, skor tablolu ve ses efektli neon uzay nişancı HTML oyunu yap", ":material/sports_esports:"),
+            ("Canlı Canvas: Refleks & hız testi oyunu tasarla", "Bana karanlık temalı interaktif refleks hız testi HTML oyunu yap", ":material/videogame_asset:"),
+            ("Canlı Canvas: 2048 bulmaca oyunu oluştur", "Bana şık animasyonlu ve yüksek skorlu 2048 HTML oyunu yap", ":material/extension:"),
+            ("Oyun Fikri: Arkadaşlarla oynanacak mini web oyunu", "Arkadaşlarla tarayıcıda oynanabilecek 5 bağımlılık yapan mini oyun mekaniği öner", ":material/casino:"),
+        ],
+        "gorsel": [
+            "Neon ışıklı e-spor odasında oyun oynayan cyberpunk kedi, ultra detaylı 8k",
+            "Gece yarısı parlayan piksel sanat tarzı retro arcade salonu",
+            "Fantastik açık dünya oyunundan epik kale ve uçan ejderha manzarası",
+        ],
+        "video": [
+            "Neon ışıklı siberpunk sokakta hızla süzülen fütüristik yarış arabası, sinematik takip çekimi",
+            "Epik bir fantastik kalede şövalyenin alevli kılıcını kaldırması, yavaş çekim",
+        ],
+        "sinav": "Örn: Oyun geliştirme algoritmaları, A* yol bulma, çarpışma tespiti (AABB) notları...",
+    },
+    "yazilim": {
+        "anahtarlar": ["python", "kod", "c++", "java", "pointer", "veri yapıları", "algoritma", "heap", "stack", "queue", "tree", "script", "github", "api", "sql", "linux", "debug"],
+        "sohbet": [
+            ("Kodlayıcı: Canlı bağlı liste / sıralama animasyonu", "Bana Bubble Sort ve Quick Sort'u canlı animasyonla karşılaştıran interaktif bir HTML görselleştirici yap", ":material/terminal:"),
+            ("Kodlayıcı: Temiz bir Python CLI otomasyon aracı yaz", "Python ile klasördeki büyük dosyaları bulup raporlayan modern bir script yaz", ":material/code:"),
+            ("Algoritma: Big-O ve bellek optimizasyonu ipuçları", "C ve Python'da en sık yapılan 5 performans hatasını örneklerle anlat", ":material/memory:"),
+            ("Mimari: Kendi SaaS API'mi nasıl ölçeklendiririm?", "FastAPI + veritabanı + önbellekleme ile ölçeklenebilir bir backend mimarisi tasarla", ":material/hub:"),
+        ],
+        "gorsel": [
+            "Karanlık odada üç monitör karşısında hologram kodlar yazan yazılımcı masası, sinematik ışık",
+            "Dev bir kuantum bilgisayar çekirdeği, parlak fiber optik kablolar, 3D octane render",
+        ],
+        "video": [
+            "Holografik veri akışlarının ve parlayan kod satırlarının içinden süzülen kamera hareketi",
+            "Gece masasında kahve buharı yükselirken ekranda akıp giden neon kodlar",
+        ],
+        "sinav": "Örn: Veri Yapıları (Pointer, Linked List, Binary Tree, Heap, Graph) vize/final notları...",
+    },
+    "ogrenci": {
+        "anahtarlar": ["sınav", "vize", "final", "ders", "ödev", "pdf", "slayt", "matematik", "fizik", "türev", "integral", "kyk", "üniversite", "soru", "çöz"],
+        "sohbet": [
+            ("Öğrenci: Zor konuyu 5 dakikada sıfırdan anlat", "Dinamik Programlama (Dynamic Programming) mantığını hiç bilmeyen birine günlük örneklerle anlat", ":material/school:"),
+            ("Sınav Stratejisi: Son gece çalışma planı çıkar", "Sınavdan 2 gün önce 100 sayfalık dersi en verimli nasıl bitiririm? Saatlik plan yap", ":material/event_note:"),
+            ("Matematik: Türev ve integralin gerçek hayat mantığı", "Türev ve integral gerçek hayatta ne işe yarar? Sezgisel ve net örneklerle açıkla", ":material/functions:"),
+            ("Canlı Canvas: Pomodoro ders çalışma sayacı yap", "Bana lo-fi karanlık temalı, molalı ve istatistikli interaktif bir Pomodoro HTML sayacı yap", ":material/timer:"),
+        ],
+        "gorsel": [
+            "Yağmurlu gecede masa lambası altında sıcak çay eşliğinde ders çalışan öğrenci masası, Studio Ghibli",
+            "Üniversite kütüphanesinde havada süzülen ışıklı kitaplar, sinematik fantastik sahne",
+        ],
+        "video": [
+            "Yağmurlu akşamda pencere kenarında kahve buharı tüterken defter sayfalarının çevrilmesi",
+            "Güneş doğarken üniversite kampüsü üzerinde yumuşak dron geçişi",
+        ],
+        "sinav": "Örn: Vize veya final slayt özetlerini, formülleri ve önemli tanımları buraya yapıştır...",
+    },
+    "gorsel_mizah": {
+        "anahtarlar": ["çiz", "görsel", "resim", "video", "maymun", "eşek", "kedi", "köpek", "ejderha", "saz", "bağlama", "break", "komik", "anime", "cyberpunk"],
+        "sohbet": [
+            ("Görsel Stüdyosu: Sürreal komik bir sahne çiz", "Bana İstanbul Boğazı'nda güneş gözlüklü tekir kedinin vapur kaptanlığı yaptığı görseli üret", ":material/palette:"),
+            ("Video Stüdyosu: 4 saniyelik sinematik klip üret", "Bana gün batımında Kapadokya balonlarının arasından süzülen sinematik bir video üret", ":material/movie:"),
+            ("Yaratıcı: Efsane komedi skeç / reels senaryosu yaz", "Üniversite yurt hayatı üzerine 30 saniyelik viral olacak komik bir Reels senaryosu yaz", ":material/theater_comedy:"),
+            ("Görsel Stüdyosu: Türk kültüründen epik sahne çiz", "Bana antik taş handa elinde uzun saplı Türk bağlamasıyla konser veren sevimli kediler çiz", ":material/auto_awesome:"),
+        ],
+        "gorsel": [
+            "Güneş gözlüklü tekir kedi İstanbul vapurunda çay içerken Boğaz manzarası, fotogerçekçi 8k",
+            "Geceleri neon ışıklarıyla parlayan fütüristik Galata Kulesi ve uçan arabalar",
+            "Ay yüzeyinde elinde bakır cezveyle Türk kahvesi pişiren astronot, sinematik",
+        ],
+        "video": [
+            "Güneş gözlüklü kedinin kaykayla neon ışıklı sokakta havalı şekilde kayması, canlı hareket",
+            "Galata Kulesi etrafında gün batımında dönen sinematik dron çekimi",
+        ],
+        "sinav": "Örn: Sinema, tasarım teorisi, renk bilgisi veya dijital medya ders notları...",
+    },
+    "teknoloji_ai": {
+        "anahtarlar": ["yapay zeka", "ai", "gemini", "ollama", "gpu", "rtx", "model", "lora", "saas", "startup", "girişim", "uygulama", "site", "bulut"],
+        "sohbet": [
+            ("Spark: Tek kişilik 5 kârlı yapay zeka fikri", "Üniversite öğrencisinin tek başına 1 haftada kurabileceği 5 yaratıcı mikro-SaaS fikri ver", ":material/bolt:"),
+            ("Web Araştırması: Bu haftanın en sıcak AI haberleri", "2026 yılında yapay zeka ve açık kaynak modellerdeki en güncel gelişmeleri internette ara ve özetle", ":material/travel_explore:"),
+            ("AI Rehberi: Kendi LoRA modelimi nasıl eğitirim?", "8 GB VRAM ekran kartıyla kendi Türkçe LoRA modelimi eğitmek için en iyi veri seti taktiklerini anlat", ":material/psychology:"),
+            ("Canlı Canvas: Modern SaaS açılış sayfası tasarla", "Bana koyu cam efektli, fiyatlandırma kartlı modern bir AI girişimi HTML açılış sayfası yap", ":material/web:"),
+        ],
+        "gorsel": [
+            "Geleceğin cam ofisinde yapay zeka hologram asistanıyla çalışan genç girişimci, sinematik",
+            "Parlayan sinir ağı ışıklarından oluşan kristal beyin heykeli, 3D render",
+        ],
+        "video": [
+            "Fütüristik laboratuvarda parlayan yapay zeka çekirdeğinin yavaşça dönmesi, sinematik ışık",
+            "Gökdelenler arasında süzülen otonom uçan taksi, gece neon yansımaları",
+        ],
+        "sinav": "Örn: Yapay Zeka, Makine Öğrenmesi, Derin Öğrenme ve Transformer mimarisi notları...",
+    },
+    "genel_kultur": {
+        "anahtarlar": ["tarih", "müzik", "şarkı", "film", "dizi", "kitap", "yemek", "tarif", "spor", "futbol", "uzay", "bilim", "felsefe", "gezi", "psikoloji"],
+        "sohbet": [
+            ("Bilim & Uzay: Evrenin en gizemli 5 fenomeni", "Kara delikler, karanlık madde ve zaman genişlemesini akıcı ve sürükleyici bir dille anlat", ":material/public:"),
+            ("Kültür: Az bilinen şaşırtıcı tarih olayları", "Osmanlı ve dünya tarihinden film gibi 5 az bilinen gerçek olayı anlat", ":material/history_edu:"),
+            ("Pratik Şef: 15 dakikada efsane akşam yemeği", "Evdeki basit malzemelerle 15 dakikada yapabileceğim restoran kalitesinde 3 pratik tarif ver", ":material/restaurant:"),
+            ("Film & Dizi: Zihnimi yakacak 5 başyapıt öner", "Ters köşesi efsane olan, bilim kurgu ve gerilim türünde 5 unutulmaz film öner", ":material/theaters:"),
+        ],
+        "gorsel": [
+            "Kapadokya üzerinde gün doğumunda yükselen yüzlerce renkli sıcak hava balonu, sinematik 8k",
+            "Yıldızlı samanyolu altında antik Anadolu kervansarayı, uzun pozlama fotoğraf",
+        ],
+        "video": [
+            "Gün doğumunda Kapadokya vadisinde yavaşça yükselen sıcak hava balonları, sinematik kamera",
+            "Fırtınalı denizde tarihi fenerin dalgalara karşı parlayan ışığı",
+        ],
+        "sinav": "Örn: Tarih, ekonomi, hukuk, psikoloji veya genel kültür ders notlarını buraya ekle...",
+    },
+}
+
+
+def kullanici_ilgi_profili_cikar(sohbetler: dict, gorsel_klasoru=None) -> list[str]:
+    """Kullanıcının kendi geçmiş sohbetlerinden ve görsellerinden baskın ilgi alanlarını puanlar."""
+    skorlar = {k: 0 for k in ILGI_HAVUZU}
+    birlesik_metin_parcalari = []
+
+    if isinstance(sohbetler, dict):
+        for sdata in list(sohbetler.values())[-15:]:
+            birlesik_metin_parcalari.append(str(sdata.get("baslik", "")))
+            for m in sdata.get("mesajlar", [])[-10:]:
+                if m.get("role") == "user":
+                    icerik = m.get("content", "")
+                    if isinstance(icerik, list):
+                        for p in icerik:
+                            if p.get("type") == "text":
+                                birlesik_metin_parcalari.append(str(p.get("text", "")))
+                    else:
+                        birlesik_metin_parcalari.append(str(icerik))
+
+    if gorsel_klasoru is not None:
+        try:
+            for meta_f in list(gorsel_klasoru.glob("*.json"))[-8:]:
+                m = json.loads(meta_f.read_text(encoding="utf-8"))
+                birlesik_metin_parcalari.append(str(m.get("prompt", "")))
+        except Exception:
+            pass
+
+    metin = " ".join(birlesik_metin_parcalari).lower()
+    if metin.strip():
+        for kategori, bilgi in ILGI_HAVUZU.items():
+            for kw in bilgi["anahtarlar"]:
+                if kw in metin:
+                    skorlar[kategori] += metin.count(kw)
+
+    sirali = sorted(skorlar.keys(), key=lambda k: skorlar[k], reverse=True)
+    # Hiç geçmişi olmayan yeni kullanıcı için dengeli başlangıç sırası
+    if all(v == 0 for v in skorlar.values()):
+        return ["gorsel_mizah", "oyun", "ogrenci", "teknoloji_ai", "genel_kultur", "yazilim"]
+    return sirali
+
+
+def kisisel_sayfa_onerileri(
+    sohbetler: dict,
+    kullanici_adi: str = "",
+    sohbet_modu: str = "Sohbet",
+    gorsel_klasoru=None,
+    tur_tohum: int = 0,
+) -> dict:
+    """
+    Kullanıcının ilgi alanlarına, adına, günün saatine ve aktif moda göre
+    her sayfaya özel dinamik karşılama yazısı, 4 sohbet kartı ve stüdyo örnekleri üretir.
+    """
+    ilgiler = kullanici_ilgi_profili_cikar(sohbetler, gorsel_klasoru)
+    mod_oncelik = {
+        "Kodlayıcı": "yazilim",
+        "Öğrenci": "ogrenci",
+        "Spark": "teknoloji_ai",
+    }
+    if sohbet_modu in mod_oncelik:
+        hedef = mod_oncelik[sohbet_modu]
+        if hedef in ilgiler:
+            ilgiler.remove(hedef)
+        ilgiler.insert(0, hedef)
+
+    saat = datetime.now().hour
+    kisa_ad = (kullanici_adi or "kral").split()[0]
+    if kisa_ad.lower() in ("kullanıcı", "local"):
+        kisa_ad = "kral"
+
+    if 5 <= saat < 12:
+        selam = f"Günaydın {kisa_ad}, bugün ne üretiyoruz?"
+    elif 12 <= saat < 18:
+        selam = f"Selam {kisa_ad}, bugün ne üzerine çalışıyoruz?"
+    elif 18 <= saat < 23:
+        selam = f"İyi akşamlar {kisa_ad}, aklında ne var?"
+    else:
+        selam = f"İyi geceler {kisa_ad}, gece mesaisinde ne yapalım?"
+
+    etiket_haritasi = {
+        "oyun": "Oyun & Canlı Canvas",
+        "yazilim": "Yazılım & Algoritma",
+        "ogrenci": "Ders & Sınav Koçu",
+        "gorsel_mizah": "Görsel & Yaratıcı Stüdyo",
+        "teknoloji_ai": "Yapay Zeka & Girişim",
+        "genel_kultur": "Bilim, Kültür & Keşif",
+    }
+    baskin_etiketler = [etiket_haritasi[k] for k in ilgiler[:2] if k in etiket_haritasi]
+    alt_yazi = (
+        f"İlgi alanlarına ({' • '.join(baskin_etiketler)}) göre sana özel öneriler hazırladım — "
+        "istersen sohbet et, canlı oyun yaptır, görsel/video üret ya da YouTube linki yapıştır."
+    )
+
+    # Kullanıcının en güçlü 4 ilgi kategorisinden dinamik 4 sohbet öneri kartı seç (tohuma göre döner!)
+    sohbet_kartlari = []
+    secilen_basliklar = set()
+    for idx_k in range(4):
+        kat = ilgiler[idx_k % len(ilgiler)]
+        liste = ILGI_HAVUZU[kat]["sohbet"]
+        secim = liste[(tur_tohum + idx_k) % len(liste)]
+        if secim[0] not in secilen_basliklar:
+            secilen_basliklar.add(secim[0])
+            sohbet_kartlari.append({"baslik": secim[0], "prompt": secim[1], "ikon": secim[2]})
+
+    # Görsel Stüdyosu için kişiselleştirilmiş placeholder & 3 hızlı ilham çipi
+    gorsel_havuz = []
+    for kat in ilgiler[:3]:
+        gorsel_havuz.extend(ILGI_HAVUZU[kat]["gorsel"])
+    gorsel_ph = f"Örn: {gorsel_havuz[tur_tohum % len(gorsel_havuz)]}..."
+    gorsel_ilhamlar = [gorsel_havuz[(tur_tohum + i) % len(gorsel_havuz)] for i in range(3)]
+
+    # Video Stüdyosu için kişiselleştirilmiş placeholder & 2 hızlı klip fikri
+    video_havuz = []
+    for kat in ilgiler[:3]:
+        video_havuz.extend(ILGI_HAVUZU[kat]["video"])
+    video_ph = f"Örn: {video_havuz[tur_tohum % len(video_havuz)]}..."
+    video_ilhamlar = [video_havuz[(tur_tohum + i) % len(video_havuz)] for i in range(2)]
+
+    # Sınav Koçu için kişiselleştirilmiş placeholder
+    sinav_ph = ILGI_HAVUZU[ilgiler[0]]["sinav"]
+
+    return {
+        "hero_baslik": selam,
+        "hero_alt": alt_yazi,
+        "baskin_ilgiler": baskin_etiketler,
+        "sohbet_kartlari": sohbet_kartlari,
+        "gorsel_placeholder": gorsel_ph,
+        "gorsel_ilhamlar": gorsel_ilhamlar,
+        "video_placeholder": video_ph,
+        "video_ilhamlar": video_ilhamlar,
+        "sinav_placeholder": sinav_ph,
+    }
+

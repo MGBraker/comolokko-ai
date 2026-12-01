@@ -62,6 +62,7 @@ from super_ozellikler import (
     fotograf_donustur_promptu_uret,
     sohbet_paylas,
     paylasilan_sohbeti_yukle,
+    kisisel_sayfa_onerileri,
 )
 import pc_ajani
 importlib.reload(pc_ajani)
@@ -1594,6 +1595,9 @@ if "canli_panel_acik" not in st.session_state:
 if "gorsel_stili" not in st.session_state:
     st.session_state.gorsel_stili = "Sinematik & Gerçekçi"
 
+if "oneri_tohumu" not in st.session_state:
+    st.session_state.oneri_tohumu = int(time.time()) % 17
+
 if "canli_islemler" not in st.session_state:
     st.session_state.canli_islemler = []
     canli_log_ekle("✦", "Comolokko AI hazır", "Turbo Hız Motoru ve kalıcı hafıza aktif")
@@ -1614,6 +1618,15 @@ elif st.session_state.secili_model in ["qwen2.5:1.5b", "comolokko-turbo (Bulut �
 
 if not st.session_state.secili_model.startswith("comolokko-turbo"):
     modeli_bellege_isit(st.session_state.secili_model)
+
+# Kullanıcıya özel dinamik ilgi alanı önerilerini hazırla (tüm sayfalarda kişiselleştirilmiş metinler!)
+kisisel_oneri = kisisel_sayfa_onerileri(
+    st.session_state.sohbetler,
+    kullanici_adi=aktif_kullanici.get("ad", "kral"),
+    sohbet_modu=st.session_state.sohbet_modu,
+    gorsel_klasoru=GORSEL_KLASORU,
+    tur_tohum=st.session_state.get("oneri_tohumu", 0),
+)
 
 # ==============================================================================
 # 5. SOL KENAR ÇUBUĞU (ANTIGRAVITY × CLAUDE SIDEBAR)
@@ -1643,6 +1656,7 @@ with st.sidebar:
         }
         st.session_state.aktif_sohbet_id = yeni_id
         st.session_state.aktif_ekran = "Sohbet"
+        st.session_state.oneri_tohumu = st.session_state.get("oneri_tohumu", 0) + 1
         sohbetleri_kaydet()
         canli_log_ekle("✦", "Yeni sohbet oturumu açıldı")
         st.rerun()
@@ -2021,7 +2035,8 @@ if st.session_state.aktif_ekran == "Resimler":
             with col_p:
                 yeni_gorsel_istegi = st.text_input(
                     "Sahne Açıklaması",
-                    placeholder="Örn: İstanbul Boğazı üzerinde uçan siberpunk araçlar, sinematik gün batımı..."
+                    value=st.session_state.pop("gorsel_ilham_secimi", ""),
+                    placeholder=kisisel_oneri["gorsel_placeholder"]
                 )
             with col_s:
                 GORSEL_STILLERI_STUDYO = ["Sinematik & Gerçekçi", "Cyberpunk", "Anime & Manga", "3D Render", "Yağlı Boya Tablo"]
@@ -2214,7 +2229,7 @@ if st.session_state.aktif_ekran == "Videolar":
             with vc1:
                 v_prompt = st.text_input(
                     "Video Sahnesi (Türkçe)",
-                    placeholder="Örn: İstanbul Boğazı üzerinde gün batımında uçan dron, dalgalar parlıyor, sinematik kamera hareketi...",
+                    placeholder=kisisel_oneri["video_placeholder"],
                     key="vid_t2v_prompt"
                 )
             with vc2:
@@ -2337,7 +2352,7 @@ if st.session_state.aktif_ekran == "SinavKocu":
         yapis_not = st.text_area(
             "Veya ders notunu doğrudan buraya yapıştır",
             height=110,
-            placeholder="Örn: Veri Yapıları bağlı listeler, ağaçlar, yığın (stack) ve kuyruk (queue) notları...",
+            placeholder=kisisel_oneri["sinav_placeholder"],
             key="sinav_text_in",
         )
         sc1, sc2, sc3 = st.columns([1.4, 1.4, 2.0])
@@ -2955,34 +2970,32 @@ if len(aktif_sohbet["mesajlar"]) > 0:
         st.info(f"🔗 **Paylaşım Linkin Hazır (Arkadaşlarına atabilirsin):** `{st.session_state['son_paylasim_linki']}`")
     st.markdown("<hr style='border:none; border-top:1px solid rgba(255,255,255,0.06); margin: 8px 0 18px 0;'>", unsafe_allow_html=True)
 
-# Karşılama Ekranı (Sohbet Boşsa — Claude & Antigravity Hero)
+# Karşılama Ekranı (Sohbet Boşsa — Kullanıcıya Özel Dinamik Hero & İlgi Alanı Kartları)
 if len(aktif_sohbet["mesajlar"]) == 0:
     st.markdown(
         f"""
         <div class="claude-hero">
             <div class="claude-hero-Sparkle">✦ Comolokko AI • {html.escape(st.session_state.sohbet_modu)} Modu</div>
-            <h1 class="claude-hero-title">Bugün ne üzerine çalışıyoruz, kral?</h1>
+            <h1 class="claude-hero-title">{html.escape(kisisel_oneri["hero_baslik"])}</h1>
             <p class="claude-hero-sub">
-                Doğal Türkçe dil motoru, anlık işlem telemetrisi, canlı web araştırması ve görsel üretim stüdyosu emrinde.
+                {html.escape(kisisel_oneri["hero_alt"])}
             </p>
         </div>
         """,
         unsafe_allow_html=True
     )
+    kartlar = kisisel_oneri["sohbet_kartlari"]
     h1, h2 = st.columns(2)
-    with h1:
-        if st.button("Görsel Stüdyosu: Siberpunk İstanbul Boğazı çiz", icon=":material/palette:", use_container_width=True):
-            st.session_state["hizli_girdi"] = "Bana İstanbul Boğazı üzerinde uçan siberpunk arabaların görselini üret"
-            st.rerun()
-        if st.button("Web Araştırması: Yapay zeka dünyasındaki son gelişmeler", icon=":material/travel_explore:", use_container_width=True):
-            st.session_state["hizli_girdi"] = "2026 yılında yapay zeka teknolojilerindeki güncel gelişmeleri internette ara ve özetle"
-            st.rerun()
-    with h2:
-        if st.button("Kodlayıcı: Modern bir Python otomasyon scripti yaz", icon=":material/terminal:", use_container_width=True):
-            st.session_state["hizli_girdi"] = "Python ile masaüstündeki dosyaları uzantılarına göre otomatik klasörleyen temiz bir script yaz"
-            st.rerun()
-        if st.button("Spark: Öğrenciler için 5 yaratıcı SaaS girişim fikri", icon=":material/bolt:", use_container_width=True):
-            st.session_state["hizli_girdi"] = "Öğrenciler ve genç geliştiriciler için yapay zeka destekli 5 yaratıcı SaaS girişim fikri ver"
+    for k_idx, kart in enumerate(kartlar[:4]):
+        hedef_col = h1 if k_idx % 2 == 0 else h2
+        with hedef_col:
+            if st.button(kart["baslik"], icon=kart["ikon"], use_container_width=True, key=f"hero_kart_{k_idx}_{st.session_state.oneri_tohumu}"):
+                st.session_state["hizli_girdi"] = kart["prompt"]
+                st.rerun()
+    _, c_yen, _ = st.columns([2.4, 1.5, 2.4])
+    with c_yen:
+        if st.button("Farklı Öneriler Göster", icon=":material/refresh:", type="tertiary", use_container_width=True, key="btn_hero_yenile"):
+            st.session_state.oneri_tohumu = st.session_state.get("oneri_tohumu", 0) + 1
             st.rerun()
 
 # Mevcut Mesajları Ekrana Çiz
