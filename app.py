@@ -1594,7 +1594,7 @@ if "turbo_hiz_modu" not in st.session_state:
     st.session_state.turbo_hiz_modu = True
 
 if "canli_panel_acik" not in st.session_state:
-    st.session_state.canli_panel_acik = True
+    st.session_state.canli_panel_acik = False
 
 if "gorsel_stili" not in st.session_state:
     st.session_state.gorsel_stili = "Sinematik & Gerçekçi"
@@ -1699,57 +1699,55 @@ with st.sidebar:
             canli_log_ekle("✦", "Mod: Kodlayıcı")
             st.rerun()
 
-    # Çalışma Alanı & Araçlar
-    st.markdown('<div class="sb-section-label">Stüdyo & Araçlar</div>', unsafe_allow_html=True)
+    # Stüdyo & Araçlar (Sade 2x2 Kompakt Grid — sıfır kalabalık!)
+    st.markdown('<div class="sb-section-label">Stüdyo</div>', unsafe_allow_html=True)
 
+    yerel_pc_var = (os.name == "nt" and yerel_ortamda_mi())
     gorsel_sayisi = len(list(GORSEL_KLASORU.glob("*.png")))
-    t_galeri = "primary" if st.session_state.aktif_ekran == "Resimler" else "secondary"
-    if st.button(f"Görsel Stüdyosu ({gorsel_sayisi})", icon=":material/palette:", use_container_width=True, type=t_galeri):
-        st.session_state.aktif_ekran = "Resimler"
-        canli_log_ekle("✦", "Görsel Stüdyosu açıldı")
-        st.rerun()
-
     video_sayisi = len(list(VIDEO_KLASORU.glob("*.mp4")))
-    t_video = "primary" if st.session_state.aktif_ekran == "Videolar" else "secondary"
-    if st.button(f"Video Stüdyosu ({video_sayisi})", icon=":material/movie:", use_container_width=True, type=t_video):
-        st.session_state.aktif_ekran = "Videolar"
-        canli_log_ekle("🎬", "Video Stüdyosu açıldı")
-        st.rerun()
+    kitaplik_sayisi = len(kitaplik_yukle())
 
-    t_sinav = "primary" if st.session_state.aktif_ekran == "SinavKocu" else "secondary"
-    if st.button("Sınav Koçu & Flashcard", icon=":material/quiz:", use_container_width=True, type=t_sinav):
-        st.session_state.aktif_ekran = "SinavKocu"
-        canli_log_ekle("📚", "Sınav Koçu & Flashcard açıldı")
-        st.rerun()
-
-    if os.name == "nt" and yerel_ortamda_mi():
-        t_pc = "primary" if st.session_state.aktif_ekran == "PCAjani" else "secondary"
-        if st.button("PC Ajanı (Onaylı)", icon=":material/computer:", use_container_width=True, type=t_pc):
-            st.session_state.aktif_ekran = "PCAjani"
-            canli_log_ekle("🖥️", "Onaylı PC Ajanı açıldı")
+    st_c1, st_c2 = st.columns(2)
+    with st_c1:
+        t_galeri = "primary" if st.session_state.aktif_ekran == "Resimler" else "secondary"
+        if st.button("Görsel", icon=":material/palette:", use_container_width=True, type=t_galeri, help=f"Görsel Stüdyosu ({gorsel_sayisi})"):
+            st.session_state.aktif_ekran = "Resimler"
+            st.rerun()
+    with st_c2:
+        t_video = "primary" if st.session_state.aktif_ekran == "Videolar" else "secondary"
+        if st.button("Video", icon=":material/movie:", use_container_width=True, type=t_video, help=f"Video Stüdyosu ({video_sayisi})"):
+            st.session_state.aktif_ekran = "Videolar"
             st.rerun()
 
-    kitaplik_sayisi = len(kitaplik_yukle())
-    t_kitaplik = "primary" if st.session_state.aktif_ekran == "Kitaplık" else "secondary"
-    if st.button(f"Kitaplık ({kitaplik_sayisi})", icon=":material/bookmark:", use_container_width=True, type=t_kitaplik):
-        st.session_state.aktif_ekran = "Kitaplık"
-        canli_log_ekle("✦", "Kitaplık açıldı")
-        st.rerun()
+    st_c3, st_c4 = st.columns(2)
+    with st_c3:
+        t_sinav = "primary" if st.session_state.aktif_ekran == "SinavKocu" else "secondary"
+        if st.button("Sınav Koçu", icon=":material/quiz:", use_container_width=True, type=t_sinav, help="PDF → Flashcard & Deneme Sınavı"):
+            st.session_state.aktif_ekran = "SinavKocu"
+            st.rerun()
+    with st_c4:
+        if yerel_pc_var:
+            t_pc = "primary" if st.session_state.aktif_ekran == "PCAjani" else "secondary"
+            if st.button("PC Ajanı", icon=":material/computer:", use_container_width=True, type=t_pc, help="Onaylı Bilgisayar Kontrolü"):
+                st.session_state.aktif_ekran = "PCAjani"
+                st.rerun()
+        else:
+            t_kitaplik = "primary" if st.session_state.aktif_ekran == "Kitaplık" else "secondary"
+            if st.button("Kitaplık", icon=":material/bookmark:", use_container_width=True, type=t_kitaplik, help=f"Kayıtlı Yanıtlar ({kitaplik_sayisi})"):
+                st.session_state.aktif_ekran = "Kitaplık"
+                st.rerun()
 
-    t_egitim = "primary" if st.session_state.aktif_ekran == "Egitim" else "secondary"
-    if st.button("Oto-Eğitim & Test Lab", icon=":material/psychology:", use_container_width=True, type=t_egitim):
-        st.session_state.aktif_ekran = "Egitim"
-        canli_log_ekle("🧬", "Oto-Eğitim & Test Laboratuvarı açıldı")
-        st.rerun()
-
-    if st.button("Sohbetlerde Ara", icon=":material/search:", use_container_width=True, type="secondary"):
-        st.session_state.arama_kutusu_acik = not st.session_state.arama_kutusu_acik
-        st.rerun()
-
-    if st.session_state.arama_kutusu_acik:
-        arama_metni = st.text_input("Arama...", label_visibility="collapsed", placeholder="Mesaj veya başlık ara...")
-    else:
-        arama_metni = ""
+    with st.expander("Araçlar & Arama", icon=":material/apps:", expanded=False):
+        arama_metni = st.text_input("Sohbetlerde Ara", label_visibility="collapsed", placeholder="Sohbetlerde ara...")
+        if yerel_pc_var:
+            t_kitaplik = "primary" if st.session_state.aktif_ekran == "Kitaplık" else "secondary"
+            if st.button(f"Kitaplık ({kitaplik_sayisi})", icon=":material/bookmark:", use_container_width=True, type=t_kitaplik):
+                st.session_state.aktif_ekran = "Kitaplık"
+                st.rerun()
+        t_egitim = "primary" if st.session_state.aktif_ekran == "Egitim" else "secondary"
+        if st.button("Oto-Eğitim & Test Lab", icon=":material/psychology:", use_container_width=True, type=t_egitim):
+            st.session_state.aktif_ekran = "Egitim"
+            st.rerun()
 
     # Model & Sistem Ayarları
     with st.expander("Model & Sistem Ayarları", icon=":material/tune:", expanded=False):
@@ -2974,15 +2972,15 @@ if len(aktif_sohbet["mesajlar"]) > 0:
         st.info(f"🔗 **Paylaşım Linkin Hazır (Arkadaşlarına atabilirsin):** `{st.session_state['son_paylasim_linki']}`")
     st.markdown("<hr style='border:none; border-top:1px solid rgba(255,255,255,0.06); margin: 8px 0 18px 0;'>", unsafe_allow_html=True)
 
-# Karşılama Ekranı (Sohbet Boşsa — Kullanıcıya Özel Dinamik Hero & İlgi Alanı Kartları)
+# Karşılama Ekranı (Sohbet Boşsa — Sade, Ferah ve Kişiselleştirilmiş Claude Hero)
 if len(aktif_sohbet["mesajlar"]) == 0:
+    baskin_ozet = " • ".join(kisisel_oneri.get("baskin_ilgiler", ["Sohbet", "Stüdyo"]))
     st.markdown(
         f"""
-        <div class="claude-hero">
-            <div class="claude-hero-Sparkle">✦ Comolokko AI • {html.escape(st.session_state.sohbet_modu)} Modu</div>
-            <h1 class="claude-hero-title">{html.escape(kisisel_oneri["hero_baslik"])}</h1>
-            <p class="claude-hero-sub">
-                {html.escape(kisisel_oneri["hero_alt"])}
+        <div class="claude-hero" style="margin-top:44px;margin-bottom:28px;text-align:center;">
+            <h1 class="claude-hero-title" style="margin-bottom:8px;">{html.escape(kisisel_oneri["hero_baslik"])}</h1>
+            <p style="color:#8b8982;font-size:0.86rem;margin:0 auto;max-width:520px;text-align:center;">
+                {html.escape(st.session_state.sohbet_modu)} Modu • {html.escape(baskin_ozet)}
             </p>
         </div>
         """,
@@ -2996,9 +2994,9 @@ if len(aktif_sohbet["mesajlar"]) == 0:
             if st.button(kart["baslik"], icon=kart["ikon"], use_container_width=True, key=f"hero_kart_{k_idx}_{st.session_state.oneri_tohumu}"):
                 st.session_state["hizli_girdi"] = kart["prompt"]
                 st.rerun()
-    _, c_yen, _ = st.columns([2.4, 1.5, 2.4])
+    _, c_yen, _ = st.columns([2.6, 1.1, 2.6])
     with c_yen:
-        if st.button("Farklı Öneriler Göster", icon=":material/refresh:", type="tertiary", use_container_width=True, key="btn_hero_yenile"):
+        if st.button("Yenile", icon=":material/refresh:", type="tertiary", use_container_width=True, key="btn_hero_yenile"):
             st.session_state.oneri_tohumu = st.session_state.get("oneri_tohumu", 0) + 1
             st.rerun()
 
