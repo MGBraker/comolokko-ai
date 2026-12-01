@@ -784,16 +784,7 @@ def yerel_model_otomatik_kur(hedef_model: str = "qwen2.5:1.5b", status_kutu=None
         return ""
 
 def _gizli_anahtar_oku(ad: str) -> str:
-    val = os.environ.get(ad, "").strip()
-    if val:
-        return val
-    try:
-        s_val = st.secrets.get(ad, "")
-        if s_val:
-            return str(s_val).strip()
-    except Exception:
-        pass
-    return ""
+    return gizli_anahtar_al(ad)
 
 def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = True, max_tokens: int = 1200):
     """Çok katmanlı yüksek hızlı bulut motoru: Gemini 2.5 Flash -> Groq Llama 3.3 -> Pollinations (Ücretsiz)."""
@@ -867,10 +858,10 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
             except Exception as e:
                 son_hata = e
 
-    # 3. Anahtarsız ücretsiz bulut yedek havuzu (Pollinations OpenAI / Mistral)
+    # 3. Anahtarsız ücretsiz bulut havuzu (Pollinations OpenAI / Mistral)
     if not tam_metin:
         modeller = ["openai"] if gorseller_b64 else ["openai", "mistral"]
-        headers = {"Content-Type": "application/json", "User-Agent": "ComolokkoAI/3.0"}
+        headers = {"Content-Type": "application/json", "User-Agent": "ComolokkoAI/5.0"}
         for mdl in modeller:
             try:
                 payload = {
@@ -880,7 +871,7 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
                     "max_tokens": max_tokens,
                     "stream": False
                 }
-                zaman_asimi = 45 if gorseller_b64 else 18
+                zaman_asimi = 45 if gorseller_b64 else 14
                 r = requests.post("https://text.pollinations.ai/openai", json=payload, headers=headers, timeout=zaman_asimi)
                 if r.status_code == 200:
                     aday = r.json()["choices"][0]["message"]["content"]
@@ -888,9 +879,97 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
                         tam_metin = aday
                         break
                 else:
-                    son_hata = RuntimeError(f"Bulut servisi yanıt kodu: {r.status_code}")
+                    son_hata = RuntimeError(f"Pollinations yanıt kodu: {r.status_code}")
+                    if r.status_code in (401, 402, 429):
+                        break
             except Exception as e:
                 son_hata = e
+
+    # 4. HuggingFace Gemma-2-9B-IT (Ücretsiz Gradio Sohbet Yedeği)
+    if not tam_metin:
+        try:
+            gemma_base = "https://huggingface-projects-gemma-2-9b-it.hf.space"
+            son_soru = "\n".join(
+                f"{'Sistem' if m['role']=='system' else ('Kullanıcı' if m['role']=='user' else 'Asistan')}: {m['content']}"
+                for m in metin_mesajlar[-5:]
+            )
+            hf_h = {"Content-Type": "application/json"}
+            hf_t = _gizli_anahtar_oku("HF_TOKEN")
+            if hf_t:
+                hf_h["Authorization"] = f"Bearer {hf_t}"
+            cr = requests.post(
+                f"{gemma_base}/gradio_api/call/generate",
+                json={"data": [son_soru, min(max_tokens, 700), 0.5, 0.9, 50, 1.15]},
+                headers=hf_h,
+                timeout=10,
+            )
+            if cr.status_code == 200 and cr.json().get("event_id"):
+                eid = cr.json()["event_id"]
+                sr = requests.get(f"{gemma_base}/gradio_api/call/generate/{eid}", headers=hf_h, stream=True, timeout=22)
+                last_ev = ""
+                t0 = time.time()
+                for line in sr.iter_lines(decode_unicode=True):
+                    if time.time() - t0 > 22:
+                        break
+                    if not line:
+                        continue
+                    if line.startswith("event:"):
+                        last_ev = line.lower()
+                    elif line.startswith("data:") and "complete" in last_ev:
+                        parsed = json.loads(line[5:].strip())
+                        if isinstance(parsed, list) and parsed and isinstance(parsed[0], str) and parsed[0].strip():
+                            tam_metin = parsed[0].strip()
+                        break
+                    elif line.startswith("data:") and "error" in last_ev:
+                        break
+                sr.close()
+        except Exception as e:
+            son_hata = e
+
+    # 5. AI Horde Dağıtık Ücretsiz LLM Ağı (Qwen 3.8 Flash / Llama 3.2 — IP hız limiti yok!)
+    if not tam_metin:
+        try:
+            chatml_parcalari = []
+            for m in metin_mesajlar[-6:]:
+                rol = m["role"]
+                icerik = str(m["content"])[:1500]
+                chatml_parcalari.append(f"<|im_start|>{rol}\n{icerik}<|im_end|>")
+            chatml_parcalari.append("<|im_start|>assistant\n")
+            horde_prompt = "\n".join(chatml_parcalari)
+
+            horde_key = _gizli_anahtar_oku("HORDE_API_KEY") or "0000000000"
+            h_headers = {"apikey": horde_key, "Client-Agent": "ComolokkoAI:5.0:cloud"}
+            h_payload = {
+                "prompt": horde_prompt,
+                "params": {
+                    "max_context_length": 2048,
+                    "max_length": min(max_tokens, 380),
+                    "temperature": 0.55,
+                    "top_p": 0.9,
+                    "stop_sequence": ["<|im_end|>", "<|im_start|>", "\nUser:", "\nKullanıcı:"],
+                },
+                "models": [
+                    "Qwen/Qwen3.8-Flash-Next",
+                    "koboldcpp/Llama-3.2-3B-Instruct-Q4_K_M",
+                    "koboldcpp/L3-8B-Stheno-v3.2",
+                    "koboldcpp/Llama-3.2-1B-Instruct",
+                ],
+            }
+            hr = requests.post("https://stablehorde.net/api/v2/generate/text/async", json=h_payload, headers=h_headers, timeout=10)
+            if hr.status_code == 202 and hr.json().get("id"):
+                hid = hr.json()["id"]
+                for _ in range(30):
+                    time.sleep(1.2)
+                    st_r = requests.get(f"https://stablehorde.net/api/v2/generate/text/status/{hid}", timeout=8).json()
+                    if st_r.get("done"):
+                        gens = st_r.get("generations", [])
+                        if gens and gens[0].get("text"):
+                            aday = gens[0]["text"].split("<|im_end|>")[0].strip()
+                            if aday:
+                                tam_metin = aday
+                        break
+        except Exception as e:
+            son_hata = e
 
     if not tam_metin:
         raise RuntimeError(f"Bulut motoru yanıt üretemedi: {son_hata}")
