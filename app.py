@@ -39,7 +39,8 @@ from kimlik_yonetimi import (
     kullanici_veri_yollarini_al,
     giris_ekranini_goster,
     cikis_yap,
-    google_oauth_hazir_mi
+    google_oauth_hazir_mi,
+    yerel_ortamda_mi
 )
 import medya_motoru
 importlib.reload(medya_motoru)
@@ -61,6 +62,14 @@ from super_ozellikler import (
     fotograf_donustur_promptu_uret,
     sohbet_paylas,
     paylasilan_sohbeti_yukle,
+)
+import pc_ajani
+importlib.reload(pc_ajani)
+from pc_ajani import (
+    pc_istegi_mi,
+    pc_eylem_planla,
+    pc_eylemi_calistir,
+    hizli_sistem_ozeti,
 )
 
 # ==============================================================================
@@ -1671,6 +1680,13 @@ with st.sidebar:
         canli_log_ekle("📚", "Sınav Koçu & Flashcard açıldı")
         st.rerun()
 
+    if os.name == "nt" and yerel_ortamda_mi():
+        t_pc = "primary" if st.session_state.aktif_ekran == "PCAjani" else "secondary"
+        if st.button("PC Ajanı (Onaylı)", icon=":material/computer:", use_container_width=True, type=t_pc):
+            st.session_state.aktif_ekran = "PCAjani"
+            canli_log_ekle("🖥️", "Onaylı PC Ajanı açıldı")
+            st.rerun()
+
     kitaplik_sayisi = len(kitaplik_yukle())
     t_kitaplik = "primary" if st.session_state.aktif_ekran == "Kitaplık" else "secondary"
     if st.button(f"Kitaplık ({kitaplik_sayisi})", icon=":material/bookmark:", use_container_width=True, type=t_kitaplik):
@@ -2436,6 +2452,135 @@ if st.session_state.aktif_ekran == "SinavKocu":
     st.stop()
 
 # ==============================================================================
+# 7.9 EKRAN 1.9: ONAYLI PC AJANI (SADECE LOCALHOST WINDOWS — SIFIR OTOMATİK ÇALIŞTIRMA!)
+# ==============================================================================
+if st.session_state.aktif_ekran == "PCAjani":
+    if not (os.name == "nt" and yerel_ortamda_mi()):
+        st.error("🔒 PC Ajanı güvenlik nedeniyle yalnızca yerel Windows bilgisayarında (`localhost`) kullanılabilir.")
+        st.stop()
+
+    st.markdown(
+        """
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+            PC Ajanı • Onaylı Bilgisayar Kontrolü
+        </h2>
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:18px;">
+            Türkçe ne yapmak istediğini yaz — Comolokko önce çalıştıracağı komutu ve etkisini şeffafça gösterir. <b>Sen "Onayla ve Çalıştır" demeden bilgisayarda hiçbir işlem yapılmaz.</b>
+        </p>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Canlı salt-okunur sistem özeti (GPU / RAM / Disk)
+    if "pc_sistem_ozet" not in st.session_state:
+        st.session_state["pc_sistem_ozet"] = hizli_sistem_ozeti()
+    oz = st.session_state["pc_sistem_ozet"]
+    m1, m2, m3, m4 = st.columns([2.6, 1.4, 1.5, 0.9])
+    with m1:
+        st.metric("Ekran Kartı (GPU)", oz.get("gpu", "-"))
+    with m2:
+        st.metric("Bellek (RAM)", oz.get("ram", "-"))
+    with m3:
+        st.metric("Disk (C:)", oz.get("disk", "-"))
+    with m4:
+        st.markdown("<div style='height:18px;'></div>", unsafe_allow_html=True)
+        if st.button("Yenile", icon=":material/refresh:", use_container_width=True, key="btn_pc_ref"):
+            st.session_state["pc_sistem_ozet"] = hizli_sistem_ozeti()
+            st.rerun()
+
+    with st.container(border=True):
+        pc_istek = st.text_input(
+            "Bilgisayarımda ne yapmamı istersin?",
+            placeholder="Örn: Masaüstündeki tüm PDF dosyalarını listele, Hesap Makinesini aç, Masaüstünde 'Vize Notları' klasörü oluştur...",
+            key="inp_pc_ajani_istek",
+        )
+        qk1, qk2, qk3, qk4 = st.columns(4)
+        with qk1:
+            if st.button("Masaüstü Dosyaları", use_container_width=True, key="qk_pc_1"):
+                st.session_state["pc_hizli_istek"] = "Masaüstümdeki dosya ve klasörleri boyutlarıyla listele"
+                st.rerun()
+        with qk2:
+            if st.button("Hesap Makinesi Aç", use_container_width=True, key="qk_pc_2"):
+                st.session_state["pc_hizli_istek"] = "Windows Hesap Makinesini aç"
+                st.rerun()
+        with qk3:
+            if st.button("En Çok RAM Yiyenler", use_container_width=True, key="qk_pc_3"):
+                st.session_state["pc_hizli_istek"] = "Bilgisayarımda en çok RAM kullanan ilk 10 uygulamayı listele"
+                st.rerun()
+        with qk4:
+            planla_btn = st.button("Eylemi Planla", icon=":material/bolt:", type="primary", use_container_width=True, key="btn_pc_plan")
+
+        hedef_istek = st.session_state.pop("pc_hizli_istek", "") or (pc_istek.strip() if planla_btn else "")
+        if hedef_istek:
+            with st.spinner("Güvenli eylem planı hazırlanıyor (henüz hiçbir şey çalıştırılmıyor)..."):
+                plan = pc_eylem_planla(hedef_istek, llm_fn=bulut_turbo_chat)
+            if plan:
+                st.session_state["bekleyen_pc_plani"] = plan
+                st.rerun()
+            else:
+                st.error("Bu istek için geçerli bir eylem planı oluşturulamadı.")
+
+    # ONAY BEKLEYEN EYLEM KARTI
+    bekleyen = st.session_state.get("bekleyen_pc_plani")
+    if bekleyen:
+        risk = bekleyen.get("risk", "orta")
+        risk_etiket = "🟢 Düşük Risk (Okuma)" if risk == "dusuk" else ("🟡 Orta Risk (Uygulama / Dosya)" if risk == "orta" else "🔴 Yüksek Risk (Sistem)")
+        with st.container(border=True):
+            st.markdown(f"### 🛡️ Onay Bekleyen Eylem: {bekleyen.get('baslik', 'Bilgisayar İşlemi')}")
+            st.caption(f"**Risk Seviyesi:** {risk_etiket} • **İstek:** _{bekleyen.get('istek', '')}_")
+            st.info(bekleyen.get("aciklama", ""))
+            duzenlenen_komut = st.text_area(
+                "Çalıştırılacak PowerShell Komutu (istersen onaylamadan önce düzenleyebilirsin):",
+                value=bekleyen.get("komut", ""),
+                height=85,
+                key="ta_pc_onay_komut",
+            )
+            if not bekleyen.get("guvenli", True):
+                st.error(f"⛔ {bekleyen.get('guvenlik_notu', 'Engellendi')}")
+                if st.button("Planı Kapat", use_container_width=True):
+                    st.session_state.pop("bekleyen_pc_plani", None)
+                    st.rerun()
+            else:
+                oc1, oc2 = st.columns([2, 1])
+                with oc1:
+                    if st.button("✅ Onayla ve Bilgisayarda Çalıştır", type="primary", use_container_width=True, key="btn_pc_onayla"):
+                        with st.spinner("Onaylı komut çalıştırılıyor..."):
+                            sonuc = pc_eylemi_calistir(duzenlenen_komut)
+                        gunluk = st.session_state.setdefault("pc_islem_gunlugu", [])
+                        gunluk.insert(0, {
+                            "tarih": datetime.now().strftime("%H:%M:%S"),
+                            "baslik": bekleyen.get("baslik", "İşlem"),
+                            "komut": duzenlenen_komut,
+                            "basarili": sonuc["basarili"],
+                            "cikti": sonuc["cikti"],
+                            "hata": sonuc["hata"],
+                        })
+                        st.session_state.pop("bekleyen_pc_plani", None)
+                        canli_log_ekle("🖥️", f"Onaylı PC işlemi: {bekleyen.get('baslik', '')}")
+                        st.rerun()
+                with oc2:
+                    if st.button("❌ İptal Et", use_container_width=True, key="btn_pc_iptal"):
+                        st.session_state.pop("bekleyen_pc_plani", None)
+                        st.toast("İşlem iptal edildi, hiçbir şey çalıştırılmadı.")
+                        st.rerun()
+
+    # ÇALIŞTIRILAN İŞLEMLER GÜNLÜĞÜ
+    gunluk = st.session_state.get("pc_islem_gunlugu", [])
+    if gunluk:
+        st.markdown("### 📋 Onaylı İşlem Günlüğü")
+        for gi, g in enumerate(gunluk[:10]):
+            ikon = "✅" if g["basarili"] else "⚠️"
+            with st.expander(f"{ikon} [{g['tarih']}] {g['baslik']}", expanded=(gi == 0)):
+                st.code(g["komut"], language="powershell")
+                if g["cikti"]:
+                    st.text(g["cikti"])
+                if g["hata"]:
+                    st.error(g["hata"])
+                if g["basarili"] and not g["cikti"] and not g["hata"]:
+                    st.success("Komut başarıyla çalıştırıldı!")
+    st.stop()
+
+# ==============================================================================
 # 8. EKRAN 2: KİTAPLIK (KAYITLI YANITLAR & NOTLAR)
 # ==============================================================================
 if st.session_state.aktif_ekran == "Kitaplık":
@@ -2918,6 +3063,48 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
             if st.session_state.get("aktif_tts_oynat") == aktif_ck and aktif_ck in st.session_state.get("tts_audio_cache", {}):
                 st.audio(st.session_state["tts_audio_cache"][aktif_ck], format="audio/wav", autoplay=True)
 
+# Sohbet içi onay bekleyen yerel PC Ajanı eylemi varsa (SADECE localhost Windows'ta!)
+if os.name == "nt" and yerel_ortamda_mi() and st.session_state.get("bekleyen_sohbet_pc_plani"):
+    s_plan = st.session_state["bekleyen_sohbet_pc_plani"]
+    with st.container(border=True):
+        st.markdown(f"#### 🛡️ Bilgisayar İşlemi Onay Bekliyor: {s_plan.get('baslik', 'PC Eylemi')}")
+        st.info(s_plan.get("aciklama", ""))
+        st.code(s_plan.get("komut", ""), language="powershell")
+        if not s_plan.get("guvenli", True):
+            st.error(f"⛔ {s_plan.get('guvenlik_notu', 'Güvenlik kalkanı tarafından engellendi.')}")
+            if st.button("Kapat", key="btn_chat_pc_close"):
+                st.session_state.pop("bekleyen_sohbet_pc_plani", None)
+                st.rerun()
+        else:
+            cp1, cp2 = st.columns([2, 1])
+            with cp1:
+                if st.button("✅ Onayla ve Bilgisayarda Çalıştır", type="primary", use_container_width=True, key="btn_chat_pc_ok"):
+                    res = pc_eylemi_calistir(s_plan.get("komut", ""))
+                    if res["basarili"]:
+                        cikti_md = f"```\n{res['cikti']}\n```" if res["cikti"] else "_(İşlem başarıyla tamamlandı.)_"
+                        sonuc_metin = f"✅ **{s_plan.get('baslik', 'PC İşlemi')}** onaylandı ve bilgisayarda çalıştırıldı:\n\n{cikti_md}"
+                    else:
+                        sonuc_metin = f"⚠️ **{s_plan.get('baslik', 'PC İşlemi')}** çalışırken hata oluştu:\n```\n{res['hata']}\n```"
+                    aktif_sohbet["mesajlar"].append({
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": sonuc_metin}],
+                        "sure": "Onaylı PC Ajanı",
+                        "adimlar": [f"Komut: {s_plan.get('komut', '')}"]
+                    })
+                    st.session_state.pop("bekleyen_sohbet_pc_plani", None)
+                    sohbetleri_kaydet()
+                    canli_log_ekle("🖥️", f"Sohbetten onaylı PC işlemi: {s_plan.get('baslik', '')}")
+                    st.rerun()
+            with cp2:
+                if st.button("❌ İptal Et", use_container_width=True, key="btn_chat_pc_no"):
+                    aktif_sohbet["mesajlar"].append({
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": "❌ Bilgisayar işlemi isteğin üzerine iptal edildi, hiçbir komut çalıştırılmadı."}],
+                    })
+                    st.session_state.pop("bekleyen_sohbet_pc_plani", None)
+                    sohbetleri_kaydet()
+                    st.rerun()
+
 # ==============================================================================
 # 10. ALT MESAJ GİRİŞ ÇUBUĞU (CLAUDE / ANTIGRAVITY COMPOSER — NATIVE CTRL+V, DOSYA & SES)
 # ==============================================================================
@@ -3352,6 +3539,27 @@ if kullanici_girdisi:
         for ses in yuklenen_sesler:
             st.audio(ses)
         st.markdown(tam_kullanici_metni)
+
+    # --------------------------------------------------------------------------
+    # SENARYO -1: YEREL BİLGİSAYAR KONTROLÜ (SADECE LOCALHOST WINDOWS + ONAY KAPISI)
+    # --------------------------------------------------------------------------
+    if os.name == "nt" and yerel_ortamda_mi() and pc_istegi_mi(kullanici_girdisi):
+        with st.chat_message("assistant"):
+            with st.spinner("Bilgisayar işlemi planlanıyor (onayın olmadan hiçbir şey çalıştırılmaz)..."):
+                pc_plan = pc_eylem_planla(kullanici_girdisi, llm_fn=bulut_turbo_chat)
+            if pc_plan:
+                st.session_state["bekleyen_sohbet_pc_plani"] = pc_plan
+                bilgi_txt = (
+                    f"🛡️ **{pc_plan.get('baslik', 'PC İşlemi')}** için güvenli komut planını hazırladım kral.\n\n"
+                    f"Aşağıdaki onay kartından **`✅ Onayla ve Bilgisayarda Çalıştır`** butonuna bastığında hemen uygulayacağım *(onaylamazsan hiçbir işlem yapılmaz)*."
+                )
+                aktif_sohbet["mesajlar"].append({
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": bilgi_txt}],
+                    "sure": "Onay Bekliyor",
+                })
+                sohbetleri_kaydet()
+                st.rerun()
 
     # --------------------------------------------------------------------------
     # SENARYO 0: VİDEO ÜRETİM İSTEĞİ (TEXT-TO-VIDEO & IMAGE-TO-VIDEO)
