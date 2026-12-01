@@ -41,6 +41,13 @@ from kimlik_yonetimi import (
     cikis_yap,
     google_oauth_hazir_mi
 )
+import medya_motoru
+importlib.reload(medya_motoru)
+from medya_motoru import (
+    gorsel_uret_gelismis,
+    video_uret_gelismis,
+    gizli_anahtar_al
+)
 
 # ==============================================================================
 # 0. SAYFA VE KLASÖR YAPILANDIRMASI
@@ -48,12 +55,14 @@ from kimlik_yonetimi import (
 BASE_DIR = Path(__file__).resolve().parent
 VERI_KLASORU = BASE_DIR / "veriler"
 GORSEL_KLASORU = VERI_KLASORU / "gorseller"
+VIDEO_KLASORU = VERI_KLASORU / "videolar"
 SES_KLASORU = VERI_KLASORU / "sesler"
 SOHBET_DOSYASI = VERI_KLASORU / "sohbetler.json"
 KITAPLIK_DOSYASI = VERI_KLASORU / "kitaplik.json"
 
 VERI_KLASORU.mkdir(exist_ok=True)
 GORSEL_KLASORU.mkdir(exist_ok=True)
+VIDEO_KLASORU.mkdir(exist_ok=True)
 SES_KLASORU.mkdir(exist_ok=True)
 
 ICON_PATH = str(BASE_DIR / "app_icon.png") if (BASE_DIR / "app_icon.png").exists() else "✦"
@@ -553,7 +562,7 @@ def canli_log_ekle(ikon: str, mesaj: str, detay: str = ""):
     if len(st.session_state.canli_islemler) > 30:
         st.session_state.canli_islemler = st.session_state.canli_islemler[-30:]
 
-def gorseli_diske_kaydet(pil_img: Image.Image, prompt_metni: str = "") -> str:
+def gorseli_diske_kaydet(pil_img: Image.Image, prompt_metni: str = "", motor_adi: str = "") -> str:
     """PIL görselini veriler/gorseller klasörüne kaydedip dosya yolunu döndürür."""
     dosya_adi = f"comolokko_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.png"
     tam_yol = GORSEL_KLASORU / dosya_adi
@@ -563,6 +572,24 @@ def gorseli_diske_kaydet(pil_img: Image.Image, prompt_metni: str = "") -> str:
         meta_dosya.write_text(json.dumps({
             "dosya": dosya_adi,
             "prompt": prompt_metni,
+            "motor": motor_adi,
+            "tarih": datetime.now().strftime("%d.%m.%Y %H:%M")
+        }, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    return str(tam_yol)
+
+def videoyu_diske_kaydet(mp4_bytes: bytes, prompt_metni: str = "", motor_adi: str = "") -> str:
+    """MP4 videosunu kullanıcıya ait videolar klasörüne kaydedip dosya yolunu döndürür."""
+    dosya_adi = f"comolokko_vid_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.mp4"
+    tam_yol = VIDEO_KLASORU / dosya_adi
+    tam_yol.write_bytes(mp4_bytes)
+    meta_dosya = VIDEO_KLASORU / f"{dosya_adi}.json"
+    try:
+        meta_dosya.write_text(json.dumps({
+            "dosya": dosya_adi,
+            "prompt": prompt_metni,
+            "motor": motor_adi,
             "tarih": datetime.now().strftime("%d.%m.%Y %H:%M")
         }, ensure_ascii=False), encoding="utf-8")
     except Exception:
@@ -1012,8 +1039,23 @@ ORNEK_DIYALOGLAR = [
     )}
 ]
 
+def video_istegi_mi(metin: str) -> bool:
+    metin_l = turkce_kucuk(metin)
+    tetikleyiciler = [
+        "video üret", "video oluştur", "video yap", "videosunu yap", "videosunu üret",
+        "video çek", "animasyon üret", "animasyon yap", "kısa video", "klip üret",
+        "videoya çevir", "hareketli video"
+    ]
+    if any(k in metin_l for k in tetikleyiciler):
+        return True
+    if ("video" in metin_l or "klip" in metin_l) and any(x in metin_l for x in ["üret", "oluştur", "yap", "hazırla", "çiz", "canlandır"]):
+        return True
+    return False
+
 def gorsel_istegi_mi(metin: str) -> bool:
-    metin_l = metin.lower()
+    if video_istegi_mi(metin):
+        return False
+    metin_l = turkce_kucuk(metin)
     tetikleyiciler = [
         "görsel üret", "resim üret", "görsel oluştur", "resim oluştur",
         "fotoğraf bul", "resim bul", "görsel bul", "fotoğraf gönder",
@@ -1037,6 +1079,13 @@ def turkce_ingilizce_hizli_cevir(metin: str) -> str:
         "aslan": "lion",
         "kartal": "eagle",
         "papağan": "parrot",
+        "maymun": "giant chimpanzee monkey",
+        "şempanze": "chimpanzee",
+        "goril": "gorilla",
+        "zenci": "Black man",
+        "siyahi": "Black person",
+        "break dans": "breakdancing",
+        "breakdans": "breakdancing",
         "astronot": "astronaut",
         "türk kahvesi": "cup of steaming Turkish coffee",
         "kahve": "cup of steaming coffee",
@@ -1045,12 +1094,16 @@ def turkce_ingilizce_hizli_cevir(metin: str) -> str:
         "araba": "car",
         "at": "horse",
     }
-    m_kucuk = metin.strip().lower()
+    m_kucuk = turkce_kucuk(metin.strip())
     if m_kucuk in sozluk_duzeltme:
         return sozluk_duzeltme[m_kucuk]
+    # Çeviriden önce günlük Türkçe ifadeleri çevirmenin yanlış anlamaması için netleştir
+    on_temiz = metin
+    on_temiz = re.sub(r"\bzenci\b", "siyahi adam", on_temiz, flags=re.IGNORECASE)
+    on_temiz = re.sub(r"\bbreak\s*dans\b", "breakdans", on_temiz, flags=re.IGNORECASE)
     try:
-        url = f"https://api.mymemory.translated.net/get?q={urllib.parse.quote(metin)}&langpair=tr|en"
-        r = requests.get(url, headers={"User-Agent": "ComolokkoAI/4.0"}, timeout=5)
+        url = f"https://api.mymemory.translated.net/get?q={urllib.parse.quote(on_temiz)}&langpair=tr|en"
+        r = requests.get(url, headers={"User-Agent": "ComolokkoAI/5.0"}, timeout=5)
         if r.status_code == 200:
             ceviri = (r.json().get("responseData", {}).get("translatedText") or "").strip()
             for tr_k, en_k in sozluk_duzeltme.items():
@@ -1059,7 +1112,7 @@ def turkce_ingilizce_hizli_cevir(metin: str) -> str:
                 return ceviri
     except Exception:
         pass
-    ceviri_yedek = metin
+    ceviri_yedek = on_temiz
     for tr_k, en_k in sozluk_duzeltme.items():
         ceviri_yedek = re.sub(rf"\b{re.escape(tr_k)}\b", en_k, ceviri_yedek, flags=re.IGNORECASE)
     return ceviri_yedek
@@ -1083,9 +1136,9 @@ TURK_KULTUR_GORSEL_TARIFLERI = {
 }
 
 def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, stil: str = "Sinematik & Gerçekçi") -> str:
-    """Türkçe görsel isteğini kültürel obje anatomisi ve sahne kompozisyonunu koruyarak yüksek kaliteli İngilizce FLUX.1 promptuna çevirir."""
+    """Türkçe görsel/video isteğini kültürel obje anatomisi ve net ışık/kompozisyonla amiral gemisi İngilizce prompta çevirir."""
     temiz = re.sub(
-        r"\b(bana|şu|sahnenin|görselini|lütfen|görsel|görseli|resim|resmi|fotoğraf|fotoğrafı|resmini|üret|çiz|çizsene|gönder|yap|oluştur|bulsana|bul|göster)\b",
+        r"\b(bana|şu|sahnenin|görselini|videosunu|video|klip|animasyon|lütfen|görsel|görseli|resim|resmi|fotoğraf|fotoğrafı|resmini|üret|çiz|çizsene|gönder|yap|oluştur|bulsana|bul|göster|hazırla)\b",
         "",
         kullanici_istegi,
         flags=re.IGNORECASE
@@ -1094,11 +1147,11 @@ def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, st
         temiz = kullanici_istegi
 
     stil_haritasi = {
-        "Sinematik & Gerçekçi": "cinematic wide shot, photorealistic masterpiece, 8k resolution, ultra detailed textures, dramatic volumetric lighting, sharp focus",
-        "Cyberpunk": "cyberpunk aesthetic, neon lights, futuristic city, high tech, hyper detailed, blade runner style, sharp focus",
-        "Anime & Manga": "anime masterpiece, Studio Ghibli and Makoto Shinkai style, vibrant colors, detailed illustration, clear subject separation",
-        "3D Render": "3D octane render, Unreal Engine 5, ray tracing, Pixar and Blender style, volumetric lighting, detailed characters",
-        "Yağlı Boya Tablo": "classical oil painting, rich brush strokes, fine art masterpiece, dramatic canvas texture, distinct subjects"
+        "Sinematik & Gerçekçi": "bright well-lit cinematic wide shot, photorealistic masterpiece, 8k resolution, vivid natural colors, crisp details, sharp focus, clear subject visibility (NOT dark silhouette)",
+        "Cyberpunk": "vibrant cyberpunk aesthetic, glowing neon lights, futuristic city, hyper detailed, crisp lighting, sharp focus",
+        "Anime & Manga": "anime masterpiece, Studio Ghibli and Makoto Shinkai style, bright vibrant colors, detailed illustration, clear subject separation",
+        "3D Render": "3D Pixar and Unreal Engine 5 octane render, bright studio volumetric lighting, rich textures, expressive characters",
+        "Yağlı Boya Tablo": "classical oil painting, rich brush strokes, vibrant gallery lighting, fine art masterpiece, distinct subjects"
     }
     stil_ek = stil_haritasi.get(stil, stil_haritasi["Sinematik & Gerçekçi"])
 
@@ -1113,8 +1166,27 @@ def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, st
     # 1. Doğrudan Türkçe -> İngilizce çeviri motoruyla temel çeviriyi al
     dogrudan_ing = turkce_ingilizce_hizli_cevir(temiz)
 
-    # 2. Eğer "X süren bir Y" / "X üstünde Y" gibi iki farklı varlık içeren kompozisyon varsa, iki varlığın birbirine karışmaması (hybrid olmaması) ve insan çizmemesi için sahneyi netleştir!
-    suren_eslesme = re.search(r"([a-zA-ZçğıöşüÇĞİÖŞÜ\s]+?)\s+(?:süren|binen|üstünde|sırtında)\s+(?:bir\s+)?([a-zA-ZçğıöşüÇĞİÖŞÜ\s]+)", temiz, flags=re.IGNORECASE)
+    # 2. "X üzerinde/üstünde/sırtında [aksiyon] Y" veya "X süren bir Y" gibi iki varlıklı kompozisyonlar
+    uzerinde_eslesme = re.search(
+        r"([a-zA-ZçğıöşüÇĞİÖŞÜ\s]+?)\s+(?:üzerinde|üstünde|sırtında)\s+([a-zA-ZçğıöşüÇĞİÖŞÜ\s]+?)\s+(?:yapan|eden|olan|duran)\s+(?:bir\s+)?([a-zA-ZçğıöşüÇĞİÖŞÜ\s]+)",
+        temiz,
+        flags=re.IGNORECASE,
+    )
+    if uzerinde_eslesme:
+        alt_tr = uzerinde_eslesme.group(1).strip()
+        aksiyon_tr = uzerinde_eslesme.group(2).strip()
+        ust_tr = uzerinde_eslesme.group(3).strip()
+        alt_en = turkce_ingilizce_hizli_cevir(alt_tr) or alt_tr
+        aksiyon_en = turkce_ingilizce_hizli_cevir(aksiyon_tr) or aksiyon_tr
+        ust_en = turkce_ingilizce_hizli_cevir(ust_tr) or ust_tr
+        return (
+            f"Full-body bright daylight photograph of a lively {ust_en} in colorful streetwear dynamically performing {aksiyon_en}, "
+            f"balanced playfully right on top of the broad back of a giant {alt_en} underneath, "
+            f"both the {ust_en} on top and the {alt_en} below are completely distinct, separate, and clearly visible from head to toe, "
+            f"{stil_ek}"
+        )
+
+    suren_eslesme = re.search(r"([a-zA-ZçğıöşüÇĞİÖŞÜ\s]+?)\s+(?:süren|binen|üstünde|üzerinde|sırtında)\s+(?:bir\s+)?([a-zA-ZçğıöşüÇĞİÖŞÜ\s]+)", temiz, flags=re.IGNORECASE)
     if suren_eslesme:
         binek_tr = suren_eslesme.group(1).strip()
         binici_tr = suren_eslesme.group(2).strip()
@@ -1122,9 +1194,9 @@ def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, st
         binici_en = turkce_ingilizce_hizli_cevir(binici_tr) or binici_tr
         binek_en = re.sub(r"^(a|an|the|bir)\s+", "", binek_en, flags=re.IGNORECASE).replace("-", "").strip(" .,:;").lower()
         binici_en = re.sub(r"^(a|an|the|bir)\s+", "", binici_en, flags=re.IGNORECASE).replace("-", "").strip(" .,:;").lower()
-        insan_kelimeleri = {"man", "woman", "person", "human", "boy", "girl", "knight", "warrior", "adam", "kadın", "insan", "çocuk", "şövalye"}
+        insan_kelimeleri = {"man", "woman", "person", "human", "boy", "girl", "knight", "warrior", "black man", "adam", "kadın", "insan", "çocuk", "şövalye", "zenci"}
         arac_kelimeleri = {"skateboard", "bicycle", "bike", "motorcycle", "car", "scooter", "surfboard", "snowboard", "kaykay", "bisiklet", "motosiklet", "araba", "sörf"}
-        insan_kisiti = "" if any(w in binici_en or w in binek_en for w in insan_kelimeleri) else "no humans, no people, "
+        insan_kisiti = "" if any(w in binici_en or w in binek_en or w in temiz_low for w in insan_kelimeleri) else "no humans, no people, "
         if any(a in binek_en or a in binek_tr.lower() for a in arac_kelimeleri):
             return (
                 f"A distinct {binici_en} standing on and riding a {binek_en} in motion, "
@@ -1132,28 +1204,29 @@ def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, st
                 f"{stil_ek}"
             )
         return (
-            f"A distinct cute {binici_en} wearing a tiny leather aviator cap, sitting on a leather saddle on top of the back of a giant ferocious {binek_en}, "
-            f"the {binici_en} is on top riding the {binek_en} below, {insan_kisiti}two separate distinct creatures clearly visible, "
+            f"A distinct {binici_en} riding on top of the back of a giant {binek_en}, "
+            f"the {binici_en} is on top and the {binek_en} is clearly below, {insan_kisiti}two completely separate distinct subjects clearly visible, "
             f"{stil_ek}"
         )
 
-    # 3. Bulut GPT-6 Luna açıksa sahne kompozisyonunu nesneleri değiştirmeden somut görsel detaylarla zenginleştir
+    # 3. Bulut LLM açıksa sahne kompozisyonunu somut görsel detaylarla ve parlak net ışıkla zenginleştir
     detay_mesajlar = [
         {
             "role": "system",
             "content": (
-                "You are an expert FLUX.1 AI image prompt engineer. Convert the user's Turkish request into a vivid, anatomically accurate English visual prompt (2 sentences max). "
+                "You are an expert AI image & video prompt engineer for Qwen-Image, Z-Image-Turbo, Gemini Imagen, and FLUX. "
+                "Convert the user's Turkish request into a vivid, brightly lit, anatomically accurate English visual prompt (2 sentences max). "
                 "CRITICAL RULES:\n"
-                "1. Keep ALL subjects, cultural objects, and actions 100% faithful to the Turkish request.\n"
-                "2. If MANDATORY EXACT VISUAL DETAILS are provided (such as Turkish long-necked baglama/saz, tulip tea glass, simit, kemenche), you MUST incorporate their exact physical proportions and shape details (e.g. for saz/baglama, explicitly emphasize the VERY LONG thin straight wooden neck and small pear-shaped bowl, never call it a guitar or short lute).\n"
-                "3. Make every action and object concretely visible in the frame.\n"
+                "1. Keep ALL subjects, people, animals, cultural objects, and actions 100% faithful to the Turkish request.\n"
+                "2. Always describe clear bright lighting, distinct separation between multiple subjects, and full-frame visibility (NEVER dark silhouettes or shadowed figures).\n"
+                "3. If MANDATORY EXACT VISUAL DETAILS are provided (such as Turkish long-necked baglama/saz, tulip tea glass, simit), strictly preserve their exact physical proportions.\n"
                 "4. Reply ONLY with the English prompt, no quotes, no commentary."
             )
         },
         {"role": "user", "content": f"Turkish: {temiz}" + (f" (Literal English: {dogrudan_ing})" if dogrudan_ing else "") + kultur_eki}
     ]
     try:
-        zengin_ing = bulut_turbo_chat(detay_mesajlar, stream=False, max_tokens=160).strip().strip('"').strip("'")
+        zengin_ing = bulut_turbo_chat(detay_mesajlar, stream=False, max_tokens=180).strip().strip('"').strip("'")
         zengin_ing = CJK_REGEX.sub("", zengin_ing)
         if len(zengin_ing) > 8:
             return f"{zengin_ing}, {stil_ek}"
@@ -1167,141 +1240,9 @@ def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, st
 
     return f"{temiz}, {stil_ek}"
 
-def gorsel_uret(ingilizce_prompt: str, genislik: int = 1024, yukseklik: int = 1024):
-    """
-    1) 6 adet gerçek FLUX.1-schnell, FLUX.1-merged ve Stable Diffusion 3.5 Large Turbo (1024x1024, Filigransız)
-       sunucu havuzundan her birinin tam doğru API şemasıyla yük dengelemeli görsel üretir.
-    2) Yedek olarak AI Horde (Stable Horde) ücretsiz FLUX/SDXL kümesinden yüksek kaliteli görsel üretir.
-    3) Son çare olarak Pollinations motorunu kullanır.
-    """
-    seed = int(time.time() * 1000) % 2147483647
-    neg_prompt = "blurry, low quality, deformed, mutated, bad anatomy, extra limbs, watermark, signature, text, cropped"
-
-    hf_headers = {"Content-Type": "application/json"}
-    hf_token = os.environ.get("HF_TOKEN", "")
-    if not hf_token:
-        try:
-            hf_token = st.secrets.get("HF_TOKEN", "")
-        except Exception:
-            hf_token = ""
-    if hf_token:
-        hf_headers["Authorization"] = f"Bearer {hf_token}"
-
-    # Her sunucunun /gradio_api/info'dan doğrulanmış tam parametre dizisi:
-    sunucu_havuzu = [
-        (
-            "https://black-forest-labs-flux-1-schnell.hf.space",
-            lambda s: [ingilizce_prompt, s, True, genislik, yukseklik, 4]
-        ),
-        (
-            "https://evalstate-flux1-schnell.hf.space",
-            lambda s: [ingilizce_prompt, s, True, genislik, yukseklik, 4]
-        ),
-        (
-            "https://hysts-mcp-flux-1-schnell.hf.space",
-            lambda s: [ingilizce_prompt, s, genislik, yukseklik, 4]
-        ),
-        (
-            "https://stabilityai-stable-diffusion-3-5-large-turbo.hf.space",
-            lambda s: [ingilizce_prompt, neg_prompt, s, True, genislik, yukseklik, 0.0, 4]
-        ),
-        (
-            "https://saadpie1-black-forest-labs-flux-1-schnell.hf.space",
-            lambda s: [ingilizce_prompt, neg_prompt, s, True, genislik, yukseklik, 0.0, 4]
-        ),
-        (
-            "https://multimodalart-flux-1-merged.hf.space",
-            lambda s: [ingilizce_prompt, s, True, genislik, yukseklik, 3.5, 8]
-        ),
-    ]
-
-    for idx_s, (base_url, payload_fn) in enumerate(sunucu_havuzu):
-        try:
-            each_seed = (seed + idx_s * 7919) % 2147483647
-            call_resp = requests.post(
-                f"{base_url}/gradio_api/call/infer",
-                json={"data": payload_fn(each_seed)},
-                headers=hf_headers,
-                timeout=12
-            )
-            if call_resp.status_code == 200 and "event_id" in call_resp.json():
-                event_id = call_resp.json()["event_id"]
-                stream_r = requests.get(f"{base_url}/gradio_api/call/infer/{event_id}", headers=hf_headers, stream=True, timeout=35)
-                img_url = None
-                hata_olustu = False
-                sunucu_bas = time.time()
-                for line in stream_r.iter_lines(decode_unicode=True):
-                    if time.time() - sunucu_bas > 45:
-                        hata_olustu = True
-                        break
-                    if not line:
-                        continue
-                    if line.startswith("event:") and "error" in line.lower():
-                        hata_olustu = True
-                        break
-                    if line.startswith("data:"):
-                        data_str = line[5:].strip()
-                        try:
-                            parsed = json.loads(data_str)
-                            if isinstance(parsed, list) and len(parsed) > 0 and isinstance(parsed[0], dict):
-                                img_url = parsed[0].get("url")
-                                if not img_url and parsed[0].get("path"):
-                                    img_url = f"{base_url}/gradio_api/file={parsed[0]['path']}"
-                                if img_url:
-                                    break
-                        except Exception:
-                            pass
-                stream_r.close()
-                if img_url and not hata_olustu:
-                    img_resp = requests.get(img_url, headers=hf_headers, timeout=20)
-                    if img_resp.status_code == 200 and len(img_resp.content) > 5000:
-                        return Image.open(io.BytesIO(img_resp.content)).convert("RGB")
-        except Exception:
-            pass
-
-    # Yedek 2: AI Horde (Ücretsiz Dağıtık SDXL / FLUX GPU Ağı)
-    try:
-        horde_headers = {"apikey": "0000000000", "Client-Agent": "ComolokkoAI:4.0:local"}
-        horde_payload = {
-            "prompt": f"{ingilizce_prompt} ### {neg_prompt}",
-            "params": {"width": 768, "height": 768, "steps": 20, "cfg_scale": 7, "n": 1},
-            "models": ["Flux.1-Schnell fp8", "Juggernaut XL", "AlbedoBase XL (SDXL)"],
-            "r2": True,
-            "nsfw": False
-        }
-        hr = requests.post("https://stablehorde.net/api/v2/generate/async", json=horde_payload, headers=horde_headers, timeout=10)
-        if hr.status_code == 202 and hr.json().get("id"):
-            hid = hr.json()["id"]
-            for _ in range(18):
-                time.sleep(2)
-                chk = requests.get(f"https://stablehorde.net/api/v2/generate/check/{hid}", timeout=8).json()
-                if chk.get("done"):
-                    st_res = requests.get(f"https://stablehorde.net/api/v2/generate/status/{hid}", timeout=10).json()
-                    gens = st_res.get("generations", [])
-                    if gens and gens[0].get("img"):
-                        img_r = requests.get(gens[0]["img"], timeout=20)
-                        if img_r.status_code == 200:
-                            return Image.open(io.BytesIO(img_r.content)).convert("RGB")
-                    break
-                if chk.get("wait_time", 0) > 60:
-                    break
-    except Exception:
-        pass
-
-    # Son Yedek Motor (Pollinations)
-    encoded = urllib.parse.quote(ingilizce_prompt)
-    url = f"https://image.pollinations.ai/prompt/{encoded}?width={genislik}&height={yukseklik}&seed={seed % 1000000}&nologo=true&private=true&enhance=false"
-    try:
-        resp = requests.get(url, timeout=25)
-        if resp.status_code == 200:
-            img = Image.open(io.BytesIO(resp.content)).convert("RGB")
-            w, h = img.size
-            if h >= 512:
-                img = img.crop((0, 0, w, h - 44)).resize((w, h), Image.Resampling.LANCZOS)
-            return img
-    except Exception:
-        pass
-    return None
+def gorsel_uret(ingilizce_prompt: str, genislik: int = 1024, yukseklik: int = 1024, oran: str = "1:1"):
+    """Amiral gemisi çok katmanlı görsel motorunu çağırır ve (PIL.Image, motor_adi) döndürür."""
+    return gorsel_uret_gelismis(ingilizce_prompt, genislik=genislik, yukseklik=yukseklik, oran=oran)
 
 def pdf_metin_cikar(raw_bytes: bytes) -> str:
     """Yüklenen PDF dosyasından metin çıkarır."""
@@ -1406,6 +1347,7 @@ if not aktif_kullanici:
 
 kullanici_yollari = kullanici_veri_yollarini_al(aktif_kullanici)
 GORSEL_KLASORU = kullanici_yollari["gorsel_klasoru"]
+VIDEO_KLASORU = kullanici_yollari["video_klasoru"]
 SES_KLASORU = kullanici_yollari["ses_klasoru"]
 SOHBET_DOSYASI = kullanici_yollari["sohbet_dosyasi"]
 KITAPLIK_DOSYASI = kullanici_yollari["kitaplik_dosyasi"]
@@ -1537,6 +1479,13 @@ with st.sidebar:
         canli_log_ekle("✦", "Görsel Stüdyosu açıldı")
         st.rerun()
 
+    video_sayisi = len(list(VIDEO_KLASORU.glob("*.mp4")))
+    t_video = "primary" if st.session_state.aktif_ekran == "Videolar" else "secondary"
+    if st.button(f"Video Stüdyosu ({video_sayisi})", icon=":material/movie:", use_container_width=True, type=t_video):
+        st.session_state.aktif_ekran = "Videolar"
+        canli_log_ekle("🎬", "Video Stüdyosu açıldı")
+        st.rerun()
+
     kitaplik_sayisi = len(kitaplik_yukle())
     t_kitaplik = "primary" if st.session_state.aktif_ekran == "Kitaplık" else "secondary"
     if st.button(f"Kitaplık ({kitaplik_sayisi})", icon=":material/bookmark:", use_container_width=True, type=t_kitaplik):
@@ -1597,6 +1546,27 @@ with st.sidebar:
             canli_log_ekle("🎨", f"Görsel & Tema Stili değiştirildi: {yeni_secilen_stil}")
             st.toast(f"🎨 Stil uygulandı: {yeni_secilen_stil}")
             st.rerun()
+
+        st.markdown("<hr style='border:none;border-top:1px solid rgba(255,255,255,0.08);margin:10px 0;'>", unsafe_allow_html=True)
+        st.caption("**Pro Görsel & Video Anahtarları (Ücretsiz)**")
+        g_key_in = st.text_input(
+            "Gemini API Key (Imagen + Veo + Flash)",
+            value=st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""),
+            type="password",
+            placeholder="AIza... (aistudio.google.com/apikey)",
+            key="inp_gemini_key",
+        )
+        if g_key_in != st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""):
+            st.session_state["kullanici_anahtar_GEMINI_API_KEY"] = g_key_in.strip()
+        hf_key_in = st.text_input(
+            "HuggingFace Token (Z-Image + Qwen + Wan 2.1)",
+            value=st.session_state.get("kullanici_anahtar_HF_TOKEN", ""),
+            type="password",
+            placeholder="hf_... (huggingface.co/settings/tokens)",
+            key="inp_hf_token",
+        )
+        if hf_key_in != st.session_state.get("kullanici_anahtar_HF_TOKEN", ""):
+            st.session_state["kullanici_anahtar_HF_TOKEN"] = hf_key_in.strip()
 
     # Geçmiş Sohbetler
     st.markdown('<div class="sb-section-label">Son Sohbetler</div>', unsafe_allow_html=True)
@@ -1816,7 +1786,7 @@ if st.session_state.aktif_ekran == "Resimler":
     )
 
     with st.container(border=True):
-        col_p, col_s, col_b = st.columns([4, 2, 1.4])
+        col_p, col_s, col_o, col_b = st.columns([3.6, 1.8, 1.3, 1.4])
         with col_p:
             yeni_gorsel_istegi = st.text_input(
                 "Sahne Açıklaması",
@@ -1833,24 +1803,28 @@ if st.session_state.aktif_ekran == "Resimler":
             if secili_stil != st.session_state.gorsel_stili:
                 st.session_state.gorsel_stili = secili_stil
                 st.rerun()
+        with col_o:
+            oran_secim = st.selectbox("Oran", ["1:1", "16:9", "9:16"], index=0)
         with col_b:
             st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
             uret_btn = st.button("Görsel Üret", icon=":material/auto_awesome:", use_container_width=True, type="primary")
 
         if uret_btn and yeni_gorsel_istegi.strip():
-            with st.status("Görsel Üretim Motoru Çalışıyor...", expanded=True) as status:
-                st.write("**Adım 1:** Türkçe açıklaman İngilizce prompta dönüştürülüyor...")
+            boyutlar = {"1:1": (1024, 1024), "16:9": (1280, 720), "9:16": (720, 1280)}
+            gw, gh = boyutlar.get(oran_secim, (1024, 1024))
+            with st.status("Amiral Gemisi Görsel Motoru Çalışıyor...", expanded=True) as status:
+                st.write("**Adım 1:** Türkçe açıklaman amiral gemisi İngilizce prompta dönüştürülüyor...")
                 canli_log_ekle("✦", "Görsel promptu hazırlanıyor", yeni_gorsel_istegi[:40])
                 ing_prompt = gorsel_promptu_ingilizceye_cevir(yeni_gorsel_istegi, st.session_state.secili_model, secili_stil)
                 st.code(ing_prompt, language="text")
 
-                st.write("**Adım 2:** Yüksek çözünürlüklü (1024x1024) görsel çiziliyor...")
-                img = gorsel_uret(ing_prompt)
+                st.write(f"**Adım 2:** Yüksek çözünürlüklü ({gw}x{gh}) görsel çiziliyor (Gemini / Z-Image-Turbo / Qwen-Image / FLUX)...")
+                img, motor_adi = gorsel_uret(ing_prompt, genislik=gw, yukseklik=gh, oran=oran_secim)
                 if img:
-                    kayit_yolu = gorseli_diske_kaydet(img, yeni_gorsel_istegi)
-                    canli_log_ekle("✦", "Görsel üretildi ve galeriye kaydedildi", Path(kayit_yolu).name)
-                    status.update(label="Görsel başarıyla üretildi!", state="complete")
-                    st.image(img, caption=yeni_gorsel_istegi, width=520)
+                    kayit_yolu = gorseli_diske_kaydet(img, yeni_gorsel_istegi, motor_adi=motor_adi)
+                    canli_log_ekle("✦", f"Görsel üretildi ({motor_adi})", Path(kayit_yolu).name)
+                    status.update(label=f"Görsel hazır! ({motor_adi})", state="complete")
+                    st.image(img, caption=f"{yeni_gorsel_istegi} • Motor: {motor_adi}", width=540)
                 else:
                     status.update(label="Görsel servisine şu an ulaşılamadı.", state="error")
 
@@ -1864,18 +1838,21 @@ if st.session_state.aktif_ekran == "Resimler":
             meta_yol = GORSEL_KLASORU / f"{g_yol.name}.json"
             prompt_bilgi = g_yol.name
             tarih_bilgi = ""
+            motor_bilgi = ""
             if meta_yol.exists():
                 try:
                     m = json.loads(meta_yol.read_text(encoding="utf-8"))
                     prompt_bilgi = m.get("prompt") or g_yol.name
                     tarih_bilgi = m.get("tarih", "")
+                    motor_bilgi = m.get("motor", "")
                 except Exception:
                     pass
             with cols[idx % 3]:
                 with st.container(border=True):
                     st.image(str(g_yol), use_container_width=True)
-                    st.caption(f"**{prompt_bilgi[:42]}** • {tarih_bilgi}")
-                    c_dl, c_sil = st.columns(2)
+                    alt_yazi = f"**{prompt_bilgi[:42]}** • {tarih_bilgi}" + (f" • _{motor_bilgi[:28]}_" if motor_bilgi else "")
+                    st.caption(alt_yazi)
+                    c_dl, c_vid, c_sil = st.columns(3)
                     with c_dl:
                         st.download_button(
                             "İndir",
@@ -1886,10 +1863,142 @@ if st.session_state.aktif_ekran == "Resimler":
                             key=f"dl_{g_yol.name}",
                             use_container_width=True
                         )
+                    with c_vid:
+                        if st.button("Video", icon=":material/movie:", key=f"tovid_{g_yol.name}", help="Bu görseli videoya çevir", use_container_width=True):
+                            st.session_state["video_kaynak_gorsel_yol"] = str(g_yol)
+                            st.session_state["video_kaynak_prompt"] = prompt_bilgi
+                            st.session_state.aktif_ekran = "Videolar"
+                            st.rerun()
                     with c_sil:
                         if st.button("Sil", icon=":material/delete:", key=f"del_img_{g_yol.name}", use_container_width=True):
                             g_yol.unlink(missing_ok=True)
                             meta_yol.unlink(missing_ok=True)
+                            st.rerun()
+    st.stop()
+
+# ==============================================================================
+# 7.5 EKRAN 1.5: VİDEO STÜDYOSU & GALERİ (GOOGLE VEO • LTX-VIDEO • WAN 2.1 • HD MP4)
+# ==============================================================================
+if st.session_state.aktif_ekran == "Videolar":
+    st.markdown(
+        """
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+            Video Stüdyosu & AI Klip Motoru
+        </h2>
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:20px;">
+            Metinden veya yüklediğin fotoğraftan yapay zeka destekli sinematik MP4 videolar üret (Google Veo • LTX-Video • Wan 2.1 • HD Sinematik Motor).
+        </p>
+        """,
+        unsafe_allow_html=True
+    )
+
+    v_tab1, v_tab2 = st.tabs(["Metinden Video Üret (Text-to-Video)", "Görselden Video Üret (Image-to-Video)"])
+
+    with v_tab1:
+        with st.container(border=True):
+            vc1, vc2, vc3 = st.columns([4.2, 1.3, 1.5])
+            with vc1:
+                v_prompt = st.text_input(
+                    "Video Sahnesi (Türkçe)",
+                    placeholder="Örn: İstanbul Boğazı üzerinde gün batımında uçan dron, dalgalar parlıyor, sinematik kamera hareketi...",
+                    key="vid_t2v_prompt"
+                )
+            with vc2:
+                v_sure = st.selectbox("Süre", [3, 4, 5, 6], index=1, format_func=lambda x: f"{x} saniye", key="vid_t2v_sure")
+            with vc3:
+                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                v_uret_btn = st.button("Video Üret", icon=":material/movie:", type="primary", use_container_width=True, key="btn_t2v_go")
+
+            if v_uret_btn and v_prompt.strip():
+                with st.status("AI Video Motoru Çalışıyor...", expanded=True) as v_st:
+                    st.write("**Adım 1:** Sahne sinematik İngilizce video promptuna çevriliyor...")
+                    ing_v = gorsel_promptu_ingilizceye_cevir(v_prompt, st.session_state.secili_model, st.session_state.gorsel_stili)
+                    st.code(ing_v, language="text")
+                    st.write("**Adım 2:** Video kareleri / AI difüzyon akışı oluşturuluyor (Veo / LTX-Video / Wan 2.1 / HD MP4)...")
+                    mp4_bytes, v_motor = video_uret_gelismis(ing_v, kaynak_gorsel=None, sure_sn=v_sure)
+                    if mp4_bytes:
+                        vyol = videoyu_diske_kaydet(mp4_bytes, v_prompt, motor_adi=v_motor)
+                        canli_log_ekle("🎬", f"Video üretildi ({v_motor})", Path(vyol).name)
+                        v_st.update(label=f"Video hazır! ({v_motor})", state="complete")
+                        st.video(mp4_bytes)
+                    else:
+                        v_st.update(label="Video üretilemedi, lütfen tekrar deneyin.", state="error")
+
+    with v_tab2:
+        with st.container(border=True):
+            onceden_yol = st.session_state.get("video_kaynak_gorsel_yol", "")
+            onceden_prompt = st.session_state.get("video_kaynak_prompt", "")
+            yuklenen_v_img = st.file_uploader("Canlandırılacak fotoğrafı yükle", type=["png", "jpg", "jpeg", "webp"], key="vid_i2v_up")
+            kaynak_pil = None
+            if yuklenen_v_img is not None:
+                kaynak_pil = Image.open(yuklenen_v_img).convert("RGB")
+                st.image(kaynak_pil, width=320, caption="Seçilen kaynak görsel")
+            elif onceden_yol and os.path.exists(onceden_yol):
+                kaynak_pil = Image.open(onceden_yol).convert("RGB")
+                st.image(kaynak_pil, width=320, caption=f"Galeriden seçilen görsel: {onceden_prompt[:45]}")
+
+            ic1, ic2 = st.columns([4.5, 1.5])
+            with ic1:
+                i2v_hareket = st.text_input(
+                    "Hareket / Kamera Tarifi",
+                    value=onceden_prompt or "Yumuşak sinematik kamera yaklaşması, karakterler canlanıyor",
+                    key="vid_i2v_prompt"
+                )
+            with ic2:
+                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                i2v_btn = st.button("Canlandır (MP4)", icon=":material/animation:", type="primary", use_container_width=True, key="btn_i2v_go")
+
+            if i2v_btn and kaynak_pil is not None:
+                with st.status("Görsel Videoya Dönüştürülüyor...", expanded=True) as iv_st:
+                    ing_iv = gorsel_promptu_ingilizceye_cevir(i2v_hareket, st.session_state.secili_model, st.session_state.gorsel_stili)
+                    st.code(ing_iv, language="text")
+                    mp4_bytes, v_motor = video_uret_gelismis(ing_iv, kaynak_gorsel=kaynak_pil, sure_sn=4)
+                    if mp4_bytes:
+                        vyol = videoyu_diske_kaydet(mp4_bytes, f"I2V: {i2v_hareket}", motor_adi=v_motor)
+                        st.session_state.pop("video_kaynak_gorsel_yol", None)
+                        st.session_state.pop("video_kaynak_prompt", None)
+                        canli_log_ekle("🎬", f"Görselden video üretildi ({v_motor})", Path(vyol).name)
+                        iv_st.update(label=f"Video hazır! ({v_motor})", state="complete")
+                        st.video(mp4_bytes)
+                    else:
+                        iv_st.update(label="Video dönüştürme sırasında hata oluştu.", state="error")
+
+    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+    video_dosyalari = sorted(VIDEO_KLASORU.glob("*.mp4"), key=os.path.getmtime, reverse=True)
+    if not video_dosyalari:
+        st.info("Henüz kaydedilmiş bir video bulunmuyor. Yukarıdan veya sohbetten 'video üret' yazarak ilk klibini oluşturabilirsin.")
+    else:
+        vcols = st.columns(2)
+        for idx, v_yol in enumerate(video_dosyalari):
+            v_meta = VIDEO_KLASORU / f"{v_yol.name}.json"
+            vp_bilgi, vt_bilgi, vm_bilgi = v_yol.name, "", ""
+            if v_meta.exists():
+                try:
+                    mm = json.loads(v_meta.read_text(encoding="utf-8"))
+                    vp_bilgi = mm.get("prompt") or v_yol.name
+                    vt_bilgi = mm.get("tarih", "")
+                    vm_bilgi = mm.get("motor", "")
+                except Exception:
+                    pass
+            with vcols[idx % 2]:
+                with st.container(border=True):
+                    st.video(str(v_yol))
+                    st.caption(f"**{vp_bilgi[:60]}** • {vt_bilgi}" + (f" • _{vm_bilgi}_" if vm_bilgi else ""))
+                    vc_dl, vc_sil = st.columns(2)
+                    with vc_dl:
+                        st.download_button(
+                            "MP4 İndir",
+                            icon=":material/download:",
+                            data=v_yol.read_bytes(),
+                            file_name=v_yol.name,
+                            mime="video/mp4",
+                            key=f"dlv_{v_yol.name}",
+                            use_container_width=True
+                        )
+                    with vc_sil:
+                        if st.button("Sil", icon=":material/delete:", key=f"delv_{v_yol.name}", use_container_width=True):
+                            v_yol.unlink(missing_ok=True)
+                            v_meta.unlink(missing_ok=True)
                             st.rerun()
     st.stop()
 
@@ -2283,6 +2392,13 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                             st.audio(aud_verisi)
                         elif not isinstance(aud_verisi, str):
                             st.audio(aud_verisi)
+                elif item.get("type") == "video":
+                    vid_verisi = item.get("video_path") or item.get("video")
+                    if vid_verisi:
+                        if isinstance(vid_verisi, str) and os.path.exists(vid_verisi):
+                            st.video(vid_verisi)
+                        elif not isinstance(vid_verisi, str):
+                            st.video(vid_verisi)
         else:
             gosterilecek_txt = turkce_dilbilgisi_ve_tekrar_temizle(str(m["content"])) if m["role"] == "assistant" else str(m["content"])
             st.markdown(gosterilecek_txt)
@@ -2757,35 +2873,88 @@ if kullanici_girdisi:
         st.markdown(tam_kullanici_metni)
 
     # --------------------------------------------------------------------------
+    # SENARYO 0: VİDEO ÜRETİM İSTEĞİ (TEXT-TO-VIDEO & IMAGE-TO-VIDEO)
+    # --------------------------------------------------------------------------
+    if video_istegi_mi(kullanici_girdisi):
+        with st.chat_message("assistant"):
+            with st.status("AI Video Motoru Çalışıyor...", expanded=True) as status_kutu:
+                adim_kaydet(f"Video üretim isteği algılandı ({st.session_state.gorsel_stili})", status_kutu)
+                ing_v_prompt = gorsel_promptu_ingilizceye_cevir(
+                    kullanici_girdisi,
+                    st.session_state.secili_model,
+                    st.session_state.gorsel_stili
+                )
+                status_kutu.code(ing_v_prompt, language="text")
+                kaynak_img = yuklenen_resimler[0] if yuklenen_resimler else None
+                adim_kaydet("AI video akışı hazırlanıyor (Google Veo • LTX-Video • Wan 2.1 • HD MP4)...", status_kutu)
+
+                mp4_bytes, v_motor = video_uret_gelismis(ing_v_prompt, kaynak_gorsel=kaynak_img, sure_sn=4)
+                gecen_sure = f"{time.time() - baslangic_zamani:.2f} sn"
+
+                if mp4_bytes:
+                    vid_yolu = videoyu_diske_kaydet(mp4_bytes, kullanici_girdisi, motor_adi=v_motor)
+                    adim_kaydet(f"Video tamamlandı ({v_motor} • {gecen_sure})", status_kutu)
+                    status_kutu.update(label=f"Video hazır ({gecen_sure})", state="complete", expanded=False)
+
+                    aciklama_metni = (
+                        f"İşte **{st.session_state.gorsel_stili}** tarzında hazırladığım video kral! "
+                        f"*(Motor: **{v_motor}** • Video Stüdyosu galerisine de kaydedildi)*"
+                    )
+                    st.markdown(aciklama_metni)
+                    st.video(mp4_bytes)
+
+                    aktif_sohbet["mesajlar"].append({
+                        "role": "assistant",
+                        "content": [
+                            {"type": "text", "text": aciklama_metni},
+                            {"type": "video", "video_path": vid_yolu}
+                        ],
+                        "sure": gecen_sure,
+                        "adimlar": islem_adimlari
+                    })
+                else:
+                    status_kutu.update(label="Video servisine ulaşılamadı", state="error", expanded=False)
+                    hata_txt = "Kral şu an video motorunda geçici bir yoğunluk oldu, birkaç saniye sonra tekrar dener misin?"
+                    st.markdown(hata_txt)
+                    aktif_sohbet["mesajlar"].append({
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": hata_txt}],
+                        "sure": gecen_sure,
+                        "adimlar": islem_adimlari
+                    })
+        sohbetleri_kaydet()
+        st.rerun()
+
+    # --------------------------------------------------------------------------
     # SENARYO 1: GÖRSEL ÜRETİM İSTEĞİ
     # --------------------------------------------------------------------------
     if gorsel_istegi_mi(kullanici_girdisi) and len(yuklenen_resimler) == 0:
         with st.chat_message("assistant"):
-            with st.status("Görsel Üretiliyor...", expanded=True) as status_kutu:
+            with st.status("Amiral Gemisi Görsel Motoru Çalışıyor...", expanded=True) as status_kutu:
                 adim_kaydet(f"Görsel üretim isteği algılandı ({st.session_state.gorsel_stili})", status_kutu)
-                adim_kaydet("Türkçe açıklama profesyonel İngilizce prompta çevriliyor...", status_kutu)
+                adim_kaydet("Türkçe açıklama amiral gemisi İngilizce prompta çevriliyor...", status_kutu)
                 ing_prompt = gorsel_promptu_ingilizceye_cevir(
                     kullanici_girdisi,
                     st.session_state.secili_model,
                     st.session_state.gorsel_stili
                 )
                 status_kutu.code(ing_prompt, language="text")
-                adim_kaydet("Görsel 1024x1024 çözünürlükte çiziliyor...", status_kutu)
+                adim_kaydet("Görsel 1024x1024 çözünürlükte çiziliyor (Gemini / Z-Image-Turbo / Qwen-Image / FLUX)...", status_kutu)
 
-                uretilen = gorsel_uret(ing_prompt)
+                uretilen, motor_adi = gorsel_uret(ing_prompt)
                 gecen_sure = f"{time.time() - baslangic_zamani:.2f} sn"
 
                 if uretilen:
-                    kayit_yolu = gorseli_diske_kaydet(uretilen, kullanici_girdisi)
-                    adim_kaydet(f"Görsel tamamlandı ve Galeriye kaydedildi ({gecen_sure})", status_kutu)
+                    kayit_yolu = gorseli_diske_kaydet(uretilen, kullanici_girdisi, motor_adi=motor_adi)
+                    adim_kaydet(f"Görsel tamamlandı ({motor_adi} • {gecen_sure})", status_kutu)
                     status_kutu.update(label=f"Görsel hazır ({gecen_sure})", state="complete", expanded=False)
 
                     aciklama_metni = (
                         f"İşte **{st.session_state.gorsel_stili}** tarzında hazırladığım görsel kral! "
-                        f"*(Görsel Stüdyosu galerisine de otomatik kaydedildi)*"
+                        f"*(Motor: **{motor_adi}** • Görsel Stüdyosu galerisine de otomatik kaydedildi)*"
                     )
                     st.markdown(aciklama_metni)
-                    st.image(uretilen, caption=ing_prompt[:90] + "…", width=520)
+                    st.image(uretilen, caption=f"{motor_adi} • {ing_prompt[:85]}…", width=520)
 
                     aktif_sohbet["mesajlar"].append({
                         "role": "assistant",

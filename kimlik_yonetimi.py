@@ -150,14 +150,17 @@ def kullanici_veri_yollarini_al(kullanici: dict | None) -> dict:
         kok = HESAPLAR_KLASORU / kullanici["uid"]
 
     gorsel_dir = kok / "gorseller"
+    video_dir = kok / "videolar"
     ses_dir = kok / "sesler"
     kok.mkdir(parents=True, exist_ok=True)
     gorsel_dir.mkdir(parents=True, exist_ok=True)
+    video_dir.mkdir(parents=True, exist_ok=True)
     ses_dir.mkdir(parents=True, exist_ok=True)
 
     return {
         "kok": kok,
         "gorsel_klasoru": gorsel_dir,
+        "video_klasoru": video_dir,
         "ses_klasoru": ses_dir,
         "sohbet_dosyasi": kok / "sohbetler.json",
         "kitaplik_dosyasi": kok / "kitaplik.json",
@@ -165,14 +168,19 @@ def kullanici_veri_yollarini_al(kullanici: dict | None) -> dict:
 
 
 def cikis_yap():
+    google_oturumu = False
+    try:
+        google_oturumu = bool(hasattr(st, "user") and getattr(st.user, "is_logged_in", False))
+    except Exception:
+        pass
     saglayici = (st.session_state.get("aktif_kullanici") or {}).get("saglayici")
-    for k in ["aktif_kullanici", "sohbetler", "aktif_sohbet_id", "aktif_veri_uid", "aktif_ekran"]:
+    for k in ["aktif_kullanici", "sohbetler", "aktif_sohbet_id", "aktif_veri_uid", "aktif_ekran", "google_kurulum_uyarisi"]:
         st.session_state.pop(k, None)
-    if saglayici == "google" and hasattr(st, "logout"):
-        try:
-            st.logout()
-        except Exception:
-            pass
+    if (google_oturumu or saglayici == "google") and hasattr(st, "logout"):
+        # st.logout() tarayıcıyı /auth/logout adresine yönlendirip OAuth çerezini siler.
+        # Arkasından st.rerun() çağrılmamalıdır; aksi halde çerez silme yönlendirmesi iptal olur!
+        st.logout()
+        return
     st.rerun()
 
 
