@@ -844,8 +844,8 @@ def yerel_model_otomatik_kur(hedef_model: str = "qwen2.5:1.5b", status_kutu=None
 def _gizli_anahtar_oku(ad: str) -> str:
     return gizli_anahtar_al(ad)
 
-def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = True, max_tokens: int = 16384):
-    """Çok katmanlı yüksek hızlı bulut motoru: Gemini 5-Model Havuzu -> Groq -> Pollinations -> Gemma2 -> AI Horde."""
+def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = True, max_tokens: int = 65536):
+    """Çok katmanlı yüksek hızlı bulut motoru: Gemini 5-Model Havuzu (65536 token + UTF-8 canlı akış) -> Groq -> Pollinations -> Gemma2 -> AI Horde."""
     api_mesajlar = []
     for i, m in enumerate(mesajlar):
         rol = m.get("role", "user")
@@ -869,7 +869,7 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
     tam_metin = ""
     son_hata = None
 
-    # 1. Google Gemini 5-Model Havuzu (Gerçek zamanlı SSE akışı + 16384 token tavanı!)
+    # 1. Google Gemini 5-Model Havuzu (Gerçek zamanlı UTF-8 SSE akışı + 65.536 maksimum token tavanı!)
     gemini_key = _gizli_anahtar_oku("GEMINI_API_KEY")
     if gemini_key:
         for g_model in [
@@ -884,7 +884,7 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
                     "model": g_model,
                     "messages": api_mesajlar,
                     "temperature": 0.35,
-                    "max_tokens": max(max_tokens, 8192),
+                    "max_tokens": min(max(max_tokens, 16384), 65536),
                     "stream": bool(stream),
                 }
                 if g_model in ("gemini-3.8-flash", "gemini-3-flash-preview"):
@@ -897,14 +897,18 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
                         "Authorization": f"Bearer {gemini_key}",
                     },
                     stream=bool(stream),
-                    timeout=60 if gorseller_b64 else 45,
+                    timeout=90 if gorseller_b64 else 65,
                 )
                 if r.status_code == 200:
+                    r.encoding = "utf-8"
                     if stream:
                         def _gemini_canli_akis(resp_obj=r):
                             try:
-                                for raw_line in resp_obj.iter_lines(decode_unicode=True):
-                                    if not raw_line or not raw_line.startswith("data:"):
+                                for raw_bytes in resp_obj.iter_lines(decode_unicode=False):
+                                    if not raw_bytes:
+                                        continue
+                                    raw_line = raw_bytes.decode("utf-8", errors="replace")
+                                    if not raw_line.startswith("data:"):
                                         continue
                                     d_str = raw_line[5:].strip()
                                     if d_str == "[DONE]":
@@ -3824,7 +3828,7 @@ if kullanici_girdisi:
             adim_kaydet(f"Windows 11 Yerel Türkçe OCR ile {len(gorsel_ocr_metinleri)} görseldeki sorular/metinler okundu.", None)
 
         kullanilacak_model = st.session_state.secili_model
-        baglam_boyutu = 2048 if st.session_state.turbo_hiz_modu else 4096
+        baglam_boyutu = 4096 if st.session_state.turbo_hiz_modu else 8192
         ortak_opsiyonlar = {
             "temperature": 0.3,
             "top_p": 0.85,
@@ -3832,7 +3836,7 @@ if kullanici_girdisi:
             "repeat_penalty": 1.08,
             "num_ctx": baglam_boyutu,
             "num_batch": 512,
-            "num_predict": 950 if st.session_state.turbo_hiz_modu else 1500
+            "num_predict": 4096
         }
 
         yerel_kurulu = [m for m in yuklu_ollama_modelleri() if not m.startswith("comolokko-turbo")]
