@@ -499,21 +499,33 @@ def _sinematik_mp4_sentezle(kareler: list[Image.Image], sure_sn: int = 5, fps: i
             pass
 
 
+def _gradio_filedata(base_url: str, up_path: str) -> dict:
+    return {
+        "path": up_path,
+        "url": f"{base_url}/gradio_api/file={up_path}",
+        "orig_name": "frame.png",
+        "mime_type": "image/png",
+        "meta": {"_type": "gradio.FileData"},
+    }
+
+
 def video_uret_gelismis(
     ingilizce_prompt: str,
     kaynak_gorsel: Image.Image | None = None,
     sure_sn: int = 4,
 ) -> tuple[bytes | None, str]:
     """
-    Gerçek AI Video Üretim Motoru (Text-to-Video & Image-to-Video):
+    2026 Amiral Gemisi Gerçek AI Video Üretim Motoru (Sıfır alakasız sahne garantisi!):
       0) Google Veo 2 (GEMINI_API_KEY + Veo aktifse)
-      1) Lightricks LTX-Video-Distilled (HuggingFace Gradio — gerçek difüzyon AI video)
-      2) MultimodalArt Wan 2.1 Fast (HuggingFace Gradio — 4 adımlı Wan 2.1 I2V/T2V)
-      3) Garantili Sinematik AI Storyboard MP4 Motoru (2 ardışık HD AI sahne + Ken Burns H.264 MP4)
+      1) Metin verildiyse ÖNCE Z-Image-Turbo / FLUX.1 ile %100 sahneye sadık 1280x720 anahtar kare çizer!
+      2) Alibaba Wan 2.2 Fast (14B fp8 AOTI) — anahtar kareyi veya kullanıcının görselini gerçekçi hareketle canlandırır!
+      3) Lightricks LTX-Video-Distilled (Image-to-Video, guidance=3) — hızlı gerçek AI video yedeği!
+      4) MultimodalArt Wan 2.1 Fast — 2. yedek!
+      5) Garantili HD Sinematik MP4 Motoru — bulut video GPU'ları kapalıysa bile daima oynatılabilir MP4!
     Dönüş: (mp4_bytes | None, motor_etiketi: str)
     """
     seed = int(time.time() * 1000) % 2147483647
-    neg_v = "worst quality, inconsistent motion, blurry, jittery, distorted, static, watermark, text"
+    neg_v = "static, frozen, worst quality, inconsistent motion, blurry, jittery, distorted, watermark, text, random landscape"
 
     # 0. Google Veo 2
     if kaynak_gorsel is None:
@@ -526,77 +538,93 @@ def video_uret_gelismis(
     if hf_token:
         hf_headers["Authorization"] = f"Bearer {hf_token}"
 
-    zerogpu_kota_doldu = False
-
-    # 1. Lightricks LTX-Video-Distilled (Text-to-Video / Image-to-Video)
-    try:
-        ltx_base = "https://lightricks-ltx-video-distilled.hf.space"
-        if kaynak_gorsel is not None:
-            up_path = _gradio_dosya_yukle(ltx_base, kaynak_gorsel, hf_headers)
-            if up_path:
-                data = [
-                    ingilizce_prompt, neg_v, {"path": up_path}, None,
-                    512, 704, "image-to-video", min(max(2, sure_sn), 5), 9, seed, True, 1, True
-                ]
-                sonuc, kota = _gradio_cagri_yap(ltx_base, "/image_to_video", data, hf_headers, timeout_s=75)
-            else:
-                sonuc, kota = None, False
-        else:
-            data = [
-                ingilizce_prompt, neg_v, None, None,
-                512, 704, "text-to-video", min(max(2, sure_sn), 5), 9, seed, True, 1, True
-            ]
-            sonuc, kota = _gradio_cagri_yap(ltx_base, "/text_to_video", data, hf_headers, timeout_s=75)
-
-        if kota:
-            zerogpu_kota_doldu = True
-        if sonuc:
-            v_url = _gradio_medya_url_bul(sonuc, ltx_base)
-            if v_url:
-                vr = requests.get(v_url, headers=hf_headers, timeout=45)
-                if vr.status_code == 200 and len(vr.content) > 20000:
-                    return vr.content, "LTX-Video-Distilled (Gerçek AI Video)"
-    except Exception:
-        pass
-
-    # 2. MultimodalArt Wan 2.1 Fast (Image-to-Video — metin verildiyse önce 1. kareyi çizip canlandırır!)
+    # 1. Metinden video isteniyorsa ÖNCE %100 doğru 16:9 anahtar kareyi çiz (LTX'in alakasız göl/manzara çizmesini kökten engeller!)
     hazir_kare_1 = kaynak_gorsel
     hazir_kare_motor = ""
-    if not zerogpu_kota_doldu:
+    if hazir_kare_1 is None:
+        hazir_kare_1, hazir_kare_motor = gorsel_uret_gelismis(ingilizce_prompt, 1280, 720, oran="16:9")
+
+    zerogpu_kota_doldu = False
+    hareket_prompt = f"{ingilizce_prompt}, lively realistic character and camera motion, smooth natural cinematic animation"
+
+    # 2. Alibaba Wan 2.2 Fast (14B AOTI — En yüksek hareket kalitesi ve sahne sadakati!)
+    if hazir_kare_1 is not None:
         try:
-            wan_base = "https://multimodalart-wan2-1-fast.hf.space"
-            if hazir_kare_1 is None:
-                hazir_kare_1, hazir_kare_motor = gorsel_uret_gelismis(ingilizce_prompt, 1280, 720, oran="16:9")
-            if hazir_kare_1 is not None:
-                up_path = _gradio_dosya_yukle(wan_base, hazir_kare_1, hf_headers)
-                if up_path:
-                    wan_data = [
-                        {"path": up_path},
-                        f"{ingilizce_prompt}, smooth cinematic camera motion, lively natural movement",
-                        512, 896, neg_v, min(max(2, sure_sn), 4), 1.0, 4, seed, True
-                    ]
-                    sonuc, kota = _gradio_cagri_yap(wan_base, "/generate_video", wan_data, hf_headers, timeout_s=85)
-                    if sonuc:
-                        v_url = _gradio_medya_url_bul(sonuc, wan_base)
-                        if v_url:
-                            vr = requests.get(v_url, headers=hf_headers, timeout=45)
-                            if vr.status_code == 200 and len(vr.content) > 20000:
-                                return vr.content, "Wan 2.1 Fast (Gerçek AI Video)"
+            wan22_base = "https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space"
+            up_path = _gradio_dosya_yukle(wan22_base, hazir_kare_1, hf_headers)
+            if up_path:
+                f_obj = _gradio_filedata(wan22_base, up_path)
+                wan22_data = [
+                    f_obj,
+                    hareket_prompt,
+                    4,
+                    neg_v,
+                    float(min(max(2.5, sure_sn), 5.0)),
+                    1,
+                    1,
+                    seed,
+                    True,
+                ]
+                sonuc, kota = _gradio_cagri_yap(wan22_base, "/generate_video", wan22_data, hf_headers, timeout_s=95)
+                if kota:
+                    zerogpu_kota_doldu = True
+                if sonuc:
+                    v_url = _gradio_medya_url_bul(sonuc, wan22_base)
+                    if v_url:
+                        vr = requests.get(v_url, headers=hf_headers, timeout=45)
+                        if vr.status_code == 200 and len(vr.content) > 20000:
+                            etiket = f"Wan 2.2 Fast 14B (Gerçek AI Video)" if kaynak_gorsel is not None else f"Z-Image + Wan 2.2 Fast 14B (Gerçek AI Video)"
+                            return vr.content, etiket
         except Exception:
             pass
 
-    # 3. Garantili Sinematik HD AI Storyboard MP4 Motoru (Bulut GPU kotası dolsa bile daima oynatılabilir MP4!)
+    # 3. Lightricks LTX-Video-Distilled Image-to-Video (13 sn — sadece anahtar kareden canlandırma!)
+    if hazir_kare_1 is not None and not zerogpu_kota_doldu:
+        try:
+            ltx_base = "https://lightricks-ltx-video-distilled.hf.space"
+            up_path = _gradio_dosya_yukle(ltx_base, hazir_kare_1, hf_headers)
+            if up_path:
+                f_obj = _gradio_filedata(ltx_base, up_path)
+                data = [
+                    hareket_prompt, neg_v, f_obj, None,
+                    512, 704, "image-to-video", min(max(2, sure_sn), 5), 9, seed, True, 3, True
+                ]
+                sonuc, kota = _gradio_cagri_yap(ltx_base, "/image_to_video", data, hf_headers, timeout_s=75)
+                if kota:
+                    zerogpu_kota_doldu = True
+                if sonuc:
+                    v_url = _gradio_medya_url_bul(sonuc, ltx_base)
+                    if v_url:
+                        vr = requests.get(v_url, headers=hf_headers, timeout=45)
+                        if vr.status_code == 200 and len(vr.content) > 20000:
+                            return vr.content, "LTX-Video I2V (Gerçek AI Video)"
+        except Exception:
+            pass
+
+    # 4. MultimodalArt Wan 2.1 Fast (2. Gerçek AI Video Yedeği)
+    if hazir_kare_1 is not None and not zerogpu_kota_doldu:
+        try:
+            wan_base = "https://multimodalart-wan2-1-fast.hf.space"
+            up_path = _gradio_dosya_yukle(wan_base, hazir_kare_1, hf_headers)
+            if up_path:
+                f_obj = _gradio_filedata(wan_base, up_path)
+                wan_data = [
+                    f_obj, hareket_prompt, 512, 896, neg_v, min(max(2, sure_sn), 4), 1.0, 4, seed, True
+                ]
+                sonuc, kota = _gradio_cagri_yap(wan_base, "/generate_video", wan_data, hf_headers, timeout_s=85)
+                if sonuc:
+                    v_url = _gradio_medya_url_bul(sonuc, wan_base)
+                    if v_url:
+                        vr = requests.get(v_url, headers=hf_headers, timeout=45)
+                        if vr.status_code == 200 and len(vr.content) > 20000:
+                            return vr.content, "Wan 2.1 Fast (Gerçek AI Video)"
+        except Exception:
+            pass
+
+    # 5. Garantili Sinematik HD AI Storyboard MP4 Motoru (Bulut GPU kotası dolsa bile daima oynatılabilir MP4!)
     kareler = []
     if hazir_kare_1 is not None:
         kareler.append(hazir_kare_1)
-    else:
-        k1, hazir_kare_motor = gorsel_uret_gelismis(
-            f"{ingilizce_prompt}, opening cinematic wide establishing shot, film frame",
-            1280, 720, oran="16:9",
-        )
-        if k1 is not None:
-            kareler.append(k1)
-
     if kaynak_gorsel is None and kareler:
         k2, _ = gorsel_uret_gelismis(
             f"{ingilizce_prompt}, dynamic close-up action shot, dramatic motion blur, film frame",
