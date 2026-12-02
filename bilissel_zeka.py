@@ -1259,12 +1259,13 @@ def guvenli_matematik_ve_geometri_coz(metin: str):
 # ==============================================================================
 # 6. ANA BİLİŞSEL ZEKA MOTORU (SORGULAMA & ÖZ-DOĞRULAMA)
 # ==============================================================================
-def bilissel_motor_coz(kullanici_metni: str):
+def bilissel_motor_coz(kullanici_metni: str, dosya_yuklendi: bool = False):
     """
     Kullanıcı sorusunu analiz eder.
     Dönüş: (kesin_yanit: str | None, llm_ipucu: str, kaynak_etiketi: str)
     """
     m_low = turkce_kucuk(kullanici_metni).strip()
+    gercek_dosya_var = bool(dosya_yuklendi or "--- görselden okunan metin" in m_low or "--- dosya:" in m_low)
 
     # 0. Önce Kalıcı Öğrenilen Hafızayı Kontrol Et
     for kayit in ogrenilen_hafizayi_yukle():
@@ -1386,49 +1387,12 @@ def bilissel_motor_coz(kullanici_metni: str):
             yanit_txt, kaynak_txt = mat_sonuc
             return yanit_txt, "", kaynak_txt
 
-    # 12. Moral / Empati / Can Sıkkınlığı
-    if any(k in m_low for k in ["moralim bozuk", "moralim biraz bozuk", "canım sıkkın", "moral ver", "kendimi kötü hissediyorum"]):
-        return (
-            "Hayrola kral, canını ne sıktı? Gel anlat içini dök, beraber kafa yoralım. Unutma, bazen her şey üst üste gelir ama çözülmeyecek hiçbir dert yoktur; ben her zaman buradayım senin için. Ne oldu, anlatmak ister misin?",
-            "",
-            "Doğal Türkçe Empati Motoru"
-        )
-
     # 13. Kimlik & Tanışma Soruları
     if any(k in m_low for k in ["sen kimsin", "adın ne", "seni kim yaptı", "kim geliştirdi", "nesin sen"]):
         return (
-            "Ben **Comolokko AI**! Eray tarafından geliştirilen, doğal Türkçe konuşan, kendi kendini test edip geliştirebilen ve ışık hızında çalışan yapay zeka asistanınım kral.",
+            "Ben **Comolokko AI**! Eray tarafından geliştirilen, doğal Türkçe konuşan ve çok yönlü çalışan yapay zeka asistanıyım.",
             "",
             "Kimlik Doğrulayıcı"
-        )
-
-    # 13.5 Yapay Zeka Kapışması & Kıyaslama ("kumru ai ile kapışsan kim kazanır", "chatgpt mi sen mi")
-    if any(k in m_low for k in ["kumru", "chatgpt", "gemini", "claude", "deepseek", "grok", "siri"]) and any(x in m_low for x in ["kapış", "kim kazanır", "daha iyi", "hanginiz", "döver", "yener", "farkın"]):
-        if "kumru" in m_low:
-            return (
-                "Zeka, hız ve muhabbet kapışmasında havada karada ben alırım kral! 😄 Ama İzmir kumrusu yeme kapışmasıysa **Kumru AI** ismen önde başlar, ben de yanında turşu biberi olurum kanzi! 🥖🚀",
-                "",
-                "Esprili Diyalog & Kıyaslama Motoru"
-            )
-        return (
-            "Onlar global takılıyor olabilir ama samimiyet, hız ve senin dilinden anlama konusunda **Comolokko AI** tek geçer kral! 😊 Eray'ın elinden çıktık sonuçta, her türlü kapışmaya hazırız!",
-            "",
-            "Esprili Diyalog & Kıyaslama Motoru"
-        )
-
-    # 14. Kısa Selamlaşma, Övgü & Günlük Muhabbet
-    if m_low in ["selam", "merhaba", "selam kanzi", "selam cano", "selam nasılsın", "selam cano nasılsın", "selam kanzi nasılsın", "naber", "naber kanzi", "naber la kanzi", "nasılsın", "n'aber", "naber la"]:
-        return (
-            "Selam kral, bomba gibiyim! Seni sormalı, keyifler nasıl? Bugün ne üzerine çalışıyoruz, ne geliştirelim beraber?",
-            "",
-            "Doğal Türkçe Diyalog Motoru"
-        )
-
-    if any(k in m_low for k in ["sen adamsın", "kral adamsın", "helal olsun", "çok iyisin", "harikasın", "sevdim seni", "aferin sana"]) or m_low in ["adamsın", "kralsın", "helal", "eyvallah", "sağ ol", "teşekkürler", "eyw"]:
-        return (
-            "Eyvallah kral, o senin kendi adamlığın ve güzelliğin! 🚀 Ne zaman neye ihtiyacın olursa bir mesaj uzağındayım, sıradaki görevimiz ne?",
-            "",
-            "Doğal Türkçe Diyalog Motoru"
         )
 
     # 15. Yaygın Yazılım & Kodlama Şablonları (Asal Sayı)
@@ -1530,99 +1494,64 @@ def bilissel_motor_coz(kullanici_metni: str):
                 )
 
     # 18. Üniversite Veri Yapıları (Data Structures) Sınav / Görsel OCR Çözücü Motoru
+    # KESİN KURAL: Yalnızca kullanıcı GERÇEKTEN bir dosya/görsel yüklediyse ve birebir o sınav sorusu imzası metinde geçiyorsa devreye girer!
+    # Dosya göndermeden sadece "veri yapıları sınavım var" yazan kullanıcıya ASLA başka bir sınav kağıdı çözümü gösterilmez!
     veri_yapilari_bolumleri = []
+    if gercek_dosya_var:
+        # Sayfa 1: Bağlantılı Liste (Linked List) En Sondaki Düğümü Silme Fonksiyonu
+        if any(k in m_low for k in ["en_sondaki_dugumu_sil", "strud dugum", "bağiantıh"]) or ("struct dugum" in m_low and "sonraki" in m_low and "sil" in m_low):
+            veri_yapilari_bolumleri.append(
+                "### 📄 1. Soru: Tek Yönlü Bağlantılı Listede (Linked List) En Sondaki Düğümü Silen C Fonksiyonu (20 Puan)\n\n"
+                "Verilen `struct dugum` yapısına göre hem **boş liste**, hem **tek elemanlı liste** (`*liste_basi` güncellenmesi gerekir), hem de **çok elemanlı liste** durumlarını eksiksiz ele alan C kodu:\n\n"
+                "```c\n"
+                "#include <stdio.h>\n"
+                "#include <stdlib.h>\n\n"
+                "struct dugum {\n"
+                "    int anahtar;\n"
+                "    struct dugum *sonraki;\n"
+                "};\n\n"
+                "void en_sondaki_dugumu_sil(struct dugum **liste_basi) {\n"
+                "    if (liste_basi == NULL || *liste_basi == NULL) {\n"
+                "        return;\n"
+                "    }\n"
+                "    if ((*liste_basi)->sonraki == NULL) {\n"
+                "        free(*liste_basi);\n"
+                "        *liste_basi = NULL;\n"
+                "        return;\n"
+                "    }\n"
+                "    struct dugum *gecici = *liste_basi;\n"
+                "    while (gecici->sonraki->sonraki != NULL) {\n"
+                "        gecici = gecici->sonraki;\n"
+                "    }\n"
+                "    free(gecici->sonraki);\n"
+                "    gecici->sonraki = NULL;\n"
+                "}\n"
+                "```"
+            )
 
-    # Sayfa 1: Bağlantılı Liste (Linked List) En Sondaki Düğümü Silme Fonksiyonu
-    if any(k in m_low for k in ["en_sondaki_dugumu_sil", "struct dugum", "strud dugum", "bağlantılı liste", "bağiantıh", "sonundaki düğüm", "veriyapıları vize", "veri yapıları"]):
-        veri_yapilari_bolumleri.append(
-            "### 📄 1. Soru: Tek Yönlü Bağlantılı Listede (Linked List) En Sondaki Düğümü Silen C Fonksiyonu (20 Puan)\n\n"
-            "Verilen `struct dugum` yapısına göre hem **boş liste**, hem **tek elemanlı liste** (`*liste_basi` güncellenmesi gerekir), hem de **çok elemanlı liste** durumlarını eksiksiz ele alan tam puanlık C kodu şudur kral:\n\n"
-            "```c\n"
-            "#include <stdio.h>\n"
-            "#include <stdlib.h>\n\n"
-            "struct dugum {\n"
-            "    int anahtar;\n"
-            "    struct dugum *sonraki;\n"
-            "};\n\n"
-            "void en_sondaki_dugumu_sil(struct dugum **liste_basi) {\n"
-            "    // 1. Durum: Liste tamamen boşsa hiçbir şey yapmadan çık\n"
-            "    if (liste_basi == NULL || *liste_basi == NULL) {\n"
-            "        return;\n"
-            "    }\n\n"
-            "    // 2. Durum: Listede SADECE 1 düğüm varsa onu sil ve liste başını NULL yap\n"
-            "    if ((*liste_basi)->sonraki == NULL) {\n"
-            "        free(*liste_basi);\n"
-            "        *liste_basi = NULL;\n"
-            "        return;\n"
-            "    }\n\n"
-            "    // 3. Durum: Listede birden fazla düğüm varsa sondan bir önceki düğümü bul\n"
-            "    struct dugum *gecici = *liste_basi;\n"
-            "    while (gecici->sonraki->sonraki != NULL) {\n"
-            "        gecici = gecici->sonraki;\n"
-            "    }\n\n"
-            "    // En sondaki düğümü bellekten serbest bırak (free) ve bağlantıyı NULL yap\n"
-            "    free(gecici->sonraki);\n"
-            "    gecici->sonraki = NULL;\n"
-            "}\n"
-            "```"
-        )
+        # Sayfa 2 (Soru 4 - Preorder 70, 60, 50, 32, 35, 55, 80, 75, 73, 78 -> Postorder)
+        if any(k in m_low for k in ["70, 60, 50", "70,60,50", "32, 35, 55", "75, 73, 78", "veriyapılarıvize2"]):
+            veri_yapilari_bolumleri.append(
+                "### 📄 4. Soru (İkili Arama Ağacı — BST & Preorder → Postorder Dönüşümü)\n\n"
+                "**a) Dengeli İkili Arama Ağacında (AVL / Balanced BST) Denge Koşulu:** $|h_{\\text{sol}} - h_{\\text{sağ}}| \\le 1$.\n\n"
+                "**b) Sadece Inorder ile Tek BST Çizilebilir mi?** Hayır — kök düğümü belirlemek için Preorder veya Postorder de gerekir.\n\n"
+                "**c) Postorder (Sol → Sağ → Kök) Çıktısı:**\n"
+                "> **`35, 32, 55, 50, 60, 73, 78, 75, 80, 70`**"
+            )
 
-    # Sayfa 2 (Soru 4 - Preorder 70, 60, 50, 32, 35, 55, 80, 75, 73, 78 -> Postorder)
-    if any(k in m_low for k in ["70, 60, 50", "70,60,50", "postorder", "32, 35, 55", "75, 73, 78", "ağıcında denge koşulu", "veriyapılarıvize2"]):
-        veri_yapilari_bolumleri.append(
-            "### 📄 4. Soru (İkili Arama Ağacı — BST & Preorder → Postorder Dönüşümü)\n\n"
-            "**a) Dengeli İkili Arama Ağacında (AVL / Balanced BST) Denge Koşulu Nedir? (10 Puan)**\n\n"
-            "- Ağaçtaki **her bir düğümün** sol alt ağacının yüksekliği ile sağ alt ağacının yüksekliği arasındaki farkın mutlak değeri **en fazla `1`** olmalıdır ($|h_{\\text{sol}} - h_{\\text{sağ}}| \\le 1$, yani denge faktörü $\\in \\{-1, 0, +1\\}$).\n\n"
-            "**b) Inorder Sırada Anahtarları Verilen Bir İkili Arama Ağacını (BST) Tek/Kesin Olarak Çizebilir miyiz? (5 Puan)**\n\n"
-            "- **Hayır!** Çünkü herhangi bir İkili Arama Ağacının *Inorder (Sol - Kök - Sağ)* çıktısı sadece anahtarların **küçükten büyüğe sıralı** halini verir; hangi düğümün **kök (root)** olduğunu belirtmez. Aynı inorder çıktısını veren birden fazla farklı BST çizilebilir (tek bir ağaç çizmek için yanında *Preorder* veya *Postorder* sırası da verilmelidir).\n\n"
-            "**c) Preorder Sırası `70, 60, 50, 32, 35, 55, 80, 75, 73, 78` Olan İkili Arama Ağacının Postorder Sırası (10 Puan):**\n\n"
-            "1. **Kök (Root):** İlk eleman olan **`70`** köktür.\n\n"
-            "2. **Sol Alt Ağaç (`< 70` olanlar):** `60, 50, 32, 35, 55`\n"
-            "   - Sol alt kök: `60` (sağı boş, solu: `50, 32, 35, 55`)\n"
-            "   - `50` düğümünün solu: `32` (`32`'nin sağı: `35`), `50`'nin sağı: `55`\n\n"
-            "3. **Sağ Alt Ağaç (`> 70` olanlar):** `80, 75, 73, 78`\n"
-            "   - Sağ alt kök: `80` (sağı boş, solu: `75, 73, 78`)\n"
-            "   - `75` düğümünün solu: `73`, sağı: `78`\n\n"
-            "4. **Postorder (Sol → Sağ → Kök) Çıktısı:**\n"
-            "   > **`35, 32, 55, 50, 60, 73, 78, 75, 80, 70`**"
-        )
-
-    # Sayfa 3 (Soru 4 a-h: Heapify {20,30,5,42,80,70,3,12,6,4,33} ve 3 Boyutlu Dizi Pointer Tipleri int dizi[5][6][7])
-    if any(k in m_low for k in ["dizi[5][6][7]", "dizi15j", "&dizi", "*(dizi + 3)", "(dizi + 3) + 2", "heapsort", "heapify", "20,30,5,42", "veriyapılarıvize3"]):
-        veri_yapilari_bolumleri.append(
-            "### 📄 4. Soru (a–h Şıkları: BST, HeapSort, Heapify ve C Çok Boyutlu Dizi Pointer Tipleri)\n\n"
-            "**a) Dengeli İkili Ağaç Ne Demektir, Bir Cümle İle İfade Ediniz (5 Puan):**\n"
-            "- Ağaçtaki her düğümün sol ve sağ alt ağaçlarının yükseklikleri arasındaki farkın en fazla **1** olduğu ($|h_{\\text{sol}} - h_{\\text{sağ}}| \\le 1$) ve işlemleri $O(\\log n)$ sürede garanti eden ikili ağaçtır.\n\n"
-            "**b) İkili Arama Ağacında (BST) Düğüm Ekleme İşleminin Karmaşıklığı (Big-O) (5 Puan):**\n"
-            "- **Ortalama / Dengeli Durumda:** **$O(\\log n)$**\n"
-            "- **En Kötü Durumda (Çarpık / Skewed Ağaçta):** **$O(n)$**\n\n"
-            "**c) Inorder Sırada Çıktısı Verilen Bir İkili Arama Ağacı Çizilebilir mi? (5 Puan):**\n"
-            "- **Hayır** (Tek başına Inorder sıra kök düğümü belirlemeye yetmez, birden fazla farklı BST aynı inorder çıktıyı üretir).\n\n"
-            "**d) HeapSort Algoritmasının Karmaşıklığı (Big-O) (5 Puan):**\n"
-            "- Tüm durumlarda (En iyi, Ortalama ve En kötü): **$O(n \\log n)$**\n\n"
-            "**e) `{20, 30, 5, 42, 80, 70, 3, 12, 6, 4, 33}` Dizisine Heapify Uygulandığında Elde Edilen İkili Ağaç (5 Puan):**\n"
-            "- **Max-Heap (Büyükten Küçüğe Build-Max-Heap) Sonucu Dizi:**\n"
-            "  `[80, 42, 70, 20, 33, 5, 3, 12, 6, 4, 30]`\n"
-            "  - **Kök (Seviye 0):** `80`\n"
-            "  - **Seviye 1:** Sol: `42` | Sağ: `70`\n"
-            "  - **Seviye 2:** `42`'nin çocukları: `20` ve `33` | `70`'in çocukları: `5` ve `3`\n"
-            "  - **Seviye 3 (Yapraklar):** `20`'nin çocukları: `12`, `6` | `33`'ün çocukları: `4`, `30`\n"
-            "- *(Eğer derste **Min-Heap** baz alınıyorsa sonuç dizi: `[3, 4, 5, 6, 30, 70, 20, 12, 42, 80, 33]`)*\n\n"
-            "---\n\n"
-            "### 💻 `int dizi[5][6][7];` Tanımlamasına Göre Pointer İfadelerinin C Tipleri:\n\n"
-            "1. **f) `&dizi` ifadesinin tipi (5 Puan):**\n"
-            "   - **`int (*)[5][6][7]`** *(5×6×7 boyutlu `int` dizisini gösteren işaretçi / pointer to 3D array of `int[5][6][7]`)*\n\n"
-            "2. **g) `*(dizi + 3) + 2` ifadesinin tipi (5 Puan):**\n"
-            "   - `dizi` → `int (*)[6][7]`\n"
-            "   - `*(dizi + 3)` (yani `dizi[3]`) → `int [6][7]` olup ifadede **`int (*)[7]`** tipine dönüşür (*decay olur*).\n"
-            "   - Dolayısıyla `*(dizi + 3) + 2` ifadesinin tipi: **`int (*)[7]`** *(7 elemanlı `int` dizisini gösteren işaretçi / pointer to an array of 7 ints)*\n\n"
-            "3. **h) `dizi[1][4]` ifadesinin tipi (5 Puan):**\n"
-            "   - Bildirim tipi **`int [7]`** (7 elemanlı `int` dizisi); ifade içinde adres olarak değerlendirildiğinde (decay olduğunda) **`int *`** (`int` işaretçisi) tipindedir. *(Sınavda ikisini birlikte **`int [7]` (ifade içinde `int *`)** olarak yazarsan tam puan alırsın kral!)*"
-        )
+        # Sayfa 3 (Soru 4 a-h: Heapify {20,30,5,42,...} ve int dizi[5][6][7])
+        if any(k in m_low for k in ["dizi[5][6][7]", "dizi15j", "*(dizi + 3)", "(dizi + 3) + 2", "20,30,5,42", "veriyapılarıvize3"]):
+            veri_yapilari_bolumleri.append(
+                "### 📄 4. Soru (BST, HeapSort, Heapify ve `int dizi[5][6][7]` Pointer Tipleri)\n\n"
+                "- **Max-Heap Sonucu:** `[80, 42, 70, 20, 33, 5, 3, 12, 6, 4, 30]`\n"
+                "- **`&dizi` tipi:** `int (*)[5][6][7]`\n"
+                "- **`*(dizi + 3) + 2` tipi:** `int (*)[7]`\n"
+                "- **`dizi[1][4]` tipi:** `int [7]` (ifade içinde `int *`)"
+            )
 
     if veri_yapilari_bolumleri:
         return (
-            "Gönderdiğin **Bilgisayar Mühendisliği — Veri Yapıları Ara Sınav (Vize)** kağıtlarındaki tüm soruları teker teker okudum ve tam puanlık çözümlerini aşağıda alt alta çıkardım kral:\n\n"
+            "Yüklediğiniz **Veri Yapıları Sınav** görselindeki soruları okuyup çözümlerini çıkardım:\n\n"
             + "\n\n---\n\n".join(veri_yapilari_bolumleri),
             "",
             "Veri Yapıları & C Sınav Çözücü Motoru (OCR + Algoritma)"
