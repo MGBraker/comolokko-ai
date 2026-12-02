@@ -664,14 +664,14 @@ st.markdown("""
             margin-bottom: 16px !important;
             line-height: 1.45 !important;
         }
-        /* Alt mesaj kutusu — sağa kaymadan tam ortalanmış ve alt kenara şık yakın (iPhone Safe-Area dahil) */
+        /* Alt mesaj kutusu — Streamlit Cloud kırmızı rozetinin (44px) tam üstünde, klavye açılınca bile Gönder (↑) kapanmaz! */
         div[data-testid="stBottom"] {
             left: 0 !important;
             right: 0 !important;
             width: 100% !important;
             padding-left: 0.65rem !important;
             padding-right: 0.65rem !important;
-            padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)) !important;
+            padding-bottom: calc(50px + env(safe-area-inset-bottom, 0px)) !important;
             padding-top: 6px !important;
         }
         div[data-testid="stBottom"] > div,
