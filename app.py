@@ -808,9 +808,29 @@ def kitapliga_ekle(baslik: str, icerik: str, tur: str = "Yanıt"):
     except Exception:
         pass
 
+BULUT_AI_MODELLERI = [
+    ("Comolokko Otomatik (En İyi & Hızlı)", "auto"),
+    ("Gemini 3 Flash (Akıl Yürütme & Kod)", "gemini-3-flash-preview"),
+    ("Gemini 3.5 Flash-Lite (Yeni Nesil Seri)", "gemini-3.5-flash-lite"),
+    ("Gemini 3.1 Flash-Lite (Ultra Hızlı)", "gemini-3.1-flash-lite"),
+    ("Gemini 3.8 Flash (Amiral Gemisi)", "gemini-3.8-flash"),
+    ("Gemma 4 31B (Google Açık Model)", "gemma-4-31b-it"),
+]
+BULUT_MODEL_ETIKET_MAP = {etiket: kod for etiket, kod in BULUT_AI_MODELLERI}
+
+
+def yerel_ollama_model_adi(model_etiketi: str) -> str:
+    """Seçilen model etiketinden (eğer yerelse) saf Ollama model adını döndürür; bulut modeliyse '' döner."""
+    if not model_etiketi or model_etiketi in BULUT_MODEL_ETIKET_MAP or model_etiketi.startswith("comolokko-turbo"):
+        return ""
+    if model_etiketi.startswith("Yerel (RTX): "):
+        return model_etiketi.replace("Yerel (RTX): ", "", 1).strip()
+    return model_etiketi.strip()
+
+
 @st.cache_data(ttl=5, show_spinner=False)
 def yuklu_ollama_modelleri():
-    """Sistemde yüklü olan yerel Ollama modellerini ve hazır Comolokko Turbo motorunu listeler."""
+    """Bulut yapay zeka modellerini ve varsa yerel RTX/Ollama modellerini birleşik katalog olarak listeler."""
     yerel_modeller = []
     if ollama is not None:
         try:
@@ -830,7 +850,6 @@ def yuklu_ollama_modelleri():
                     m_ad = f"{model_folder.name}:{tag_file.name}"
                     if m_ad not in yerel_modeller:
                         yerel_modeller.append(m_ad)
-    # Kendi comolokko-v1 modelini ve güçlü modelleri en başa sırala
     def _model_oncelik(ad: str) -> int:
         if ad.startswith("comolokko-v1"):
             return -1
@@ -840,13 +859,15 @@ def yuklu_ollama_modelleri():
             return 1
         return 2
     yerel_modeller.sort(key=_model_oncelik)
-    return yerel_modeller + ["comolokko-turbo (Bulut • Yedek Motor)"]
+    bulut_etiketler = [etiket for etiket, _ in BULUT_AI_MODELLERI]
+    yerel_etiketler = [f"Yerel (RTX): {m}" for m in yerel_modeller]
+    return bulut_etiketler + yerel_etiketler
 
 def yerel_model_otomatik_kur(hedef_model: str = "qwen2.5:1.5b", status_kutu=None) -> str:
     """Bilgisayarda hiç yerel Ollama modeli yoksa hızlı ve sınırsız qwen2.5:1.5b modelini ekranda canlı yüzde çubuğuyla indirir."""
     if ollama is None:
         return ""
-    mevcut = [m for m in yuklu_ollama_modelleri() if not m.startswith("comolokko-turbo")]
+    mevcut = [yerel_ollama_model_adi(m) for m in yuklu_ollama_modelleri() if yerel_ollama_model_adi(m)]
     if mevcut:
         return mevcut[0]
     try:
@@ -883,8 +904,15 @@ def yerel_model_otomatik_kur(hedef_model: str = "qwen2.5:1.5b", status_kutu=None
 def _gizli_anahtar_oku(ad: str) -> str:
     return gizli_anahtar_al(ad)
 
-def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = True, max_tokens: int = 65536):
-    """Çok katmanlı yüksek hızlı bulut motoru: Gemini 5-Model Havuzu (65536 token + UTF-8 canlı akış) -> Groq -> Pollinations -> Gemma2 -> AI Horde."""
+def bulut_turbo_chat(
+    mesajlar: list,
+    gorseller_b64: list = None,
+    stream: bool = True,
+    max_tokens: int = 65536,
+    tercih_model: str | None = None,
+    derin_dusunme: bool = False,
+):
+    """Çok katmanlı yüksek hızlı bulut motoru: Seçilen Gemini/Gemma modeli öncelikli + otomatik canlı yedek havuzu (65536 token + UTF-8 akış)."""
     api_mesajlar = []
     for i, m in enumerate(mesajlar):
         rol = m.get("role", "user")
@@ -908,26 +936,40 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
     tam_metin = ""
     son_hata = None
 
-    # 1. Google Gemini 5-Model Havuzu (Gerçek zamanlı UTF-8 SSE akışı + 65.536 maksimum token tavanı!)
+    # 1. Google Gemini / Gemma Havuzu (Canlı 200-OK doğrulamalı modeller öncelikli!)
     gemini_key = _gizli_anahtar_oku("GEMINI_API_KEY")
     if gemini_key:
-        for g_model in [
-            "gemini-3.8-flash",
-            "gemini-3.1-flash-lite",
-            "gemini-3-flash-preview",
-            "gemini-flash-latest",
-            "gemini-2.5-flash-lite",
-        ]:
+        if derin_dusunme:
+            havuz = [
+                "gemini-3-flash-preview",
+                "gemini-3.8-flash",
+                "gemini-3.5-flash-lite",
+                "gemini-3.1-flash-lite",
+                "gemini-flash-latest",
+            ]
+        else:
+            havuz = [
+                "gemini-3.5-flash-lite",
+                "gemini-3.1-flash-lite",
+                "gemini-3-flash-preview",
+                "gemini-3.8-flash",
+                "gemini-flash-latest",
+            ]
+        secili_kod = BULUT_MODEL_ETIKET_MAP.get(tercih_model or "", tercih_model or "")
+        if secili_kod and secili_kod != "auto":
+            havuz = [secili_kod] + [m for m in havuz if m != secili_kod]
+
+        for g_model in havuz:
             try:
                 g_body = {
                     "model": g_model,
                     "messages": api_mesajlar,
-                    "temperature": 0.35,
+                    "temperature": 0.2 if derin_dusunme else 0.35,
                     "max_tokens": min(max(max_tokens, 16384), 65536),
                     "stream": bool(stream),
                 }
                 if g_model in ("gemini-3.8-flash", "gemini-3-flash-preview"):
-                    g_body["reasoning_effort"] = "low"
+                    g_body["reasoning_effort"] = "high" if derin_dusunme else "low"
                 r = requests.post(
                     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
                     json=g_body,
@@ -936,7 +978,7 @@ def bulut_turbo_chat(mesajlar: list, gorseller_b64: list = None, stream: bool = 
                         "Authorization": f"Bearer {gemini_key}",
                     },
                     stream=bool(stream),
-                    timeout=90 if gorseller_b64 else 65,
+                    timeout=90 if (gorseller_b64 or derin_dusunme) else 55,
                 )
                 if r.status_code == 200:
                     r.encoding = "utf-8"
@@ -1214,7 +1256,8 @@ TEMEL_DIL_KURALLARI = (
     "3. AŞAMALI ANLATIM, TARİF VEYA REHBER İSTENDİĞİNDE: Her adımı (1., 2., 3. ...) MUTLAKA yeni bir satırda (ALT ALTA) ve kalın başlıkla yaz. Asla adımları aynı paragrafın içinde yan yana sıkıştırma!\n"
     "4. 'Özür dilerim, daha fazla bilgiye ihtiyacım var', 'Size nasıl yardımcı olabilirim?' gibi robotik kalıpları ASLA kullanma; doğrudan doyurucu ve net cevaba gir.\n"
     "5. Samimi ol ama bilgi, tarif, matematik, mantık, tarih ve yazılım sorularında %100 doğru, detaylı ve düzenli cevap ver.\n"
-    "6. CANLI ÖNİZLEME (CANVAS) KURALI: Kullanıcı oyun (ör. yılan oyunu, tetris, flappy bird), web uygulaması, hesap makinesi, interaktif animasyon veya görsel araç istediğinde, tek dosyada kendi başına eksiksiz çalışan modern karanlık temalı HTML+CSS+JS kodunu mutlaka ```html ... ``` bloğu içinde ver ki ekranda Canlı Önizleme penceresi otomatik açılsın!"
+    "6. CANLI ÖNİZLEME (CANVAS) KURALI: Kullanıcı oyun (ör. yılan oyunu, tetris, flappy bird), web uygulaması, hesap makinesi, interaktif animasyon veya görsel araç istediğinde, tek dosyada kendi başına eksiksiz çalışan modern karanlık temalı HTML+CSS+JS kodunu mutlaka ```html ... ``` bloğu içinde ver ki ekranda Canlı Önizleme penceresi otomatik açılsın!\n"
+    "7. ASCII SANATI YASAĞI (KESİN KURAL): Kullanıcı özellikle 'ASCII', 'noktalarla çiz', 'metinle çiz' veya 'karakterlerle çiz' diye açıkça istemediği sürece ASLA noktalar, '/', '\\', '_', '-', '*' veya metin karakterleriyle resim/şekil (ASCII art) çizme!"
 )
 
 SISTEM_PROMPTLARI = {
@@ -1276,15 +1319,35 @@ def gorsel_istegi_mi(metin: str) -> bool:
     if video_istegi_mi(metin):
         return False
     metin_l = turkce_kucuk(metin)
+    # 1. Kullanıcı açıkça ASCII, metinle/noktalarla çizim, kod/grafik veya diyagram istediyse görsel motoruna yönlendirme!
+    metin_cizim_istisnalari = [
+        "ascii", "noktalarla", "noktayla", "karakterlerle", "metinle çiz", "yazıyla çiz",
+        "slash", "sembollerle", "matplotlib", "seaborn", "plotly", "chart", "grafik",
+        "diyagram", "mermaid", "akış şeması", "flowchart", "svg", "turtle", "canvas",
+        "html", "css", "python ile", "kodla", "kodu yaz", "oyun",
+        "altını çiz", "sınır çiz", "yol haritası", "plan çiz", "rota çiz",
+        "çizelge", "nasıl çizilir", "çizim tekniği", "çizim dersi", "çizgi roman senaryo"
+    ]
+    if any(ist in metin_l for ist in metin_cizim_istisnalari):
+        return False
+    # 2. Doğrudan görsel / çizim kalıpları
     tetikleyiciler = [
         "görsel üret", "resim üret", "görsel oluştur", "resim oluştur",
-        "fotoğraf bul", "resim bul", "görsel bul", "fotoğraf gönder",
-        "resim gönder", "görsel gönder", "fotoğrafı bulsana", "resmini yap",
-        "resmini çiz", "görsel çiz", "çizsene", "çizer misin", "resmini göster"
+        "fotoğraf üret", "fotoğraf oluştur", "fotoğraf bul", "resim bul", "görsel bul",
+        "fotoğraf gönder", "resim gönder", "görsel gönder", "fotoğrafı bulsana",
+        "resmini yap", "resmini çiz", "görsel çiz", "fotoğrafını yap", "fotoğrafını çiz",
+        "çizsene", "çiziver", "çizer misin", "çizebilir misin", "çizdir", "resmini göster",
+        "illüstrasyon", "illustrasyon", "duvar kağıdı", "wallpaper",
+        "logo tasarla", "logo yap", "afiş tasarla", "poster tasarla", "karikatür çiz", "portre çiz"
     ]
     if any(k in metin_l for k in tetikleyiciler):
         return True
-    if ("görsel" in metin_l or "resim" in metin_l or "fotoğraf" in metin_l) and any(x in metin_l for x in ["bul", "yap", "göster", "gönder", "ver", "çiz", "üret"]):
+    # 3. Doğal Türkçe "bana bir kedi çiz", "araba çiz", "şunu çiz" kalıpları (ASCII'ye düşmesini %100 engeller!)
+    if re.search(r"\b(çiz|çizelim|çizsin|çizip|resmet|resimle)\b", metin_l):
+        return True
+    if any(n in metin_l for n in ["görsel", "resim", "fotoğraf", "logo", "afiş", "poster", "karikatür", "portre"]) and any(
+        x in metin_l for x in ["bul", "yap", "göster", "gönder", "ver", "çiz", "üret", "oluştur", "tasarla", "hazırla"]
+    ):
         return True
     return False
 
@@ -1358,11 +1421,11 @@ TURK_KULTUR_GORSEL_TARIFLERI = {
 def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, stil: str = "Sinematik & Gerçekçi") -> str:
     """Türkçe görsel/video isteğini kültürel obje anatomisi ve net ışık/kompozisyonla amiral gemisi İngilizce prompta çevirir."""
     temiz = re.sub(
-        r"\b(bana|şu|sahnenin|görselini|videosunu|video|klip|animasyon|lütfen|görsel|görseli|resim|resmi|fotoğraf|fotoğrafı|resmini|üret|çiz|çizsene|gönder|yap|oluştur|bulsana|bul|göster|hazırla)\b",
+        r"\b(bana|şu|sahnenin|görselini|videosunu|video|klip|animasyon|lütfen|görsel|görseli|resim|resmi|fotoğraf|fotoğrafı|resmini|üret|çiz|çizsene|çiziver|çizer|çizebilir|misin|çizdir|tasarla|resmet|gönder|yap|oluştur|bulsana|bul|göster|hazırla|ver)\b",
         "",
         kullanici_istegi,
         flags=re.IGNORECASE
-    ).strip(" :.,;-")
+    ).strip(" :.,;?-")
     if not temiz:
         temiz = kullanici_istegi
 
@@ -1662,11 +1725,12 @@ if st.session_state.aktif_sohbet_id not in st.session_state.sohbetler:
 mevcut_modeller = yuklu_ollama_modelleri()
 if "secili_model" not in st.session_state or st.session_state.secili_model not in mevcut_modeller:
     st.session_state.secili_model = mevcut_modeller[0]
-elif st.session_state.secili_model in ["qwen2.5:1.5b", "comolokko-turbo (Bulut • Yedek Motor)"] and "qwen2.5:3b" in mevcut_modeller:
-    st.session_state.secili_model = "qwen2.5:3b"
+if "aktif_arac" not in st.session_state:
+    st.session_state.aktif_arac = None
 
-if not st.session_state.secili_model.startswith("comolokko-turbo"):
-    modeli_bellege_isit(st.session_state.secili_model)
+_yerel_secim_adi = yerel_ollama_model_adi(st.session_state.secili_model)
+if _yerel_secim_adi:
+    modeli_bellege_isit(_yerel_secim_adi)
 
 # Kullanıcıya özel dinamik ilgi alanı önerilerini hazırla (tüm sayfalarda kişiselleştirilmiş metinler!)
 kisisel_oneri = kisisel_sayfa_onerileri(
@@ -1795,16 +1859,21 @@ with st.sidebar:
             st.rerun()
 
     # Model & Sistem Ayarları
-    with st.expander("Model & Sistem Ayarları", icon=":material/tune:", expanded=False):
+    _kisa_mdl = st.session_state.secili_model.split(" (")[0].replace("Yerel (RTX): ", "RTX: ")
+    with st.expander(f"Model: {_kisa_mdl}", icon=":material/tune:", expanded=False):
         secilen_m = st.selectbox(
-            "Dil Modeli",
+            "Yapay Zeka Modeli",
             options=mevcut_modeller,
-            index=mevcut_modeller.index(st.session_state.secili_model) if st.session_state.secili_model in mevcut_modeller else 0
+            index=mevcut_modeller.index(st.session_state.secili_model) if st.session_state.secili_model in mevcut_modeller else 0,
+            help="Bulut Gemini/Gemma modelleri 7/24 her yerden çalışır; Yerel (RTX) modelleri doğrudan bilgisayarının ekran kartında çevrimdışı çalışır."
         )
         if secilen_m != st.session_state.secili_model:
             st.session_state.secili_model = secilen_m
-            modeli_bellege_isit(secilen_m)
+            _y_m = yerel_ollama_model_adi(secilen_m)
+            if _y_m:
+                modeli_bellege_isit(_y_m)
             canli_log_ekle("✦", f"Model: {secilen_m}")
+            st.rerun()
 
         st.session_state.turbo_hiz_modu = st.toggle(
             "Turbo Hız Modu",
@@ -2891,17 +2960,28 @@ if st.session_state.aktif_ekran == "Egitim":
                         yanit = turkce_dilbilgisi_ve_tekrar_temizle(kesin_yanit)
                     else:
                         try:
-                            r = ollama.chat(
-                                model=st.session_state.secili_model,
-                                messages=[
-                                    {"role": "system", "content": SISTEM_PROMPTLARI["Sohbet"]},
-                                    {"role": "user", "content": soru}
-                                ],
-                                keep_alive="60m",
-                                options={"temperature": 0.25, "num_ctx": 2048}
-                            )
-                            yanit = turkce_dilbilgisi_ve_tekrar_temizle(r["message"]["content"])
-                            kaynak = f"Derin Model ({st.session_state.secili_model})"
+                            _test_yerel = yerel_ollama_model_adi(st.session_state.secili_model)
+                            if _test_yerel and ollama is not None:
+                                r = ollama.chat(
+                                    model=_test_yerel,
+                                    messages=[
+                                        {"role": "system", "content": SISTEM_PROMPTLARI["Sohbet"]},
+                                        {"role": "user", "content": soru}
+                                    ],
+                                    keep_alive="60m",
+                                    options={"temperature": 0.25, "num_ctx": 2048}
+                                )
+                                yanit = turkce_dilbilgisi_ve_tekrar_temizle(r["message"]["content"])
+                            else:
+                                yanit = turkce_dilbilgisi_ve_tekrar_temizle(
+                                    bulut_turbo_chat(
+                                        [{"role": "system", "content": SISTEM_PROMPTLARI["Sohbet"]}, {"role": "user", "content": soru}],
+                                        stream=False,
+                                        max_tokens=1024,
+                                        tercih_model=st.session_state.secili_model,
+                                    )
+                                )
+                            kaynak = f"Model ({st.session_state.secili_model})"
                         except Exception:
                             yanit = "Test yanıtı üretilemedi."
                     sure_ms = (time.time() - t0) * 1000
@@ -3019,17 +3099,28 @@ if st.session_state.aktif_ekran == "Egitim":
                     r_yanit = turkce_dilbilgisi_ve_tekrar_temizle(kesin_y)
                 else:
                     try:
-                        r_resp = ollama.chat(
-                            model=st.session_state.secili_model,
-                            messages=[
-                                {"role": "system", "content": SISTEM_PROMPTLARI["Sohbet"]},
-                                {"role": "user", "content": r_soru}
-                            ],
-                            keep_alive="60m",
-                            options={"temperature": 0.2, "num_ctx": 2048}
-                        )
-                        r_yanit = turkce_dilbilgisi_ve_tekrar_temizle(r_resp["message"]["content"])
-                        r_kaynak = f"Derin Model ({st.session_state.secili_model})"
+                        _vs_yerel = yerel_ollama_model_adi(st.session_state.secili_model)
+                        if _vs_yerel and ollama is not None:
+                            r_resp = ollama.chat(
+                                model=_vs_yerel,
+                                messages=[
+                                    {"role": "system", "content": SISTEM_PROMPTLARI["Sohbet"]},
+                                    {"role": "user", "content": r_soru}
+                                ],
+                                keep_alive="60m",
+                                options={"temperature": 0.2, "num_ctx": 2048}
+                            )
+                            r_yanit = turkce_dilbilgisi_ve_tekrar_temizle(r_resp["message"]["content"])
+                        else:
+                            r_yanit = turkce_dilbilgisi_ve_tekrar_temizle(
+                                bulut_turbo_chat(
+                                    [{"role": "system", "content": SISTEM_PROMPTLARI["Sohbet"]}, {"role": "user", "content": r_soru}],
+                                    stream=False,
+                                    max_tokens=1024,
+                                    tercih_model=st.session_state.secili_model,
+                                )
+                            )
+                        r_kaynak = f"Model ({st.session_state.secili_model})"
                     except Exception:
                         r_yanit = "Yanıt üretilemedi."
                 r_sure_ms = (time.time() - t_bas) * 1000
@@ -3355,13 +3446,115 @@ if os.name == "nt" and yerel_ortamda_mi() and st.session_state.get("bekleyen_soh
                     st.rerun()
 
 # ==============================================================================
-# 10. ALT MESAJ GİRİŞ ÇUBUĞU (CLAUDE / ANTIGRAVITY COMPOSER — NATIVE CTRL+V, DOSYA & SES)
+# 10. ALT MESAJ GİRİŞ ÇUBUĞU (CLAUDE / ANTIGRAVITY COMPOSER — GERÇEK AI ARAÇ MODLARI)
 # ==============================================================================
-placeholder_metni = (
-    "Comolokko'ya bir mesaj yazın, (+) ile araç seçin, ses kaydedin veya Ctrl+V ile görsel yapıştırın..."
-    if st.session_state.sohbet_modu == "Sohbet"
-    else f"[{st.session_state.sohbet_modu} Modu] Comolokko'ya sorun, (+) ile dosya/görsel ekleyin veya ses kaydedin..."
-)
+AI_ARACLARI = {
+    "gorsel": {
+        "ad": "Görsel Üret",
+        "ikon": "🎨",
+        "aciklama": "Z-Image-Turbo / FLUX 1024×1024",
+        "placeholder": "🎨 Çizmemi istediğin sahneyi tarif et (Örn: Yağmurda şemsiyeli kedi, sinematik)...",
+    },
+    "video": {
+        "ad": "Video Üret",
+        "ikon": "🎬",
+        "aciklama": "Wan 2.2 / LTX-Video 4 sn HD klip",
+        "placeholder": "🎬 Nasıl bir video üreteyim? (İstersen fotoğraf ekleyip canlandırabilirsin)...",
+    },
+    "web": {
+        "ad": "Canlı Web Araştırması",
+        "ikon": "🌐",
+        "aciklama": "İnternetten güncel kaynaklı arama",
+        "placeholder": "🌐 İnternette canlı olarak neyi araştırayım? (Güncel kaynaklı cevap)...",
+    },
+    "derin": {
+        "ad": "Derin Düşünme",
+        "ikon": "🧠",
+        "aciklama": "Gemini 3 Flash yüksek akıl yürütme",
+        "placeholder": "🧠 Zor problem, matematik, mimari veya derin analiz sorunu yaz...",
+    },
+    "belge": {
+        "ad": "Belge Üret",
+        "ikon": "📄",
+        "aciklama": "İndirilebilir PDF / Word / PPTX / Excel",
+        "placeholder": "📄 Hangi konuda indirilebilir belge hazırlayayım? (Örn: Yapay zeka raporu, CV, sunum)...",
+    },
+    "canvas": {
+        "ad": "Canlı Uygulama / Oyun",
+        "ikon": "⚡",
+        "aciklama": "Ekranda çalışan interaktif HTML/JS",
+        "placeholder": "⚡ Hangi interaktif oyunu, aracı veya animasyonu canlı yapayım?...",
+    },
+}
+
+if "arac_gorsel_oran" not in st.session_state:
+    st.session_state.arac_gorsel_oran = "1:1"
+if "arac_belge_tur" not in st.session_state:
+    st.session_state.arac_belge_tur = "pdf"
+
+# (+) Popover Menüsü <-> Streamlit Backend Köprüsü (Sıfır görünür yer kaplar, anlık WebSocket state değiştirir!)
+with st.container(key="comolokko_gizli_arac_kopru"):
+    for _arac_k in AI_ARACLARI:
+        if st.button(_arac_k, key=f"arac_tetik_{_arac_k}"):
+            st.session_state.aktif_arac = None if st.session_state.aktif_arac == _arac_k else _arac_k
+            st.rerun()
+
+# Aktif Yapay Zeka Aracı Rozeti (Sadece bir araç seçildiğinde zarif tek satır görünür!)
+_secili_arac = st.session_state.get("aktif_arac")
+if _secili_arac in AI_ARACLARI:
+    _a_bilgi = AI_ARACLARI[_secili_arac]
+    if _secili_arac == "gorsel":
+        ac1, ac2, ac3 = st.columns([4.4, 1.8, 1.0])
+    elif _secili_arac == "belge":
+        ac1, ac2, ac3 = st.columns([4.1, 2.1, 1.0])
+    else:
+        ac1, ac3 = st.columns([6.0, 1.2])
+        ac2 = None
+    with ac1:
+        st.markdown(
+            f"""
+            <div style="display:flex;align-items:center;gap:9px;padding:7px 14px;border-radius:12px;background:rgba(217,119,87,0.13);border:1px solid rgba(217,119,87,0.38);margin-bottom:4px;">
+                <span style="font-size:1rem;">{_a_bilgi['ikon']}</span>
+                <span style="color:#ffd0be;font-size:0.84rem;font-weight:600;">{_a_bilgi['ad']} Aktif</span>
+                <span style="color:#a7a59e;font-size:0.75rem;">• {_a_bilgi['aciklama']}</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    if ac2 is not None and _secili_arac == "gorsel":
+        with ac2:
+            st.session_state.arac_gorsel_oran = st.selectbox(
+                "Oran",
+                ["1:1", "16:9", "9:16"],
+                index=["1:1", "16:9", "9:16"].index(st.session_state.arac_gorsel_oran),
+                label_visibility="collapsed",
+                key="sel_arac_gorsel_oran",
+            )
+    elif ac2 is not None and _secili_arac == "belge":
+        with ac2:
+            _b_map = {"pdf": "PDF (.pdf)", "docx": "Word (.docx)", "pptx": "Sunum (.pptx)", "xlsx": "Excel (.xlsx)"}
+            _b_keys = list(_b_map.keys())
+            st.session_state.arac_belge_tur = st.selectbox(
+                "Format",
+                _b_keys,
+                index=_b_keys.index(st.session_state.arac_belge_tur) if st.session_state.arac_belge_tur in _b_keys else 0,
+                format_func=lambda k: _b_map[k],
+                label_visibility="collapsed",
+                key="sel_arac_belge_tur",
+            )
+    with ac3:
+        if st.button("✕ Kapat", use_container_width=True, key="btn_aktif_arac_kapat"):
+            st.session_state.aktif_arac = None
+            st.rerun()
+
+if _secili_arac in AI_ARACLARI:
+    placeholder_metni = AI_ARACLARI[_secili_arac]["placeholder"]
+else:
+    placeholder_metni = (
+        "Comolokko'ya bir mesaj yazın, (+) ile araç seçin, ses kaydedin veya Ctrl+V ile görsel yapıştırın..."
+        if st.session_state.sohbet_modu == "Sohbet"
+        else f"[{st.session_state.sohbet_modu} Modu] Comolokko'ya sorun, (+) ile dosya/görsel ekleyin veya ses kaydedin..."
+    )
 chat_input_degeri = st.chat_input(
     placeholder_metni,
     accept_file="multiple",
@@ -3392,12 +3585,15 @@ if chat_input_degeri is not None:
 if not kullanici_girdisi:
     kullanici_girdisi = st.session_state.pop("hizli_girdi", None)
 
-st.markdown('<div class="ag-footer-note">Comolokko AI • Antigravity UI & Turbo Türkçe Motoru</div>', unsafe_allow_html=True)
+_aktif_mdl_kisa = st.session_state.secili_model.split(" (")[0].replace("Yerel (RTX): ", "RTX • ")
+st.markdown(f'<div class="ag-footer-note">Comolokko AI • Aktif Model: {html.escape(_aktif_mdl_kisa)}</div>', unsafe_allow_html=True)
 
 # Özel Seçenekli (+) Popover Menüsü & Sesli Dikte / Native Ses Kayıt Desteği
+_aktif_arac_js = json.dumps(st.session_state.get("aktif_arac") or "")
 components.html("""
 <script>
     const doc = window.parent.document;
+    const AKTIF_ARAC = __AKTIF_ARAC__;
 
     function stilEnjekteEt() {
         let styleEl = doc.getElementById('comolokko-composer-styles');
@@ -3407,17 +3603,32 @@ components.html("""
             doc.head.appendChild(styleEl);
         }
         styleEl.textContent = `
-            /* + Butonu Hızlı Aksiyon & Dosya Ekleme Popover Menüsü (document.body üzerinde olduğu için asla kesilmez!) */
+            /* Gizli araç köprüsü konteyneri sıfır yer kaplar ama React tıklamaları anında çalışır */
+            .st-key-comolokko_gizli_arac_kopru {
+                position: fixed !important;
+                left: -9999px !important;
+                top: -9999px !important;
+                width: 1px !important;
+                height: 1px !important;
+                overflow: hidden !important;
+                opacity: 0 !important;
+                pointer-events: none !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            /* + Butonu Hızlı Aksiyon & Dosya Ekleme Popover Menüsü */
             #comolokko-arti-menu {
                 position: fixed !important;
-                width: 260px !important;
-                background: rgba(24, 24, 22, 0.98) !important;
-                backdrop-filter: blur(18px) !important;
-                -webkit-backdrop-filter: blur(18px) !important;
+                width: 288px !important;
+                max-height: 78vh !important;
+                overflow-y: auto !important;
+                background: rgba(22, 22, 20, 0.98) !important;
+                backdrop-filter: blur(20px) !important;
+                -webkit-backdrop-filter: blur(20px) !important;
                 border: 1px solid rgba(255, 255, 255, 0.14) !important;
-                border-radius: 14px !important;
-                padding: 6px !important;
-                box-shadow: 0 16px 40px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(217, 119, 87, 0.18) !important;
+                border-radius: 15px !important;
+                padding: 7px !important;
+                box-shadow: 0 18px 44px rgba(0, 0, 0, 0.82), 0 0 0 1px rgba(217, 119, 87, 0.2) !important;
                 z-index: 999999 !important;
                 display: none;
                 flex-direction: column !important;
@@ -3432,8 +3643,8 @@ components.html("""
                 to { opacity: 1; transform: translateY(0) scale(1); }
             }
             .comolokko-menu-baslik {
-                font-size: 0.68rem !important;
-                font-weight: 600 !important;
+                font-size: 0.66rem !important;
+                font-weight: 700 !important;
                 text-transform: uppercase !important;
                 letter-spacing: 0.06em !important;
                 color: #8c8a84 !important;
@@ -3443,21 +3654,26 @@ components.html("""
                 display: flex !important;
                 align-items: center !important;
                 gap: 10px !important;
-                padding: 8px 10px !important;
+                padding: 7px 10px !important;
                 border-radius: 9px !important;
                 cursor: pointer !important;
                 color: #e5e4e0 !important;
-                font-size: 0.83rem !important;
+                font-size: 0.82rem !important;
                 font-weight: 500 !important;
                 transition: all 0.14s ease !important;
                 background: transparent !important;
-                border: none !important;
+                border: 1px solid transparent !important;
                 width: 100% !important;
                 text-align: left !important;
             }
             .comolokko-menu-oge:hover {
-                background: rgba(217, 119, 87, 0.18) !important;
+                background: rgba(217, 119, 87, 0.16) !important;
                 color: #ffb499 !important;
+            }
+            .comolokko-menu-oge.aktif-mod {
+                background: rgba(217, 119, 87, 0.22) !important;
+                border-color: rgba(217, 119, 87, 0.48) !important;
+                color: #ffd0be !important;
             }
             .comolokko-menu-ikon {
                 width: 27px !important;
@@ -3471,35 +3687,35 @@ components.html("""
                 font-size: 0.86rem !important;
                 flex-shrink: 0 !important;
             }
-            .comolokko-menu-oge:hover .comolokko-menu-ikon {
-                background: rgba(217, 119, 87, 0.25) !important;
-                border-color: rgba(217, 119, 87, 0.45) !important;
+            .comolokko-menu-oge:hover .comolokko-menu-ikon,
+            .comolokko-menu-oge.aktif-mod .comolokko-menu-ikon {
+                background: rgba(217, 119, 87, 0.28) !important;
+                border-color: rgba(217, 119, 87, 0.5) !important;
             }
             .comolokko-menu-alt {
-                font-size: 0.68rem !important;
+                font-size: 0.67rem !important;
                 color: #8c8a84 !important;
                 font-weight: 400 !important;
+            }
+            .comolokko-aktif-rozet {
+                margin-left: auto !important;
+                font-size: 0.64rem !important;
+                font-weight: 700 !important;
+                padding: 2px 6px !important;
+                border-radius: 999px !important;
+                background: rgba(217, 119, 87, 0.32) !important;
+                color: #ffd0be !important;
+                flex-shrink: 0 !important;
             }
             .comolokko-menu-ayirici {
                 height: 1px !important;
                 background: rgba(255, 255, 255, 0.08) !important;
-                margin: 4px 6px !important;
+                margin: 5px 6px !important;
             }
-            /* Streamlit'in "Upload or drag and drop files (...)" ingilizce balonunu gizle */
             div[data-baseweb="tooltip"]:has([data-testid="stTooltipContent"]) {
                 display: none !important;
             }
         `;
-    }
-
-    function metinKutusunaYaz(SablonMetin) {
-        const textarea = doc.querySelector('div[data-testid="stChatInput"] textarea');
-        if (textarea) {
-            const nativeSetter = Object.getOwnPropertyDescriptor(window.parent.HTMLTextAreaElement.prototype, "value").set;
-            nativeSetter.call(textarea, SablonMetin);
-            textarea.dispatchEvent(new Event('input', { bubbles: true }));
-            textarea.focus();
-        }
     }
 
     function enjekteEt() {
@@ -3514,20 +3730,43 @@ components.html("""
         const chatInputRoot = doc.querySelector('div[data-testid="stChatInput"]');
         if (!chatInputRoot) return;
 
-        // Popover menüyü doğrudan doc.body içine oluştur (overflow:hidden kesmesini %100 önler)
+        // Popover menüyü sadece ilk seferde veya aktif araç değiştiğinde yeniden kur (tıklama akıcı kalsın!)
         let artiMenu = doc.getElementById('comolokko-arti-menu');
         if (!artiMenu) {
             artiMenu = doc.createElement('div');
             artiMenu.id = 'comolokko-arti-menu';
+            doc.body.appendChild(artiMenu);
+        }
+        if (artiMenu.dataset.menuV2 !== '1' || artiMenu.dataset.aracDurum !== AKTIF_ARAC) {
+            artiMenu.dataset.menuV2 = '1';
+            artiMenu.dataset.aracDurum = AKTIF_ARAC;
+            function aracBtnHtml(kod, ikon, baslik, alt) {
+                const aktif = (AKTIF_ARAC === kod);
+                return `
+                    <button type="button" class="comolokko-menu-oge ${aktif ? 'aktif-mod' : ''}" data-action="arac_${kod}">
+                        <span class="comolokko-menu-ikon">${ikon}</span>
+                        <div><div>${baslik}</div><div class="comolokko-menu-alt">${alt}</div></div>
+                        ${aktif ? '<span class="comolokko-aktif-rozet">✓ Aktif</span>' : ''}
+                    </button>
+                `;
+            }
             artiMenu.innerHTML = `
+                <div class="comolokko-menu-baslik">Yapay Zeka Araçları (Mod Seç)</div>
+                ${aracBtnHtml('gorsel', '🎨', 'Görsel Üret', 'Z-Image-Turbo / FLUX 1024×1024')}
+                ${aracBtnHtml('video', '🎬', 'Video Üret', 'Wan 2.2 / LTX-Video 4 sn HD klip')}
+                ${aracBtnHtml('web', '🌐', 'Canlı Web Araştırması', 'İnternetten güncel kaynaklı ara')}
+                ${aracBtnHtml('derin', '🧠', 'Derin Düşünme', 'Gemini 3 Flash yüksek akıl yürütme')}
+                ${aracBtnHtml('belge', '📄', 'Belge Üret (PDF/Word/PPTX)', 'Doğrudan indirilebilir dosya oluştur')}
+                ${aracBtnHtml('canvas', '⚡', 'Canlı Uygulama / Oyun', 'Ekranda çalışan interaktif HTML/JS')}
+                <div class="comolokko-menu-ayirici"></div>
                 <div class="comolokko-menu-baslik">Dosya & Medya Ekle (Ctrl+V Destekli)</div>
                 <button type="button" class="comolokko-menu-oge" data-action="gorsel">
                     <span class="comolokko-menu-ikon">🖼️</span>
                     <div><div>Görsel / Sınav Sorusu Yükle</div><div class="comolokko-menu-alt">PNG, JPG, WEBP analiz et & çöz</div></div>
                 </button>
                 <button type="button" class="comolokko-menu-oge" data-action="belge">
-                    <span class="comolokko-menu-ikon">📄</span>
-                    <div><div>Belge veya PDF Ekle</div><div class="comolokko-menu-alt">PDF, TXT, MD, CSV oku</div></div>
+                    <span class="comolokko-menu-ikon">📎</span>
+                    <div><div>PDF, Word, Sunum veya Excel Ekle</div><div class="comolokko-menu-alt">PDF, DOCX, PPTX, XLSX, TXT oku</div></div>
                 </button>
                 <button type="button" class="comolokko-menu-oge" data-action="kod">
                     <span class="comolokko-menu-ikon">💻</span>
@@ -3537,21 +3776,10 @@ components.html("""
                     <span class="comolokko-menu-ikon">🎵</span>
                     <div><div>Ses Dosyası Ekle</div><div class="comolokko-menu-alt">MP3, WAV, OGG</div></div>
                 </button>
-                <div class="comolokko-menu-ayirici"></div>
-                <div class="comolokko-menu-baslik">Hızlı Yapay Zeka Araçları</div>
-                <button type="button" class="comolokko-menu-oge" data-action="cizdir">
-                    <span class="comolokko-menu-ikon">✨</span>
-                    <div><div>Görsel Çizdir</div><div class="comolokko-menu-alt">Sahne tarifinden görsel üret</div></div>
-                </button>
-                <button type="button" class="comolokko-menu-oge" data-action="webara">
-                    <span class="comolokko-menu-ikon">🌐</span>
-                    <div><div>Web'de Canlı Araştır</div><div class="comolokko-menu-alt">İnternetten güncel bilgi çek</div></div>
-                </button>
             `;
-            doc.body.appendChild(artiMenu);
         }
 
-        // Her enjekteEt çağrısında menü öğelerinin onclick olaylarını güncel DOM'a bağla
+        // Menü öğelerinin tıklamalarını gerçek dosya seçici ve gerçek Streamlit araç köprüsüne bağla
         artiMenu.querySelectorAll('.comolokko-menu-oge').forEach(function(item) {
             item.onclick = function(ev) {
                 ev.preventDefault();
@@ -3559,13 +3787,24 @@ components.html("""
                 const act = item.getAttribute('data-action');
                 artiMenu.classList.remove('gorunur');
 
+                if (act && act.startsWith('arac_')) {
+                    const aracKod = act.replace('arac_', '');
+                    const hedefBtn = doc.querySelector('.st-key-arac_tetik_' + aracKod + ' button');
+                    if (hedefBtn) {
+                        hedefBtn.click();
+                    }
+                    const textarea = doc.querySelector('div[data-testid="stChatInput"] textarea');
+                    if (textarea) setTimeout(function() { textarea.focus(); }, 80);
+                    return;
+                }
+
                 const nativeFileInput = doc.querySelector('div[data-testid="stChatInput"] input[type="file"]');
                 if (act === 'gorsel' && nativeFileInput) {
                     nativeFileInput.accept = '.png,.jpg,.jpeg,.webp';
                     window.parent.comolokkoProgramatikTiklama = true;
                     nativeFileInput.click();
                 } else if (act === 'belge' && nativeFileInput) {
-                    nativeFileInput.accept = '.pdf,.txt,.md,.csv,.json';
+                    nativeFileInput.accept = '.pdf,.docx,.pptx,.xlsx,.txt,.md,.csv,.json';
                     window.parent.comolokkoProgramatikTiklama = true;
                     nativeFileInput.click();
                 } else if (act === 'kod' && nativeFileInput) {
@@ -3576,10 +3815,6 @@ components.html("""
                     nativeFileInput.accept = '.mp3,.wav,.ogg';
                     window.parent.comolokkoProgramatikTiklama = true;
                     nativeFileInput.click();
-                } else if (act === 'cizdir') {
-                    metinKutusunaYaz('Bana şu sahnenin görselini üret: ');
-                } else if (act === 'webara') {
-                    metinKutusunaYaz('İnternette güncel olarak araştır: ');
                 }
             };
         });
@@ -3666,7 +3901,7 @@ components.html("""
     setTimeout(enjekteEt, 80);
     setInterval(enjekteEt, 350);
 </script>
-""", height=0)
+""".replace("__AKTIF_ARAC__", _aktif_arac_js), height=0)
 
 # ==============================================================================
 # 11. MESAJ GÖNDERİLDİĞİNDE: ANLIK EKRAN GÖSTERİMİ & AKILLI YANIT MOTORU
@@ -3827,10 +4062,15 @@ if kullanici_girdisi:
                 sohbetleri_kaydet()
                 st.rerun()
 
+    # Aktif seçili Yapay Zeka Aracı (Varsa gerçek motoru doğrudan tetikler!)
+    secili_arac_bu_tur = st.session_state.get("aktif_arac")
+
     # --------------------------------------------------------------------------
     # SENARYO 0: VİDEO ÜRETİM İSTEĞİ (TEXT-TO-VIDEO & IMAGE-TO-VIDEO)
     # --------------------------------------------------------------------------
-    if video_istegi_mi(kullanici_girdisi):
+    if secili_arac_bu_tur == "video" or video_istegi_mi(kullanici_girdisi):
+        if secili_arac_bu_tur == "video":
+            st.session_state.aktif_arac = None
         with st.chat_message("assistant"):
             with st.status("AI Video Motoru Çalışıyor...", expanded=True) as status_kutu:
                 adim_kaydet(f"Video üretim isteği algılandı ({st.session_state.gorsel_stili})", status_kutu)
@@ -3883,8 +4123,12 @@ if kullanici_girdisi:
     # --------------------------------------------------------------------------
     # SENARYO 0.5: GERÇEK BELGE ÜRETİMİ (.PDF / .DOCX / .PPTX / .XLSX)
     # --------------------------------------------------------------------------
-    istenen_belge_turu = belge_istegi_mi(kullanici_girdisi) if len(yuklenen_dosya_objeleri) == 0 else None
-    if istenen_belge_turu and not video_istegi_mi(kullanici_girdisi) and not gorsel_istegi_mi(kullanici_girdisi):
+    if secili_arac_bu_tur == "belge":
+        istenen_belge_turu = st.session_state.get("arac_belge_tur", "pdf")
+        st.session_state.aktif_arac = None
+    else:
+        istenen_belge_turu = belge_istegi_mi(kullanici_girdisi) if len(yuklenen_dosya_objeleri) == 0 else None
+    if istenen_belge_turu and secili_arac_bu_tur != "gorsel" and not video_istegi_mi(kullanici_girdisi) and (secili_arac_bu_tur == "belge" or not gorsel_istegi_mi(kullanici_girdisi)):
         with st.chat_message("assistant"):
             with st.status(f"Gerçek .{istenen_belge_turu.upper()} belgesi hazırlanıyor...", expanded=True) as b_st:
                 adim_kaydet(f"Belge üretim motoru başlatıldı (.{istenen_belge_turu.upper()})", b_st)
@@ -3930,10 +4174,15 @@ if kullanici_girdisi:
     # --------------------------------------------------------------------------
     # SENARYO 1: GÖRSEL ÜRETİM İSTEĞİ
     # --------------------------------------------------------------------------
-    if gorsel_istegi_mi(kullanici_girdisi) and len(yuklenen_resimler) == 0:
+    if (secili_arac_bu_tur == "gorsel") or (gorsel_istegi_mi(kullanici_girdisi) and len(yuklenen_resimler) == 0):
+        oran_sec = st.session_state.get("arac_gorsel_oran", "1:1") if secili_arac_bu_tur == "gorsel" else "1:1"
+        boyut_harita = {"1:1": (1024, 1024), "16:9": (1280, 720), "9:16": (720, 1280)}
+        gw, gh = boyut_harita.get(oran_sec, (1024, 1024))
+        if secili_arac_bu_tur == "gorsel":
+            st.session_state.aktif_arac = None
         with st.chat_message("assistant"):
             with st.status("Amiral Gemisi Görsel Motoru Çalışıyor...", expanded=True) as status_kutu:
-                adim_kaydet(f"Görsel üretim isteği algılandı ({st.session_state.gorsel_stili})", status_kutu)
+                adim_kaydet(f"Görsel üretim isteği algılandı ({st.session_state.gorsel_stili} • {oran_sec})", status_kutu)
                 adim_kaydet("Türkçe açıklama amiral gemisi İngilizce prompta çevriliyor...", status_kutu)
                 ing_prompt = gorsel_promptu_ingilizceye_cevir(
                     kullanici_girdisi,
@@ -3941,9 +4190,9 @@ if kullanici_girdisi:
                     st.session_state.gorsel_stili
                 )
                 status_kutu.code(ing_prompt, language="text")
-                adim_kaydet("Görsel 1024x1024 çözünürlükte çiziliyor (Gemini / Z-Image-Turbo / Qwen-Image / FLUX)...", status_kutu)
+                adim_kaydet(f"Görsel {gw}x{gh} çözünürlükte çiziliyor (Gemini / Z-Image-Turbo / Qwen-Image / FLUX)...", status_kutu)
 
-                uretilen, motor_adi = gorsel_uret(ing_prompt)
+                uretilen, motor_adi = gorsel_uret(ing_prompt, genislik=gw, yukseklik=gh, oran=oran_sec)
                 gecen_sure = f"{time.time() - baslangic_zamani:.2f} sn"
 
                 if uretilen:
@@ -4037,9 +4286,23 @@ if kullanici_girdisi:
                 unsafe_allow_html=True,
             )
 
-        _saydam_dusunme_goster("Comolokko düşünüyor…")
+        derin_mod_aktif = (secili_arac_bu_tur == "derin")
+        web_zorla = (secili_arac_bu_tur == "web")
+        canvas_zorla = (secili_arac_bu_tur == "canvas")
+        if canvas_zorla:
+            st.session_state.aktif_arac = None
+
+        if derin_mod_aktif:
+            _saydam_dusunme_goster("🧠 Derin düşünme & adım adım analiz yapılıyor…")
+        elif canvas_zorla:
+            _saydam_dusunme_goster("⚡ Canlı interaktif uygulama (Canvas) kodlanıyor…")
+        elif web_zorla:
+            _saydam_dusunme_goster("🌐 Canlı web kaynakları taranıyor…")
+        else:
+            _saydam_dusunme_goster("Comolokko düşünüyor…")
         adim_kaydet(
-            f"İstek analiz ediliyor (Mod: {st.session_state.sohbet_modu} • Model: {st.session_state.secili_model})",
+            f"İstek analiz ediliyor (Mod: {st.session_state.sohbet_modu} • Model: {st.session_state.secili_model}"
+            + (f" • Araç: {secili_arac_bu_tur}" if secili_arac_bu_tur else "") + ")",
             None
         )
 
@@ -4066,15 +4329,15 @@ if kullanici_girdisi:
                     adim_kaydet(f"Bağlantı içeriği çekildi: {lb}", None)
                 web_baglami += "\n\n" + link_baglami
 
-        if st.session_state.web_arama_aktif and web_aramasi_gerekli_mi(kullanici_girdisi):
-            _saydam_dusunme_goster("Canlı web taranıyor…")
+        if web_zorla or (st.session_state.web_arama_aktif and web_aramasi_gerekli_mi(kullanici_girdisi)):
+            _saydam_dusunme_goster("🌐 Canlı web taranıyor…")
             adim_kaydet(f"Canlı Web Araması yapılıyor: '{kullanici_girdisi[:45]}'", None)
             bulunanlar = webde_ara(kullanici_girdisi)
             if bulunanlar:
                 adim_kaydet(f"Web'den {len(bulunanlar)} güncel kaynak çekildi.", None)
                 kaynak_satirlari = [f"- [{b['kaynak']}]: {b['ozet']}" for b in bulunanlar]
-                web_baglami = (
-                    "\n\n[CANLI İNTERNET ARAMASI SONUÇLARI (Yanıtında bu güncel bilgileri kullan)]:\n"
+                web_baglami += (
+                    "\n\n[CANLI İNTERNET ARAMASI SONUÇLARI (Yanıtında bu güncel bilgileri kaynak belirterek kullan)]:\n"
                     + "\n".join(kaynak_satirlari)
                 )
             else:
@@ -4083,6 +4346,17 @@ if kullanici_girdisi:
         adim_kaydet("Yanıt akışı başlatılıyor...", None)
 
         aktif_sistem_metni = SISTEM_PROMPTLARI.get(st.session_state.sohbet_modu, SISTEM_PROMPTLARI["Sohbet"])
+        if derin_mod_aktif:
+            aktif_sistem_metni += (
+                "\n\n[DERİN DÜŞÜNME MODU AKTİF]: Problemi yüzeysel geçme; mantık adımlarını, olası kenar durumları, "
+                "karşılaştırmalı artı/eksileri ve kesin doğrulamayı eksiksiz ve yapılandırılmış şekilde sun."
+            )
+        if canvas_zorla:
+            aktif_sistem_metni += (
+                "\n\n[CANLI UYGULAMA / OYUN CANVAS MODU AKTİF]: Kullanıcının istediği uygulamayı, oyunu veya görsel aracı "
+                "MUTLAKA tek dosyada eksiksiz çalışan, modern karanlık temalı, akıcı ve sıfır hatalı ```html ... ``` bloğu olarak üret! "
+                "Harici kırık CDN veya eksik kod bırakma; ekranda doğrudan oynanabilir/çalıştırılabilir olsun."
+            )
         if web_baglami:
             aktif_sistem_metni += web_baglami
 
@@ -4112,9 +4386,10 @@ if kullanici_girdisi:
                 adim_kaydet(f"{len(dosya_metinleri)} adet yüklenen belge (PDF/Word/PPTX/Excel/Kod) tam metni bağlama eklendi.", None)
 
         kullanilacak_model = st.session_state.secili_model
+        yerel_secili_model = yerel_ollama_model_adi(kullanilacak_model)
         baglam_boyutu = 4096 if st.session_state.turbo_hiz_modu else 8192
         ortak_opsiyonlar = {
-            "temperature": 0.3,
+            "temperature": 0.2 if derin_mod_aktif else 0.3,
             "top_p": 0.85,
             "top_k": 35,
             "repeat_penalty": 1.08,
@@ -4123,15 +4398,14 @@ if kullanici_girdisi:
             "num_predict": 4096
         }
 
-        yerel_kurulu = [m for m in yuklu_ollama_modelleri() if not m.startswith("comolokko-turbo")]
-        if "qwen2.5:3b" in yerel_kurulu and kullanilacak_model == "qwen2.5:1.5b":
-            kullanilacak_model = "qwen2.5:3b"
-            st.session_state.secili_model = "qwen2.5:3b"
+        yerel_kurulu = [yerel_ollama_model_adi(m) for m in yuklu_ollama_modelleri() if yerel_ollama_model_adi(m)]
 
         # Önce Bilişsel Zeka & Doğrulama Katmanını (bilissel_zeka.py) kontrol et (Görsel OCR metinleri dahil!)
         kesin_bilissel_yanit, bilissel_ipucu, bilissel_kaynak = bilissel_motor_coz(model_icin_kullanici_metni)
-        if kesin_bilissel_yanit:
+        if kesin_bilissel_yanit and not canvas_zorla:
             adim_kaydet(f"Bilişsel Zeka & OCR Katmanı doğruladı: {bilissel_kaynak}", None)
+        else:
+            kesin_bilissel_yanit = None
 
         def ollama_akisi():
             global kullanilacak_model
@@ -4161,9 +4435,36 @@ if kullanici_girdisi:
                     time.sleep(0.012)
                 return
 
-            # 1. Canlı SSE Token Akışı (Google Gemini 5-Model Havuzu -> Yedekler)
+            # 0.5 Kullanıcı özellikle Yerel (RTX) Ollama modeli seçtiyse doğrudan RTX 4060 üzerinden çalıştır!
+            if yerel_secili_model and ollama is not None and not ollama_gorsel_base64:
+                try:
+                    yanit_akisi = ollama.chat(
+                        model=yerel_secili_model,
+                        messages=ollama_mesajlar,
+                        stream=True,
+                        keep_alive="60m",
+                        options=ortak_opsiyonlar
+                    )
+                    for chunk in yanit_akisi:
+                        ham_parca = chunk.get("message", {}).get("content", "")
+                        temiz_parca = temizle_turkce_parca(ham_parca)
+                        if temiz_parca:
+                            _efekti_kapat()
+                            yield temiz_parca
+                    if ilk_parca_geldi:
+                        return
+                except Exception:
+                    pass
+
+            # 1. Canlı SSE Token Akışı (Seçilen Bulut Gemini/Gemma Modeli + Otomatik Yedek Havuzu)
             try:
-                for parca in bulut_turbo_chat(ollama_mesajlar, ollama_gorsel_base64, stream=True):
+                for parca in bulut_turbo_chat(
+                    ollama_mesajlar,
+                    ollama_gorsel_base64,
+                    stream=True,
+                    tercih_model=kullanilacak_model,
+                    derin_dusunme=derin_mod_aktif,
+                ):
                     temiz_parca = temizle_turkce_parca(parca)
                     if temiz_parca:
                         _efekti_kapat()
@@ -4175,12 +4476,13 @@ if kullanici_girdisi:
 
             # 2. Bulut motoru çevrimdışıysa yerel Ollama (comolokko-v1 / qwen2.5:3b) ile canlı yazarak yanıtla!
             yerel_hedef = (
-                "comolokko-v1:latest" if "comolokko-v1:latest" in yerel_kurulu
-                else ("qwen2.5:3b" if "qwen2.5:3b" in yerel_kurulu else (yerel_kurulu[0] if yerel_kurulu else ""))
+                yerel_secili_model if yerel_secili_model
+                else ("comolokko-v1:latest" if "comolokko-v1:latest" in yerel_kurulu
+                else ("qwen2.5:3b" if "qwen2.5:3b" in yerel_kurulu else (yerel_kurulu[0] if yerel_kurulu else "")))
             )
             if not yerel_hedef:
                 yerel_hedef = yerel_model_otomatik_kur("qwen2.5:3b", None)
-            if yerel_hedef:
+            if yerel_hedef and ollama is not None:
                 try:
                     yanit_akisi = ollama.chat(
                         model=yerel_hedef,
