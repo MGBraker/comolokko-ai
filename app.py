@@ -1789,14 +1789,6 @@ with st.sidebar:
             if st.button(f"Kitaplık ({kitaplik_sayisi})", icon=":material/bookmark:", use_container_width=True, type=t_kitaplik):
                 st.session_state.aktif_ekran = "Kitaplık"
                 st.rerun()
-        t_hata = "primary" if st.session_state.aktif_ekran == "HataPaneli" else "secondary"
-        if admin_mi(aktif_kullanici):
-            hata_etiket = "Hata & Fix Paneli"
-        else:
-            hata_etiket = "Hata / Öneri Bildir"
-        if st.button(hata_etiket, icon=":material/bug_report:", use_container_width=True, type=t_hata):
-            st.session_state.aktif_ekran = "HataPaneli"
-            st.rerun()
         t_egitim = "primary" if st.session_state.aktif_ekran == "Egitim" else "secondary"
         if st.button("Oto-Eğitim & Test Lab", icon=":material/psychology:", use_container_width=True, type=t_egitim):
             st.session_state.aktif_ekran = "Egitim"
@@ -1913,8 +1905,26 @@ with st.sidebar:
                 canli_log_ekle("🗑️", "Sohbet silindi")
                 st.rerun()
 
-    # Kullanıcı Hesap Kartı & Çıkış Butonu (Google / E-posta / Local)
-    st.markdown("<hr style='border:none; border-top:1px solid rgba(255,255,255,0.08); margin:14px 0 10px 0;'>", unsafe_allow_html=True)
+    # Hata Bildirimi / Admin Fix Paneli (Doğrudan görünür!)
+    st.markdown("<hr style='border:none; border-top:1px solid rgba(255,255,255,0.08); margin:12px 0 8px 0;'>", unsafe_allow_html=True)
+    kullanici_admin = admin_mi(aktif_kullanici)
+    t_hata = "primary" if st.session_state.aktif_ekran == "HataPaneli" else "secondary"
+    if kullanici_admin:
+        if "admin_acik_hata_sayisi" not in st.session_state or st.session_state.aktif_ekran == "HataPaneli":
+            try:
+                _hr = hata_raporlarini_yukle()
+                st.session_state["admin_acik_hata_sayisi"] = sum(1 for r in _hr if r.get("durum", "acik") != "cozuldu")
+            except Exception:
+                st.session_state["admin_acik_hata_sayisi"] = 0
+        acik_n = st.session_state.get("admin_acik_hata_sayisi", 0)
+        hata_btn_etiket = f"Admin Fix Paneli ({acik_n})" if acik_n > 0 else "Admin Fix Paneli"
+    else:
+        hata_btn_etiket = "Hata / Öneri Bildir"
+    if st.button(hata_btn_etiket, icon=":material/bug_report:", use_container_width=True, type=t_hata, key="btn_sb_hata_paneli"):
+        st.session_state.aktif_ekran = "HataPaneli"
+        st.rerun()
+
+    # Kullanıcı Hesap Kartı & Çıkış Butonu (Google / E-posta / Local + ADMIN Rozeti)
     bulut_aktif, bulut_etiket = bulut_db_durumu()
     saglayici_etiket = (
         "Google Hesabı" if aktif_kullanici.get("saglayici") == "google"
@@ -1922,6 +1932,10 @@ with st.sidebar:
     )
     if bulut_aktif and aktif_kullanici.get("uid") != "local_owner":
         saglayici_etiket += f" • ☁️ {bulut_etiket}"
+    admin_rozet = (
+        "<span style='margin-left:6px;padding:1px 6px;border-radius:6px;background:rgba(217,119,87,0.22);color:#f59e7f;font-size:0.62rem;font-weight:700;letter-spacing:0.04em;'>ADMIN</span>"
+        if kullanici_admin else ""
+    )
     avatar_html = (
         f"<img src='{html.escape(aktif_kullanici['foto'])}' style='width:30px;height:30px;border-radius:50%;object-fit:cover;border:1px solid rgba(255,255,255,0.2);' />"
         if aktif_kullanici.get("foto")
@@ -1929,10 +1943,10 @@ with st.sidebar:
     )
     st.markdown(
         f"""
-        <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);margin-bottom:8px;">
+        <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);margin:6px 0 8px 0;">
             {avatar_html}
             <div style="overflow:hidden;">
-                <div style="color:#f3f2ef;font-size:0.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{html.escape(aktif_kullanici.get('ad', 'Kullanıcı'))}</div>
+                <div style="color:#f3f2ef;font-size:0.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{html.escape(aktif_kullanici.get('ad', 'Kullanıcı'))}{admin_rozet}</div>
                 <div style="color:#8c8a84;font-size:0.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{saglayici_etiket}</div>
             </div>
         </div>
