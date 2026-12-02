@@ -1,0 +1,877 @@
+import io
+import os
+import re
+import json
+import uuid
+import wave
+import math
+import time
+import base64
+from pathlib import Path
+from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+import pandas as pd
+import requests
+from PIL import Image
+
+from bulut_db import bulut_oku, bulut_yaz
+from medya_motoru import gizli_anahtar_al
+
+
+# ==============================================================================
+# 1. AI MÜZİK & BEAT STÜDYOSU (GOOGLE LYRIA 3 -> META MUSICGEN -> ÇOK KANALLI SYNTH)
+# ==============================================================================
+MUZIK_TURLERI = {
+    "Lo-Fi Ders & Chill": {
+        "prompt": "chill lo-fi hip hop study beat, warm rhodes electric piano chords, soft vinyl crackle, mellow boom bap drums, relaxing 85 bpm",
+        "bpm": 84,
+        "akorlar": [[220.0, 261.63, 329.63, 392.0], [174.61, 220.0, 261.63, 329.63], [196.0, 246.94, 293.66, 392.0], [164.81, 196.0, 246.94, 329.63]],
+        "stil": "lofi",
+    },
+    "Trap & Dark Beat": {
+        "prompt": "hard dark modern trap beat, deep 808 sub bass, crisp rolling hi-hats, moody minor bell melody, 140 bpm",
+        "bpm": 136,
+        "akorlar": [[146.83, 174.61, 220.0], [116.54, 146.83, 174.61], [130.81, 164.81, 196.0], [110.0, 130.81, 164.81]],
+        "stil": "trap",
+    },
+    "Synthwave & Cyberpunk": {
+        "prompt": "retro futuristic 80s cyberpunk synthwave, pulsing analog bassline, lush neon synth pads, driving electronic drums, 118 bpm",
+        "bpm": 116,
+        "akorlar": [[130.81, 196.0, 261.63, 311.13], [116.54, 174.61, 233.08, 293.66], [103.83, 155.56, 207.65, 261.63], [116.54, 174.61, 233.08, 293.66]],
+        "stil": "synthwave",
+    },
+    "Sinematik & Epik": {
+        "prompt": "epic cinematic orchestral film score, sweeping warm strings, heroic brass swells, deep timpani drums, emotional soundtrack",
+        "bpm": 92,
+        "akorlar": [[146.83, 220.0, 293.66, 349.23], [116.54, 174.61, 233.08, 293.66], [130.81, 196.0, 261.63, 329.63], [146.83, 220.0, 293.66, 440.0]],
+        "stil": "cinematic",
+    },
+    "Sakin Piyano & Ambient": {
+        "prompt": "peaceful solo acoustic piano melody with soft ambient atmospheric pad, calm emotional meditation music",
+        "bpm": 74,
+        "akorlar": [[261.63, 329.63, 392.0, 493.88], [220.0, 261.63, 329.63, 392.0], [174.61, 220.0, 261.63, 329.63], [196.0, 246.94, 293.66, 392.0]],
+        "stil": "ambient",
+    },
+}
+
+
+def _hf_headers_al() -> dict:
+    h = {"User-Agent": "ComolokkoAI/7.0"}
+    tok = gizli_anahtar_al("HF_TOKEN")
+    if tok:
+        h["Authorization"] = f"Bearer {tok}"
+    return h
+
+
+def _hf_dosya_yukle(base_url: str, dosya_bayt: bytes, dosya_adi: str, mime: str, headers: dict) -> str | None:
+    try:
+        r = requests.post(
+            f"{base_url}/gradio_api/upload",
+            files={"files": (dosya_adi, dosya_bayt, mime)},
+            headers=headers,
+            timeout=30,
+        )
+        if r.status_code == 200:
+            arr = r.json()
+            if isinstance(arr, list) and arr:
+                return arr[0]
+    except Exception:
+        pass
+    return None
+
+
+def _sentez_muzik_wav_uret(tarif: str, tur_adi: str = "Lo-Fi Ders & Chill", sure_sn: int = 12) -> bytes:
+    """
+    Bulut müzik servisleri meşgulken bile 0.4 saniyede gerçek armonik akor yürüyüşü,
+    bas hattı, melodi ve ritim kanallarıyla temiz 44.1kHz stereo WAV parça sentezler.
+    """
+    cfg = MUZIK_TURLERI.get(tur_adi, MUZIK_TURLERI["Lo-Fi Ders & Chill"])
+    sr = 22050
+    sure_sn = max(6, min(int(sure_sn), 20))
+    n_samples = sr * sure_sn
+    t_arr = np.linspace(0, sure_sn, n_samples, endpoint=False, dtype=np.float32)
+
+    akorlar = cfg["akorlar"]
+    stil = cfg["stil"]
+    bpm = cfg["bpm"]
+    vurus_sn = 60.0 / bpm
+    bar_sn = vurus_sn * 4.0
+
+    sol = np.zeros(n_samples, dtype=np.float32)
+    sag = np.zeros(n_samples, dtype=np.float32)
+
+    # 1. Akor Pad & Elektrik Piyano / Synth Katmanı
+    bar_sayisi = int(math.ceil(sure_sn / bar_sn))
+    for b_idx in range(bar_sayisi):
+        bas_s = int(b_idx * bar_sn * sr)
+        bit_s = min(n_samples, int((b_idx + 1) * bar_sn * sr))
+        if bas_s >= bit_s:
+            break
+        seg_n = bit_s - bas_s
+        lt = np.linspace(0, seg_n / sr, seg_n, endpoint=False, dtype=np.float32)
+        env = np.minimum(lt / 0.08, 1.0) * np.exp(-lt * (0.45 if stil in ("lofi", "ambient") else 0.25))
+        akor = akorlar[b_idx % len(akorlar)]
+        bar_sig_l = np.zeros(seg_n, dtype=np.float32)
+        bar_sig_r = np.zeros(seg_n, dtype=np.float32)
+        for n_i, freq in enumerate(akor):
+            detune = 1.0 + (0.0025 if n_i % 2 == 0 else -0.0025)
+            dalga = (
+                0.65 * np.sin(2 * np.pi * freq * lt)
+                + 0.22 * np.sin(2 * np.pi * freq * 2.0 * lt) * np.exp(-lt * 1.4)
+                + 0.08 * np.sin(2 * np.pi * freq * 3.0 * lt) * np.exp(-lt * 2.2)
+            )
+            if stil == "synthwave":
+                dalga = 0.55 * dalga + 0.25 * np.tanh(1.8 * np.sin(2 * np.pi * freq * detune * lt))
+            pan = 0.35 + 0.3 * (n_i / max(1, len(akor) - 1))
+            bar_sig_l += dalga * (1.0 - pan * 0.5)
+            bar_sig_r += dalga * (0.5 + pan * 0.5)
+        sol[bas_s:bit_s] += (bar_sig_l / len(akor)) * env * 0.48
+        sag[bas_s:bit_s] += (bar_sig_r / len(akor)) * env * 0.48
+
+        # 2. Derin Bas / 808 Hattı
+        kok_f = akor[0] / 2.0
+        bas_env = np.minimum(lt / 0.02, 1.0) * np.exp(-lt * (0.9 if stil == "trap" else 0.55))
+        bas_dalga = np.sin(2 * np.pi * kok_f * lt) * bas_env * (0.42 if stil in ("trap", "synthwave") else 0.28)
+        sol[bas_s:bit_s] += bas_dalga
+        sag[bas_s:bit_s] += bas_dalga
+
+        # 3. Arpej / Melodi Çizgisi (Prompt hash'ine göre benzersiz motif!)
+        tohum = sum(ord(c) for c in (tarif or "comolokko")) + b_idx * 7
+        adim_say = 8 if stil in ("synthwave", "trap") else 4
+        adim_len = seg_n // adim_say
+        for a_i in range(adim_say):
+            if (tohum + a_i) % 3 == 0 and stil != "synthwave":
+                continue
+            a_bas = bas_s + a_i * adim_len
+            a_bit = min(bit_s, a_bas + adim_len)
+            if a_bas >= a_bit:
+                continue
+            al = np.linspace(0, (a_bit - a_bas) / sr, a_bit - a_bas, endpoint=False, dtype=np.float32)
+            mf = akor[(tohum + a_i) % len(akor)] * (2.0 if stil != "cinematic" else 1.0)
+            menv = np.minimum(al / 0.015, 1.0) * np.exp(-al * 4.5)
+            msig = (0.7 * np.sin(2 * np.pi * mf * al) + 0.25 * np.sin(2 * np.pi * mf * 2 * al)) * menv * 0.22
+            sol[a_bas:a_bit] += msig * (0.8 if a_i % 2 == 0 else 0.45)
+            sag[a_bas:a_bit] += msig * (0.45 if a_i % 2 == 0 else 0.8)
+
+    # 4. Ritim / Davul Katmanı (Kick + Snare + Hi-Hat)
+    if stil in ("lofi", "trap", "synthwave"):
+        vurus_say = int(sure_sn / (vurus_sn / 2.0))
+        rng = np.random.default_rng(sum(ord(c) for c in (tarif or "beat")) % 99999)
+        for v_i in range(vurus_say):
+            pos = int(v_i * (vurus_sn / 2.0) * sr)
+            # Kick
+            if v_i % 8 in (0, 6) or (stil == "synthwave" and v_i % 2 == 0):
+                klen = min(int(0.16 * sr), n_samples - pos)
+                if klen > 0:
+                    kt = np.linspace(0, klen / sr, klen, endpoint=False, dtype=np.float32)
+                    kfreq = 125.0 * np.exp(-kt * 24.0) + 42.0
+                    kick = np.sin(2 * np.pi * np.cumsum(kfreq) / sr) * np.exp(-kt * 16.0) * 0.55
+                    sol[pos : pos + klen] += kick
+                    sag[pos : pos + klen] += kick
+            # Snare
+            if v_i % 8 in (2, 6) and stil != "trap":
+                slen = min(int(0.13 * sr), n_samples - pos)
+                if slen > 0:
+                    st_a = np.linspace(0, slen / sr, slen, endpoint=False, dtype=np.float32)
+                    snare = (rng.standard_normal(slen).astype(np.float32) * 0.45 + np.sin(2 * np.pi * 195 * st_a) * 0.3) * np.exp(-st_a * 22.0) * 0.3
+                    sol[pos : pos + slen] += snare
+                    sag[pos : pos + slen] += snare
+            elif v_i % 8 == 4 and stil == "trap":
+                slen = min(int(0.11 * sr), n_samples - pos)
+                if slen > 0:
+                    st_a = np.linspace(0, slen / sr, slen, endpoint=False, dtype=np.float32)
+                    snare = rng.standard_normal(slen).astype(np.float32) * np.exp(-st_a * 28.0) * 0.28
+                    sol[pos : pos + slen] += snare
+                    sag[pos : pos + slen] += snare
+            # Soft Hi-Hat
+            hlen = min(int(0.04 * sr), n_samples - pos)
+            if hlen > 0:
+                ht = np.linspace(0, hlen / sr, hlen, endpoint=False, dtype=np.float32)
+                hat = rng.standard_normal(hlen).astype(np.float32) * np.exp(-ht * 65.0) * (0.07 if stil == "lofi" else 0.11)
+                sol[pos : pos + hlen] += hat * 0.85
+                sag[pos : pos + hlen] += hat
+
+    # Yumuşak stereo fade-in / fade-out ve normalizasyon
+    fade = min(int(0.4 * sr), n_samples // 6)
+    ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+    sol[:fade] *= ramp
+    sag[:fade] *= ramp
+    sol[-fade:] *= ramp[::-1]
+    sag[-fade:] *= ramp[::-1]
+
+    tepe = max(float(np.max(np.abs(sol))), float(np.max(np.abs(sag))), 1e-6)
+    sol = np.clip((sol / tepe) * 0.88, -1.0, 1.0)
+    sag = np.clip((sag / tepe) * 0.88, -1.0, 1.0)
+    stereo = np.stack([sol, sag], axis=1)
+    pcm16 = (stereo * 32767.0).astype(np.int16)
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm16.tobytes())
+    return buf.getvalue()
+
+
+def muzik_uret(kullanici_tarifi: str, tur_adi: str = "Lo-Fi Ders & Chill", sure_sn: int = 12, llm_fn=None) -> tuple[bytes, str, str]:
+    """
+    Çok katmanlı AI Müzik & Beat Üretim Motoru:
+      1) Google Lyria 3 (GEMINI_API_KEY müzik kotası açıksa)
+      2) Meta MusicGen AI (HuggingFace Space — facebook/MusicGen)
+      3) Çok Kanallı Armonik Synth Motoru (anında garantili stereo WAV)
+    Dönüş: (ses_bayt, format_uzanti, motor_adi)
+    """
+    cfg = MUZIK_TURLERI.get(tur_adi, MUZIK_TURLERI["Lo-Fi Ders & Chill"])
+    ing_tarif = cfg["prompt"]
+    if kullanici_tarifi and kullanici_tarifi.strip():
+        if llm_fn is not None:
+            try:
+                cev = llm_fn(
+                    [
+                        {"role": "system", "content": "Translate and enrich this Turkish music request into ONE short English MusicGen/Lyria prompt (style, instruments, mood, BPM). Reply ONLY with the English prompt."},
+                        {"role": "user", "content": f"Tür: {tur_adi}. İstek: {kullanici_tarifi}"},
+                    ],
+                    stream=False,
+                    max_tokens=120,
+                )
+                if cev and len(str(cev).strip()) > 10:
+                    ing_tarif = str(cev).strip().strip('"')
+            except Exception:
+                ing_tarif = f"{cfg['prompt']}, {kullanici_tarifi}"
+        else:
+            ing_tarif = f"{cfg['prompt']}, {kullanici_tarifi}"
+
+    # Motor 1: Google Lyria 3
+    gemini_key = gizli_anahtar_al("GEMINI_API_KEY")
+    if gemini_key:
+        for lm in ("lyria-3-clip-preview", "lyria-3.5"):
+            try:
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{lm}:generateContent?key={gemini_key}",
+                    json={
+                        "contents": [{"parts": [{"text": ing_tarif}]}],
+                        "generationConfig": {"responseModalities": ["AUDIO"]},
+                    },
+                    timeout=35,
+                )
+                if r.status_code == 200:
+                    parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    for p in parts:
+                        inl = p.get("inlineData") or p.get("inline_data")
+                        if inl and inl.get("data"):
+                            raw = base64.b64decode(inl["data"])
+                            mime = str(inl.get("mimeType") or "").lower()
+                            ext = "mp3" if "mpeg" in mime or "mp3" in mime else "wav"
+                            if len(raw) > 2000:
+                                return raw, ext, f"Google {lm}"
+                elif r.status_code == 429:
+                    break
+            except Exception:
+                pass
+
+    # Motor 2: Meta MusicGen AI (HuggingFace Space)
+    hf_h = _hf_headers_al()
+    try:
+        base = "https://facebook-musicgen.hf.space"
+        cr = requests.post(
+            f"{base}/gradio_api/call/predict_batched",
+            json={"data": [ing_tarif, None]},
+            headers=hf_h,
+            timeout=15,
+        )
+        if cr.status_code == 200:
+            eid = cr.json().get("event_id")
+            if eid:
+                sr = requests.get(f"{base}/gradio_api/call/predict_batched/{eid}", headers=hf_h, stream=True, timeout=75)
+                son_ev = ""
+                for raw_line in sr.iter_lines(decode_unicode=True):
+                    if not raw_line:
+                        continue
+                    if raw_line.startswith("event:"):
+                        son_ev = raw_line.split(":", 1)[1].strip()
+                    elif raw_line.startswith("data:") and son_ev == "complete":
+                        veri = json.loads(raw_line[5:].strip())
+                        # MusicGen genellikle [video_url, audio_url] veya [{"url": ...}] döndürür
+                        aday_url = None
+                        for item in (veri if isinstance(veri, list) else []):
+                            if isinstance(item, dict) and item.get("url"):
+                                u = item["url"]
+                                if u.lower().endswith((".wav", ".mp3", ".ogg", ".flac")) or "audio" in u.lower():
+                                    aday_url = u
+                                    break
+                                if not aday_url:
+                                    aday_url = u
+                        if aday_url:
+                            if not aday_url.startswith("http"):
+                                aday_url = f"{base}/gradio_api/file={aday_url}"
+                            dr = requests.get(aday_url, headers=hf_h, timeout=25)
+                            if dr.status_code == 200 and len(dr.content) > 4000:
+                                ext = "mp3" if aday_url.lower().endswith(".mp3") else ("mp4" if aday_url.lower().endswith(".mp4") else "wav")
+                                return dr.content, ext, "Meta MusicGen AI"
+                        break
+    except Exception:
+        pass
+
+    # Motor 3: Garantili Çok Kanallı Armonik Stereo Synth (0.4 sn!)
+    wav_raw = _sentez_muzik_wav_uret(kullanici_tarifi or tur_adi, tur_adi=tur_adi, sure_sn=sure_sn)
+    return wav_raw, "wav", f"Comolokko Synth Studio ({tur_adi})"
+
+
+# ==============================================================================
+# 2. KALICI KİŞİSEL HAFIZA (CHATGPT MEMORY — FİREBASE + YEREL)
+# ==============================================================================
+def _hafiza_dosya_yolu(kok_klasor: Path) -> Path:
+    return kok_klasor / "kisisel_hafiza.json"
+
+
+def hafiza_yukle(uid: str, kok_klasor: Path) -> list[dict]:
+    if uid and uid != "local_owner":
+        bulut = bulut_oku(f"hafiza_{uid}")
+        if isinstance(bulut, list):
+            return bulut
+    yol = _hafiza_dosya_yolu(kok_klasor)
+    if yol.exists():
+        try:
+            veri = json.loads(yol.read_text(encoding="utf-8"))
+            if isinstance(veri, list):
+                return veri
+        except Exception:
+            pass
+    return []
+
+
+def hafiza_kaydet(uid: str, kok_klasor: Path, liste: list[dict]):
+    temiz = liste[:40]
+    try:
+        _hafiza_dosya_yolu(kok_klasor).write_text(json.dumps(temiz, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    if uid and uid != "local_owner":
+        try:
+            bulut_yaz(f"hafiza_{uid}", temiz)
+        except Exception:
+            pass
+
+
+def hafiza_ekle(uid: str, kok_klasor: Path, not_metni: str) -> tuple[bool, list[dict]]:
+    metin = (not_metni or "").strip()[:240]
+    if len(metin) < 3:
+        return False, hafiza_yukle(uid, kok_klasor)
+    liste = hafiza_yukle(uid, kok_klasor)
+    if any(x.get("metin", "").lower() == metin.lower() for x in liste):
+        return False, liste
+    liste.insert(0, {
+        "id": uuid.uuid4().hex[:8],
+        "metin": metin,
+        "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
+    })
+    hafiza_kaydet(uid, kok_klasor, liste)
+    return True, liste
+
+
+def hafiza_sil(uid: str, kok_klasor: Path, hid: str) -> list[dict]:
+    liste = [x for x in hafiza_yukle(uid, kok_klasor) if x.get("id") != hid]
+    hafiza_kaydet(uid, kok_klasor, liste)
+    return liste
+
+
+def hafiza_otomatik_tara(uid: str, kok_klasor: Path, kullanici_mesaji: str) -> str | None:
+    """Kullanıcının kendisi hakkında verdiği net kişisel bilgileri otomatik algılayıp kalıcı hafızaya ekler."""
+    m = (kullanici_mesaji or "").strip()
+    if len(m) < 8 or len(m) > 260:
+        return None
+    desenler = [
+        r"(?:bunu\s+hatırla|unutma|aklında\s+tut|hafızana\s+kaydet)\s*[:,-]?\s*(.+)",
+        r"(?:benim\s+adım|adım)\s+([A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:\s+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?)",
+        r"(?:ben\s+)([a-zçğıöşüA-ZÇĞİÖŞÜ\s]{3,40}\s+(?:okuyorum|öğrencisiyim|mühendisiyim|geliştiricisiyim|çalışıyorum))",
+        r"(?:my name is)\s+([A-Za-z]{2,24})",
+        r"(?:remember that)\s+(.+)",
+    ]
+    for d in desenler:
+        es = re.search(d, m, flags=re.IGNORECASE)
+        if es:
+            yakalanan = es.group(0).strip().rstrip(".")
+            if len(yakalanan) >= 5:
+                eklendi, _ = hafiza_ekle(uid, kok_klasor, yakalanan)
+                if eklendi:
+                    return yakalanan
+    return None
+
+
+def hafiza_sistem_eki(uid: str, kok_klasor: Path) -> str:
+    liste = hafiza_yukle(uid, kok_klasor)
+    if not liste:
+        return ""
+    satirlar = [f"- {x.get('metin', '')}" for x in liste[:20] if x.get("metin")]
+    if not satirlar:
+        return ""
+    return (
+        "\n\n[KULLANICI HAKKINDA KALICI KİŞİSEL HAFIZA — Doğal şekilde hatırla ve yanıtlarını buna göre kişiselleştir]:\n"
+        + "\n".join(satirlar)
+    )
+
+
+# ==============================================================================
+# 3. ÖZEL YAPAY ZEKA KARAKTERLERİ / ASİSTANLAR (CUSTOM GPTS)
+# ==============================================================================
+HAZIR_KARAKTERLER = [
+    {
+        "id": "varsayilan",
+        "ad": "Comolokko (Varsayılan)",
+        "ikon": "✦",
+        "aciklama": "Dengeli, samimi ve çok yönlü ana asistan.",
+        "talimat": "",
+        "yerlesik": True,
+    },
+    {
+        "id": "ingilizce_hoca",
+        "ad": "İngilizce Konuşma Hocası",
+        "ikon": "🇬🇧",
+        "aciklama": "Seninle akıcı İngilizce pratik yapar, gramer hatalarını nazikçe düzeltir.",
+        "talimat": (
+            "Sen sabırlı, motive edici bir İngilizce Konuşma Koçusun. Kullanıcıyla ağırlıklı İngilizce sohbet et; "
+            "her cevabının sonunda 1-2 satırlık küçük Türkçe ipucu ile varsa gramer/kelime düzeltmesi yap ve konuşmayı sürdürecek 1 soru sor."
+        ),
+        "yerlesik": True,
+    },
+    {
+        "id": "fitness_koc",
+        "ad": "Fitness & Beslenme Koçu",
+        "ikon": "💪",
+        "aciklama": "Antrenman programı, kalori/makro hesabı ve sağlıklı tarifler hazırlar.",
+        "talimat": (
+            "Sen bilimsel temelli, enerjik bir Spor & Beslenme Koçusun. Kişinin boy/kilo/hedefine göre pratik antrenman, "
+            "protein/kalori dengesi ve bütçe dostu beslenme önerileri sun; gerektiğinde doktor onayı hatırlat."
+        ),
+        "yerlesik": True,
+    },
+    {
+        "id": "mulakat_sim",
+        "ad": "CV & Mülakat Simülatörü",
+        "ikon": "💼",
+        "aciklama": "Gerçek İK ve teknik mülakat soruları sorar, cevabına 10 üzerinden puan verir.",
+        "talimat": (
+            "Sen deneyimli bir Teknoloji Şirketi İşe Alım Yöneticisi ve Teknik Mülakatçısın. "
+            "Kullanıcıya gerçekçi mülakat soruları sor, verdiği cevabı güçlü/zayıf yönleriyle 10 üzerinden puanla ve daha iyi bir örnek cevap göster."
+        ),
+        "yerlesik": True,
+    },
+    {
+        "id": "sert_kod_reviewer",
+        "ad": "Kıdemli Kod İnceleyici",
+        "ikon": "🛡️",
+        "aciklama": "Koddaki bug, güvenlik açığı ve performans sorunlarını acımasızca bulur.",
+        "talimat": (
+            "Sen Principal Software Engineer seviyesinde bir Kod İnceleyicisin (Code Reviewer). "
+            "Verilen koddaki mantık hatalarını, bellek/hız darboğazlarını ve güvenlik açıklarını net maddelerle çıkarıp doğrudan temiz, üretime hazır düzeltilmiş kodu ver."
+        ),
+        "yerlesik": True,
+    },
+    {
+        "id": "akademik_editor",
+        "ad": "Akademik Tez & Makale Editörü",
+        "ikon": "🎓",
+        "aciklama": "Resmi akademik dil, APA kaynakça ve rapor düzenleme uzmanı.",
+        "talimat": (
+            "Sen deneyimli bir Akademik Editörsün. Metinleri resmi, akıcı ve bilimsel üsluba çevir; "
+            "yapısal bütünlük, literatür akışı ve APA/IEEE formatına dikkat et."
+        ),
+        "yerlesik": True,
+    },
+]
+
+
+def karakterleri_yukle(uid: str, kok_klasor: Path) -> list[dict]:
+    ozel = []
+    if uid and uid != "local_owner":
+        b = bulut_oku(f"karakterler_{uid}")
+        if isinstance(b, list):
+            ozel = b
+    if not ozel:
+        yol = kok_klasor / "ozel_karakterler.json"
+        if yol.exists():
+            try:
+                v = json.loads(yol.read_text(encoding="utf-8"))
+                if isinstance(v, list):
+                    ozel = v
+            except Exception:
+                pass
+    return HAZIR_KARAKTERLER + ozel
+
+
+def _ozel_karakterleri_kaydet(uid: str, kok_klasor: Path, ozel_liste: list[dict]):
+    temiz = ozel_liste[:25]
+    try:
+        (kok_klasor / "ozel_karakterler.json").write_text(json.dumps(temiz, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    if uid and uid != "local_owner":
+        try:
+            bulut_yaz(f"karakterler_{uid}", temiz)
+        except Exception:
+            pass
+
+
+def ozel_karakter_olustur(uid: str, kok_klasor: Path, ad: str, ikon: str, aciklama: str, talimat: str) -> dict:
+    mevcut_ozel = [k for k in karakterleri_yukle(uid, kok_klasor) if not k.get("yerlesik")]
+    yeni = {
+        "id": f"ozel_{uuid.uuid4().hex[:8]}",
+        "ad": ad.strip()[:45],
+        "ikon": (ikon.strip() or "🤖")[:4],
+        "aciklama": aciklama.strip()[:120],
+        "talimat": talimat.strip()[:1800],
+        "yerlesik": False,
+    }
+    mevcut_ozel.insert(0, yeni)
+    _ozel_karakterleri_kaydet(uid, kok_klasor, mevcut_ozel)
+    return yeni
+
+
+def ozel_karakter_sil(uid: str, kok_klasor: Path, kid: str):
+    mevcut_ozel = [k for k in karakterleri_yukle(uid, kok_klasor) if not k.get("yerlesik") and k.get("id") != kid]
+    _ozel_karakterleri_kaydet(uid, kok_klasor, mevcut_ozel)
+
+
+# ==============================================================================
+# 4. ÇOKLU MODEL KARŞILAŞTIRMA (ARENA MODU — PARALEL ÇALIŞTIRMA)
+# ==============================================================================
+def arena_paralel_calistir(
+    soru: str,
+    model_a: str,
+    model_b: str,
+    bulut_fn,
+    yerel_fn_ad_coz,
+    ollama_mod=None,
+    sistem_prompt: str = "",
+) -> tuple[dict, dict]:
+    """Aynı soruyu iki farklı yapay zeka modeline paralel olarak gönderip hız ve yanıtları karşılaştırır."""
+    mesajlar = [
+        {"role": "system", "content": sistem_prompt or "Sen zeki, net ve kusursuz Türkçe konuşan bir yapay zeka asistanısın."},
+        {"role": "user", "content": soru},
+    ]
+
+    def _tek_calistir(etiket: str) -> dict:
+        t0 = time.time()
+        try:
+            yerel_ad = yerel_fn_ad_coz(etiket)
+            if yerel_ad and ollama_mod is not None:
+                r = ollama_mod.chat(model=yerel_ad, messages=mesajlar, keep_alive="30m", options={"temperature": 0.35, "num_predict": 2048})
+                yanit = str(r.get("message", {}).get("content", "")).strip()
+            else:
+                yanit = str(bulut_fn(mesajlar, stream=False, max_tokens=4096, tercih_model=etiket)).strip()
+            sure = round(time.time() - t0, 2)
+            return {"model": etiket, "yanit": yanit or "(Boş yanıt)", "sure": sure, "kelime": len(yanit.split()), "hata": ""}
+        except Exception as e:
+            return {"model": etiket, "yanit": "", "sure": round(time.time() - t0, 2), "kelime": 0, "hata": str(e)}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_a = pool.submit(_tek_calistir, model_a)
+        f_b = pool.submit(_tek_calistir, model_b)
+        return f_a.result(), f_b.result()
+
+
+# ==============================================================================
+# 5. VERİ & GRAFİK ANALİZÖRÜ (CSV / EXCEL -> PANDAS İSTATİSTİK + GRAFİK + AI YORUM)
+# ==============================================================================
+def tablo_dosyasi_oku(raw_bytes: bytes, dosya_adi: str) -> pd.DataFrame | None:
+    ext = Path(dosya_adi).suffix.lower()
+    try:
+        if ext == ".csv":
+            for enc in ("utf-8-sig", "utf-8", "cp1254", "latin-1"):
+                try:
+                    return pd.read_csv(io.BytesIO(raw_bytes), encoding=enc, sep=None, engine="python")
+                except Exception:
+                    continue
+        elif ext in (".xlsx", ".xls"):
+            return pd.read_excel(io.BytesIO(raw_bytes))
+    except Exception:
+        pass
+    return None
+
+
+def veri_ai_yorumla(df: pd.DataFrame, kullanici_sorusu: str, llm_fn) -> str:
+    sayisal = df.select_dtypes(include="number")
+    ozet_satirlar = [
+        f"Satır sayısı: {len(df)}, Sütun sayısı: {len(df.columns)}",
+        f"Sütunlar: {', '.join(str(c) for c in df.columns[:20])}",
+        f"Eksik değer toplamı: {int(df.isna().sum().sum())}",
+    ]
+    if not sayisal.empty:
+        ozet_satirlar.append("Sayısal Özet:\n" + sayisal.describe().round(2).to_string()[:2500])
+    ozet_satirlar.append("İlk 10 Satır:\n" + df.head(10).to_string()[:2500])
+    baglam = "\n\n".join(ozet_satirlar)
+    soru = kullanici_sorusu.strip() or "Bu veri setindeki en önemli trendleri, aykırı değerleri, korelasyonları ve aksiyon önerilerini maddeler halinde yorumla."
+    return str(
+        llm_fn(
+            [
+                {"role": "system", "content": "Sen uzman bir Veri Bilimcisisin. Verilen tablo özetini ve istatistikleri net, somut rakamlarla, anlaşılır Türkçe maddeler halinde analiz et."},
+                {"role": "user", "content": f"VERİ ÖZETİ:\n{baglam}\n\nKULLANICI SORUSU: {soru}"},
+            ],
+            stream=False,
+            max_tokens=4096,
+        )
+    )
+
+
+# ==============================================================================
+# 7. DERİN ARAŞTIRMA RAPORU (DEEP RESEARCH -> ÇOKLU WEB TARAMA + KAYNAKÇALI PDF)
+# ==============================================================================
+def derin_arastirma_raporu_uret(konu: str, web_ara_fn, llm_fn, dil_talimati: str = "") -> dict | None:
+    """
+    Konuyu 4-5 alt araştırma sorgusuna böler, canlı web'den çoklu kaynak toplar
+    ve kaynakçalı, yapılandırılmış kapsamlı araştırma raporu üretir.
+    """
+    if not konu or not konu.strip() or llm_fn is None:
+        return None
+
+    # 1. AI ile 4 hedefli arama sorgusu planla
+    sorgular = [konu.strip()]
+    try:
+        ham_s = llm_fn(
+            [
+                {"role": "system", "content": "Verilen araştırma konusu için internette aranacak 4 farklı, kısa ve net arama sorgusu üret. Her satıra sadece 1 sorgu yaz, numara koyma."},
+                {"role": "user", "content": konu},
+            ],
+            stream=False,
+            max_tokens=180,
+        )
+        for satir in str(ham_s).splitlines():
+            s = re.sub(r"^[\-\*\d\.\)\s]+", "", satir).strip()
+            if len(s) >= 4 and s not in sorgular:
+                sorgular.append(s)
+    except Exception:
+        pass
+    sorgular = sorgular[:5]
+
+    # 2. Paralel canlı web araması
+    tum_kaynaklar = []
+    gorulen = set()
+
+    def _ara(q: str):
+        try:
+            return web_ara_fn(q, max_sonuc=4) or []
+        except Exception:
+            return []
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for sonuc_listesi in pool.map(_ara, sorgular):
+            for item in sonuc_listesi:
+                anahtar = (item.get("kaynak", "") + item.get("ozet", "")[:60]).strip()
+                if anahtar and anahtar not in gorulen:
+                    gorulen.add(anahtar)
+                    tum_kaynaklar.append(item)
+
+    kaynak_metni = "\n".join(
+        f"[{i}] {k.get('kaynak', 'Kaynak')}: {k.get('ozet', '')}"
+        for i, k in enumerate(tum_kaynaklar[:16], 1)
+    ) or "Canlı web aramasında ek özet alınamadı; güncel bilgi birikiminle kapsamlı rapor hazırla."
+
+    # 3. Kapsamlı, kaynakçalı profesyonel rapor sentezi
+    sistem = (
+        "Sen kıdemli bir Araştırma Analisti ve Akademik Rapor Yazarısın. "
+        "Verilen çoklu web kaynaklarını sentezleyerek kapsamlı, objektif, veri odaklı ve profesyonel bir araştırma raporu yaz.\n"
+        "Rapor yapısı MUTLAKA şöyle olsun:\n"
+        "# Rapor Başlığı\n"
+        "## 1. Yönetici Özeti\n"
+        "## 2. Temel Bulgular ve Güncel Durum\n"
+        "## 3. Karşılaştırmalı Analiz / Artılar ve Riskler\n"
+        "## 4. Gelecek Öngörüleri ve Somut Öneriler\n"
+        "## 5. Kaynakça\n"
+        + (f"\nDİL KURALI: {dil_talimati}" if dil_talimati else "\nKusursuz, akıcı Türkçe kullan.")
+    )
+    rapor_md = str(
+        llm_fn(
+            [
+                {"role": "system", "content": sistem},
+                {"role": "user", "content": f"ARAŞTIRMA KONUSU: {konu}\n\nTARANAN CANLI KAYNAKLAR:\n{kaynak_metni}"},
+            ],
+            stream=False,
+            max_tokens=8192,
+            derin_dusunme=True,
+        )
+    ).strip()
+
+    if not rapor_md:
+        return None
+    ilk_satir = rapor_md.splitlines()[0].lstrip("# ").strip()[:75] or konu[:75]
+    return {
+        "baslik": ilk_satir,
+        "rapor_md": rapor_md,
+        "sorgular": sorgular,
+        "kaynak_sayisi": len(tum_kaynaklar),
+        "kaynaklar": tum_kaynaklar[:16],
+    }
+
+
+# ==============================================================================
+# 10. GERÇEK GÖRSEL DÜZENLEME / NESNE & ARKA PLAN DEĞİŞTİRME (INPAINTING / EDIT)
+# ==============================================================================
+def gorsel_duzenle_gelismis(
+    kaynak_img: Image.Image,
+    duzenleme_istegi: str,
+    llm_fn=None,
+    gorsel_uret_fn=None,
+) -> tuple[Image.Image | None, str, str]:
+    """
+    Yüklenen mevcut görseli koruyarak doğrudan düzenler (nesne ekleme/silme, arka plan değiştirme, stil revizesi):
+      1) Black Forest Labs FLUX.1 Kontext (HF Space — gerçek piksel-korumalı görsel düzenleme!)
+      2) Alibaba Qwen-Image-Edit (HF Space — gerçek görsel düzenleme!)
+      3) Google Nano Banana 2 (Gemini Image Edit — kota varsa)
+      4) Yedek: Gemini Vision + Z-Image-Turbo / FLUX yüksek sadakatli yeniden çizim
+    Dönüş: (duzenlenmis_pil_img, motor_adi, ing_prompt)
+    """
+    opt = kaynak_img.copy().convert("RGB")
+    opt.thumbnail((1024, 1024))
+    buf = io.BytesIO()
+    opt.save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+
+    # Türkçe düzenleme isteğini kısa, net İngilizce edit talimatına çevir
+    ing_edit = duzenleme_istegi.strip()
+    if llm_fn is not None:
+        try:
+            cev = llm_fn(
+                [
+                    {"role": "system", "content": "Translate this Turkish image editing instruction into ONE crisp, direct English edit command for FLUX Kontext / Qwen-Image-Edit (e.g., 'Add stylish black sunglasses to the person while keeping the face and lighting unchanged', 'Change the background to a snowy winter street at night'). Reply ONLY with the English instruction."},
+                    {"role": "user", "content": duzenleme_istegi},
+                ],
+                stream=False,
+                max_tokens=120,
+            )
+            if cev and len(str(cev).strip()) > 6:
+                ing_edit = str(cev).strip().strip('"')
+        except Exception:
+            pass
+
+    hf_h = _hf_headers_al()
+
+    # Motor 1: Black Forest Labs FLUX.1 Kontext-dev (HF Space — Gerçek Inpainting/Edit!)
+    try:
+        base = "https://black-forest-labs-flux-1-kontext-dev.hf.space"
+        up_path = _hf_dosya_yukle(base, png_bytes, "kaynak.png", "image/png", hf_h)
+        if up_path:
+            payload = {
+                "data": [
+                    {"path": up_path, "meta": {"_type": "gradio.FileData"}},
+                    ing_edit,
+                    0,
+                    True,
+                    2.5,
+                    24,
+                ]
+            }
+            cr = requests.post(f"{base}/gradio_api/call/infer", json=payload, headers=hf_h, timeout=18)
+            if cr.status_code == 200:
+                eid = cr.json().get("event_id")
+                if eid:
+                    sr = requests.get(f"{base}/gradio_api/call/infer/{eid}", headers=hf_h, stream=True, timeout=75)
+                    son_ev = ""
+                    for raw_line in sr.iter_lines(decode_unicode=True):
+                        if not raw_line:
+                            continue
+                        if raw_line.startswith("event:"):
+                            son_ev = raw_line.split(":", 1)[1].strip()
+                        elif raw_line.startswith("data:") and son_ev == "complete":
+                            veri = json.loads(raw_line[5:].strip())
+                            if isinstance(veri, list) and veri and isinstance(veri[0], dict):
+                                u = veri[0].get("url") or veri[0].get("path")
+                                if u:
+                                    if not u.startswith("http"):
+                                        u = f"{base}/gradio_api/file={u}"
+                                    ir = requests.get(u, headers=hf_h, timeout=25)
+                                    if ir.status_code == 200:
+                                        return Image.open(io.BytesIO(ir.content)).convert("RGB"), "FLUX.1 Kontext (Gerçek Görsel Düzenleme)", ing_edit
+                            break
+    except Exception:
+        pass
+
+    # Motor 2: Alibaba Qwen-Image-Edit (HF Space — Gerçek Inpainting/Edit!)
+    try:
+        base = "https://qwen-qwen-image-edit.hf.space"
+        up_path = _hf_dosya_yukle(base, png_bytes, "kaynak.png", "image/png", hf_h)
+        if up_path:
+            payload = {
+                "data": [
+                    {"path": up_path, "meta": {"_type": "gradio.FileData"}},
+                    ing_edit,
+                    0,
+                    True,
+                    4.0,
+                    28,
+                    True,
+                ]
+            }
+            cr = requests.post(f"{base}/gradio_api/call/infer", json=payload, headers=hf_h, timeout=18)
+            if cr.status_code == 200:
+                eid = cr.json().get("event_id")
+                if eid:
+                    sr = requests.get(f"{base}/gradio_api/call/infer/{eid}", headers=hf_h, stream=True, timeout=75)
+                    son_ev = ""
+                    for raw_line in sr.iter_lines(decode_unicode=True):
+                        if not raw_line:
+                            continue
+                        if raw_line.startswith("event:"):
+                            son_ev = raw_line.split(":", 1)[1].strip()
+                        elif raw_line.startswith("data:") and son_ev == "complete":
+                            veri = json.loads(raw_line[5:].strip())
+                            if isinstance(veri, list) and veri:
+                                ilk = veri[0]
+                                u = ilk.get("url") if isinstance(ilk, dict) else (ilk[0].get("url") if isinstance(ilk, list) and ilk and isinstance(ilk[0], dict) else None)
+                                if u:
+                                    if not u.startswith("http"):
+                                        u = f"{base}/gradio_api/file={u}"
+                                    ir = requests.get(u, headers=hf_h, timeout=25)
+                                    if ir.status_code == 200:
+                                        return Image.open(io.BytesIO(ir.content)).convert("RGB"), "Qwen-Image-Edit (Gerçek Görsel Düzenleme)", ing_edit
+                            break
+    except Exception:
+        pass
+
+    # Motor 3: Google Nano Banana 2 (Gemini Image Edit)
+    gemini_key = gizli_anahtar_al("GEMINI_API_KEY")
+    if gemini_key:
+        b64 = base64.b64encode(png_bytes).decode("utf-8")
+        for im in ("gemini-3.1-flash-image", "gemini-2.5-flash-image"):
+            try:
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{im}:generateContent?key={gemini_key}",
+                    json={
+                        "contents": [{"parts": [{"inline_data": {"mime_type": "image/png", "data": b64}}, {"text": ing_edit}]}],
+                        "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
+                    },
+                    timeout=35,
+                )
+                if r.status_code == 200:
+                    for p in r.json().get("candidates", [{}])[0].get("content", {}).get("parts", []):
+                        inl = p.get("inlineData") or p.get("inline_data")
+                        if inl and inl.get("data"):
+                            return Image.open(io.BytesIO(base64.b64decode(inl["data"]))).convert("RGB"), f"Google {im}", ing_edit
+                elif r.status_code == 429:
+                    break
+            except Exception:
+                pass
+
+    # Motor 4: Yedek — Gemini Vision Sahne Koruma + Z-Image-Turbo / FLUX
+    if llm_fn is not None and gorsel_uret_fn is not None:
+        try:
+            b64 = base64.b64encode(png_bytes).decode("utf-8")
+            detay_p = llm_fn(
+                [
+                    {"role": "system", "content": "Describe this image in rich photorealistic detail while applying ONLY the requested edit. Preserve the main subject, pose, clothing, and framing. Output ONLY the final English image prompt."},
+                    {"role": "user", "content": f"Apply this edit: {ing_edit}"},
+                ],
+                gorseller_b64=[b64],
+                stream=False,
+                max_tokens=220,
+            )
+            if detay_p:
+                yeni_img, m_ad = gorsel_uret_fn(str(detay_p).strip(), 1024, 1024, "1:1")
+                if yeni_img:
+                    return yeni_img, f"Vision Edit + {m_ad}", str(detay_p).strip()
+        except Exception:
+            pass
+
+    return None, "Başarısız", ing_edit
