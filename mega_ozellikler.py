@@ -7,6 +7,7 @@ import wave
 import math
 import time
 import base64
+import threading
 from pathlib import Path
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
@@ -878,3 +879,279 @@ def gorsel_duzenle_gelismis(
             pass
 
     return None, "Başarısız", ing_edit
+
+
+# ==============================================================================
+# 11. ARKADAŞLARLA ORTAK SOHBET ODASI (CANLI GRUP ODASI — FIREBASE)
+# ==============================================================================
+_ODA_LOCAL_DOSYA = Path(__file__).resolve().parent / "veriler" / "grup_odalari.json"
+
+
+def _oda_id_temizle(oda_id: str) -> str:
+    temiz = re.sub(r"[^a-zA-Z0-9_-]", "", str(oda_id or "").strip())
+    return temiz if 4 <= len(temiz) <= 16 else ""
+
+
+def _yerel_odalari_oku() -> dict:
+    try:
+        if _ODA_LOCAL_DOSYA.exists():
+            d = json.loads(_ODA_LOCAL_DOSYA.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
+    except Exception:
+        pass
+    return {}
+
+
+def _yerel_oda_yaz(oda_id: str, veri: dict):
+    try:
+        _ODA_LOCAL_DOSYA.parent.mkdir(exist_ok=True)
+        tum = _yerel_odalari_oku()
+        tum[oda_id] = veri
+        _ODA_LOCAL_DOSYA.write_text(json.dumps(tum, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def oda_olustur(baslik: str, kurucu_ad: str) -> dict | None:
+    oda_id = uuid.uuid4().hex[:8]
+    yeni_oda = {
+        "id": oda_id,
+        "baslik": (baslik or "Comolokko Ortak Odası").strip()[:60] or "Comolokko Ortak Odası",
+        "kurucu": (kurucu_ad or "Kullanıcı").strip()[:40],
+        "olusturulma": datetime.now().strftime("%d.%m.%Y %H:%M"),
+        "mesajlar": [
+            {
+                "id": uuid.uuid4().hex[:6],
+                "yazar": "Comolokko AI",
+                "rol": "assistant",
+                "metin": f"👋 **{baslik.strip() or 'Ortak Oda'}** açıldı! Oda linkini arkadaşlarına gönder; herkes mesaj yazabilir veya **🤖 Comolokko'yu Çağır** butonuyla beni sohbete dahil edebilir.",
+                "saat": datetime.now().strftime("%H:%M"),
+            }
+        ],
+    }
+    _yerel_oda_yaz(oda_id, yeni_oda)
+    try:
+        bulut_yaz(f"oda_{oda_id}", yeni_oda)
+    except Exception:
+        pass
+    return yeni_oda
+
+
+def oda_yukle(oda_id: str) -> dict | None:
+    temiz_id = _oda_id_temizle(oda_id)
+    if not temiz_id:
+        return None
+    try:
+        bulut = bulut_oku(f"oda_{temiz_id}")
+        if isinstance(bulut, dict) and bulut.get("id"):
+            _yerel_oda_yaz(temiz_id, bulut)
+            return bulut
+    except Exception:
+        pass
+    return _yerel_odalari_oku().get(temiz_id)
+
+
+def oda_mesaj_ekle(oda_id: str, yazar: str, metin: str, rol: str = "user") -> dict | None:
+    temiz_id = _oda_id_temizle(oda_id)
+    temiz_metin = str(metin or "").strip()
+    if not temiz_id or not temiz_metin:
+        return None
+    oda = oda_yukle(temiz_id)
+    if not oda:
+        return None
+    mesajlar = list(oda.get("mesajlar", []))
+    mesajlar.append(
+        {
+            "id": uuid.uuid4().hex[:6],
+            "yazar": (yazar or "Üye").strip()[:40],
+            "rol": "assistant" if rol == "assistant" else "user",
+            "metin": temiz_metin[:4000],
+            "saat": datetime.now().strftime("%H:%M"),
+        }
+    )
+    oda["mesajlar"] = mesajlar[-80:]
+    _yerel_oda_yaz(temiz_id, oda)
+    try:
+        bulut_yaz(f"oda_{temiz_id}", oda)
+    except Exception:
+        pass
+    return oda
+
+
+# ==============================================================================
+# 12. ADMIN İSTATİSTİK & KULLANIM ANALİTİĞİ (FIREBASE)
+# ==============================================================================
+_ANALITIK_LOCK = threading.Lock()
+_ANALITIK_LOCAL = Path(__file__).resolve().parent / "veriler" / "analitik_ozet.json"
+
+
+def _bos_analitik() -> dict:
+    return {
+        "toplam_mesaj": 0,
+        "gorsel": 0,
+        "video": 0,
+        "muzik": 0,
+        "belge": 0,
+        "canli_ses": 0,
+        "arastirma": 0,
+        "grup_odasi": 0,
+        "modeller": {},
+        "gunluk": {},
+        "son_guncelleme": "",
+    }
+
+
+def analitik_kaydet(olay_turu: str, model_adi: str = ""):
+    """Kullanım sayaçlarını arka planda (arayüzü bloklamadan) Firebase ve yerele kaydeder."""
+    gecerli = {"toplam_mesaj", "gorsel", "video", "muzik", "belge", "canli_ses", "arastirma", "grup_odasi"}
+    if olay_turu not in gecerli:
+        return
+
+    def _isle():
+        with _ANALITIK_LOCK:
+            veri = None
+            try:
+                bulut = bulut_oku("analitik_ozet")
+                if isinstance(bulut, dict):
+                    veri = bulut
+            except Exception:
+                pass
+            if not isinstance(veri, dict):
+                try:
+                    if _ANALITIK_LOCAL.exists():
+                        veri = json.loads(_ANALITIK_LOCAL.read_text(encoding="utf-8"))
+                except Exception:
+                    veri = None
+            if not isinstance(veri, dict):
+                veri = _bos_analitik()
+
+            veri[olay_turu] = int(veri.get(olay_turu, 0)) + 1
+            bugun = datetime.now().strftime("%Y-%m-%d")
+            gunluk = veri.get("gunluk") if isinstance(veri.get("gunluk"), dict) else {}
+            gunluk[bugun] = int(gunluk.get(bugun, 0)) + 1
+            # Son 30 günü sakla
+            if len(gunluk) > 30:
+                for eski_k in sorted(gunluk.keys())[:-30]:
+                    gunluk.pop(eski_k, None)
+            veri["gunluk"] = gunluk
+
+            if model_adi:
+                temiz_m = re.sub(r"[.#$\[\]/]", "_", str(model_adi).strip())[:48]
+                if temiz_m:
+                    modeller = veri.get("modeller") if isinstance(veri.get("modeller"), dict) else {}
+                    modeller[temiz_m] = int(modeller.get(temiz_m, 0)) + 1
+                    veri["modeller"] = modeller
+
+            veri["son_guncelleme"] = datetime.now().strftime("%d.%m.%Y %H:%M")
+            try:
+                _ANALITIK_LOCAL.parent.mkdir(exist_ok=True)
+                _ANALITIK_LOCAL.write_text(json.dumps(veri, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+            try:
+                bulut_yaz("analitik_ozet", veri)
+            except Exception:
+                pass
+
+    threading.Thread(target=_isle, daemon=True).start()
+
+
+def analitik_ozet_yukle() -> dict:
+    veri = None
+    try:
+        bulut = bulut_oku("analitik_ozet")
+        if isinstance(bulut, dict):
+            veri = bulut
+    except Exception:
+        pass
+    if not isinstance(veri, dict):
+        try:
+            if _ANALITIK_LOCAL.exists():
+                veri = json.loads(_ANALITIK_LOCAL.read_text(encoding="utf-8"))
+        except Exception:
+            veri = None
+    if not isinstance(veri, dict):
+        veri = _bos_analitik()
+
+    # Kayıtlı hesap sayısı
+    kayitli_hesap = 0
+    try:
+        db = bulut_oku("kullanicilar_db")
+        if isinstance(db, dict):
+            kayitli_hesap = len(db)
+    except Exception:
+        pass
+    veri["kayitli_hesap"] = kayitli_hesap
+    return veri
+
+
+# ==============================================================================
+# 13. HAZIR TEK-TIK GÖREV ŞABLONLARI
+# ==============================================================================
+GOREV_SABLONLARI = [
+    {
+        "id": "cv_incele",
+        "ikon": "💼",
+        "baslik": "CV İnceleme & ATS Puanı",
+        "aciklama": "Özgeçmişini 100 üzerinden puanlar, eksikleri çıkarır ve yeniden yazar.",
+        "ipucu": "CV metnini veya hedeflediğin pozisyonu yapıştır...",
+        "sablon": "Sen kıdemli bir İK ve ATS uzmanısın. Aşağıdaki özgeçmişi 100 üzerinden puanla, güçlü/zayıf yönleri maddeler halinde belirt ve daha vurucu, ölçülebilir başarılarla yeniden yaz:\n\n{girdi}",
+    },
+    {
+        "id": "pro_mail",
+        "ikon": "📧",
+        "baslik": "Profesyonel İngilizce Mail",
+        "aciklama": "Kısa notunu kurumsal, nazik ve akıcı İngilizce e-postaya çevirir.",
+        "ipucu": "Kime ve ne yazmak istiyorsun? (örn: Toplantıyı yarına erteleme)",
+        "sablon": "Aşağıdaki isteğimi hem profesyonel/kurumsal hem de sıcak/modern 2 farklı İngilizce e-posta taslağı (Subject + Body) olarak yaz ve altına kısa Türkçe özetini ekle:\n\n{girdi}",
+    },
+    {
+        "id": "reels_senaryo",
+        "ikon": "🎬",
+        "baslik": "Viral Reels / Shorts Senaryosu",
+        "aciklama": "İlk 3 saniye kancası, sahne planı ve altyazılarıyla 45 sn senaryo üretir.",
+        "ipucu": "Video konusu ne? (örn: Yapay zeka ile para kazanmanın 3 yolu)",
+        "sablon": "Aşağıdaki konuda izlenme rekoru kırabilecek 45 saniyelik bir Reels/TikTok/Shorts senaryosu yaz. İlk 3 saniye Hook (kanca), saniye saniye sahne + konuşma metni, B-roll önerileri ve CTA ekle:\n\n{girdi}",
+    },
+    {
+        "id": "sozlesme_risk",
+        "ikon": "📜",
+        "baslik": "Sözleşme & Metin Risk Analizi",
+        "aciklama": "Gizli tuzak maddeleri, ceza şartlarını ve haklarını sade dille özetler.",
+        "ipucu": "İncelemek istediğin sözleşme veya madde metnini yapıştır...",
+        "sablon": "Aşağıdaki metni/sözleşmeyi detaylı incele: (1) Kritik riskler ve tek taraflı/tuzak maddeler, (2) Ceza/iptal/ödeme şartları, (3) İmza öncesi değiştirilmesi önerilen maddeler şeklinde net tablo/madde halinde özetle (genel bilgilendirme notuyla):\n\n{girdi}",
+    },
+    {
+        "id": "haftalik_plan",
+        "ikon": "📅",
+        "baslik": "Kişisel Haftalık Ders & Spor Planı",
+        "aciklama": "Saatlerine ve hedeflerine göre uygulanabilir 7 günlük tablo hazırlar.",
+        "ipucu": "Hedefin ve müsait saatlerin? (örn: YKS matematik + haftada 4 gün spor)",
+        "sablon": "Aşağıdaki hedef ve kısıtlarıma göre gerçekçi, tükenmişlik yaratmayan 7 günlük (Pazartesi–Pazar) saatlik çalışma/rutin tablosu ve motivasyon taktikleri hazırla:\n\n{girdi}",
+    },
+    {
+        "id": "kod_debug",
+        "ikon": "🐛",
+        "baslik": "Kod Hata Ayıklayıcı & Refactor",
+        "aciklama": "Hatayı kök nedenine kadar bulur, temiz ve hızlı çalışan halini verir.",
+        "ipucu": "Hata mesajını ve kod parçasını yapıştır...",
+        "sablon": "Sen kıdemli bir yazılım mimarısın. Aşağıdaki kodda/hatada kök nedeni tespit et, neden oluştuğunu kısaca açıkla, güvenlik ve performans açısından iyileştirilmiş temiz çalışan kodu ver:\n\n{girdi}",
+    },
+    {
+        "id": "akademik_ozet",
+        "ikon": "📝",
+        "baslik": "Ders Notu & Sunum Özeti",
+        "aciklama": "Uzun metni kilit kavramlar, formüller ve slayt başlıklarına böler.",
+        "ipucu": "Özetlenecek ders metnini veya konuyu yaz...",
+        "sablon": "Aşağıdaki konuyu/metni sınavlık özet haline getir: Anahtar kavramlar sözlüğü, 5 maddede en kritik bilgiler, akılda kalıcı örnekler ve 6 slaytlık sunum iskeleti oluştur:\n\n{girdi}",
+    },
+    {
+        "id": "startup_dogrula",
+        "ikon": "💡",
+        "baslik": "Proje / Startup Fikir Analizi",
+        "aciklama": "Fikrinin pazarını, gelir modelini, rakiplerini ve MVP yol haritasını çıkarır.",
+        "ipucu": "Aklındaki uygulama veya iş fikrini kısaca anlat...",
+        "sablon": "Aşağıdaki iş/uygulama fikrini yatırımcı gözüyle acımasız ama yapıcı şekilde analiz et: Hedef kitle, en büyük 3 risk, gelir modeli, rakiplerden ayrışma noktası ve 14 günlük MVP çıkış planı:\n\n{girdi}",
+    },
+]

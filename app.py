@@ -96,9 +96,16 @@ from mega_ozellikler import (
     veri_ai_yorumla,
     derin_arastirma_raporu_uret,
     gorsel_duzenle_gelismis,
+    oda_olustur,
+    oda_yukle,
+    oda_mesaj_ekle,
+    analitik_kaydet,
+    analitik_ozet_yukle,
+    GOREV_SABLONLARI,
 )
 from canli_ses import (
     SES_PROFILLERI,
+    TERCUME_DILLERI,
     gemini_live_gecici_token_uret,
     canli_ses_studyo_html,
 )
@@ -572,7 +579,52 @@ st.markdown("""
     section[data-testid="stSidebar"][aria-expanded="false"] ~ .main .ag-footer-note {
         left: 50% !important;
     }
+
+    /* Mobil & PWA Uyumlu Responsive Tasarım */
+    .comolokko-hub-bar {
+        margin-bottom: 12px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    @media (max-width: 768px) {
+        .main .block-container {
+            max-width: 100% !important;
+            padding-left: 0.75rem !important;
+            padding-right: 0.75rem !important;
+            padding-top: 0.6rem !important;
+            padding-bottom: 120px !important;
+        }
+        div[data-testid="stChatInput"] {
+            left: 50% !important;
+            width: calc(100% - 16px) !important;
+            max-width: 100% !important;
+            bottom: 18px !important;
+        }
+        .ag-footer-note {
+            left: 50% !important;
+            font-size: 0.64rem !important;
+            max-width: 94vw !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+        }
+        .ag-hero-greeting {
+            font-size: 1.75rem !important;
+            line-height: 1.25 !important;
+        }
+        section[data-testid="stSidebar"] {
+            width: 82vw !important;
+            max-width: 300px !important;
+        }
+        .stButton > button {
+            min-height: 40px !important;
+            font-size: 0.85rem !important;
+        }
+    }
 </style>
+<meta name="theme-color" content="#131312" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Comolokko AI" />
 """, unsafe_allow_html=True)
 
 # ==============================================================================
@@ -648,6 +700,7 @@ def videoyu_diske_kaydet(mp4_bytes: bytes, prompt_metni: str = "", motor_adi: st
         }, ensure_ascii=False), encoding="utf-8")
     except Exception:
         pass
+    analitik_kaydet("video", motor_adi)
     return str(tam_yol)
 
 def sesi_diske_kaydet(ses_bytes: bytes, uzanti: str = "wav") -> str:
@@ -1544,7 +1597,10 @@ def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, st
 
 def gorsel_uret(ingilizce_prompt: str, genislik: int = 1024, yukseklik: int = 1024, oran: str = "1:1"):
     """Amiral gemisi çok katmanlı görsel motorunu çağırır ve (PIL.Image, motor_adi) döndürür."""
-    return gorsel_uret_gelismis(ingilizce_prompt, genislik=genislik, yukseklik=yukseklik, oran=oran)
+    res, m_ad = gorsel_uret_gelismis(ingilizce_prompt, genislik=genislik, yukseklik=yukseklik, oran=oran)
+    if res is not None:
+        analitik_kaydet("gorsel", m_ad)
+    return res, m_ad
 
 def pdf_metin_cikar(raw_bytes: bytes) -> str:
     """Yüklenen PDF dosyasından (60 sayfaya kadar) tam Türkçe metin çıkarır."""
@@ -1733,6 +1789,13 @@ if "sohbet_modu" not in st.session_state:
 if "aktif_ekran" not in st.session_state:
     st.session_state.aktif_ekran = "Sohbet"
 
+# Ortak Grup Odası doğrudan linki (?oda=<oda_id>) geldiyse direkt odaya aç
+_oda_param = st.query_params.get("oda")
+if _oda_param and st.session_state.get("yuklenen_oda_param") != _oda_param:
+    st.session_state["yuklenen_oda_param"] = str(_oda_param).strip()
+    st.session_state["aktif_oda_id"] = str(_oda_param).strip()
+    st.session_state.aktif_ekran = "GrupOdasi"
+
 if "arama_kutusu_acik" not in st.session_state:
     st.session_state.arama_kutusu_acik = False
 
@@ -1827,100 +1890,59 @@ with st.sidebar:
         st.rerun()
 
     _canli_ses_etiket = {
-        "tr": "Canlı Sesli Sohbet",
-        "en": "Live Voice Chat",
-        "de": "Live-Sprachchat",
-        "fr": "Chat Vocal Live",
-        "es": "Voz en Vivo",
-        "ru": "Живой голос",
-        "ar": "محادثة صوتية حية",
-    }.get(aktif_dil, "Canlı Sesli Sohbet")
+        "tr": "Canlı Ses & Video",
+        "en": "Live Voice & Video",
+        "de": "Live-Sprache & Video",
+        "fr": "Voix & Vidéo Live",
+        "es": "Voz y Video Live",
+        "ru": "Голос и Видео",
+        "ar": "صوت وفيديو مباشر",
+    }.get(aktif_dil, "Canlı Ses & Video")
     t_canli_ses = "primary" if st.session_state.aktif_ekran == "CanliSes" else "secondary"
     if st.button(_canli_ses_etiket, icon=":material/graphic_eq:", use_container_width=True, type=t_canli_ses, key="btn_sb_canli_ses"):
         st.session_state.aktif_ekran = "CanliSes"
         st.session_state.pop("canli_ses_token", None)
         st.rerun()
 
-    # Çalışma Modları (2x2 Tam Hizalı Modern Grid — Boş div yok!)
-    st.markdown(f'<div class="sb-section-label">{html.escape(t("calisma_modu", aktif_dil))}</div>', unsafe_allow_html=True)
-    m_col1, m_col2 = st.columns(2)
-    with m_col1:
-        t_sohbet = "primary" if (st.session_state.sohbet_modu == "Sohbet" and st.session_state.aktif_ekran == "Sohbet") else "secondary"
-        if st.button(t("mod_sohbet", aktif_dil), icon=":material/chat_bubble:", use_container_width=True, type=t_sohbet):
-            st.session_state.sohbet_modu = "Sohbet"
-            st.session_state.aktif_ekran = "Sohbet"
-            canli_log_ekle("✦", "Mod: Sohbet")
-            st.rerun()
-    with m_col2:
-        t_spark = "primary" if (st.session_state.sohbet_modu == "Spark" and st.session_state.aktif_ekran == "Sohbet") else "secondary"
-        if st.button(t("mod_spark", aktif_dil), icon=":material/bolt:", use_container_width=True, type=t_spark):
-            st.session_state.sohbet_modu = "Spark"
-            st.session_state.aktif_ekran = "Sohbet"
-            canli_log_ekle("✦", "Mod: Spark")
-            st.rerun()
-
-    m_col3, m_col4 = st.columns(2)
-    with m_col3:
-        t_ogrenci = "primary" if (st.session_state.sohbet_modu == "Öğrenci" and st.session_state.aktif_ekran == "Sohbet") else "secondary"
-        if st.button(t("mod_ogrenci", aktif_dil), icon=":material/school:", use_container_width=True, type=t_ogrenci):
-            st.session_state.sohbet_modu = "Öğrenci"
-            st.session_state.aktif_ekran = "Sohbet"
-            canli_log_ekle("✦", "Mod: Öğrenci")
-            st.rerun()
-    with m_col4:
-        t_kod = "primary" if (st.session_state.sohbet_modu == "Kodlayıcı" and st.session_state.aktif_ekran == "Sohbet") else "secondary"
-        if st.button(t("mod_kod", aktif_dil), icon=":material/terminal:", use_container_width=True, type=t_kod):
-            st.session_state.sohbet_modu = "Kodlayıcı"
-            st.session_state.aktif_ekran = "Sohbet"
-            canli_log_ekle("✦", "Mod: Kodlayıcı")
-            st.rerun()
-
-    # Stüdyo & Pro Merkez (Sade 3x2 Kompakt Grid — sıfır kalabalık!)
-    st.markdown(f'<div class="sb-section-label">{html.escape(t("studyo", aktif_dil))}</div>', unsafe_allow_html=True)
-
+    # Sade 2'li Ana Hub: 🎨 Stüdyo | 🚀 Keşfet (eski 15 butonluk kalabalık yerine!)
     yerel_pc_var = (os.name == "nt" and yerel_ortamda_mi())
-    gorsel_sayisi = len(list(GORSEL_KLASORU.glob("*.png")))
-    video_sayisi = len(list(VIDEO_KLASORU.glob("*.mp4")))
-    muzik_sayisi = len(list(MUZIK_KLASORU.glob("*.*")))
-    kitaplik_sayisi = len(kitaplik_yukle())
+    STUDYO_EKRANLARI = ("Resimler", "Videolar", "Muzik", "DerinArastirma", "SinavKocu")
+    KESFET_EKRANLARI = ("Sablonlar", "GrupOdasi", "ProHub", "PCAjani", "Kitaplık", "Egitim")
 
-    st_c1, st_c2 = st.columns(2)
-    with st_c1:
-        t_galeri = "primary" if st.session_state.aktif_ekran == "Resimler" else "secondary"
-        if st.button(t("gorsel", aktif_dil), icon=":material/palette:", use_container_width=True, type=t_galeri, help=f"Görsel & Düzenleme Stüdyosu ({gorsel_sayisi})"):
-            st.session_state.aktif_ekran = "Resimler"
-            st.rerun()
-    with st_c2:
-        t_video = "primary" if st.session_state.aktif_ekran == "Videolar" else "secondary"
-        if st.button(t("video", aktif_dil), icon=":material/movie:", use_container_width=True, type=t_video, help=f"Video Stüdyosu ({video_sayisi})"):
-            st.session_state.aktif_ekran = "Videolar"
-            st.rerun()
+    _kesfet_etiket = {
+        "tr": "Keşfet",
+        "en": "Explore",
+        "de": "Entdecken",
+        "fr": "Explorer",
+        "es": "Explorar",
+        "ru": "Обзор",
+        "ar": "استكشف",
+    }.get(aktif_dil, "Keşfet")
 
-    st_c3, st_c4 = st.columns(2)
-    with st_c3:
-        t_muzik = "primary" if st.session_state.aktif_ekran == "Muzik" else "secondary"
-        if st.button(t("muzik", aktif_dil), icon=":material/music_note:", use_container_width=True, type=t_muzik, help=f"AI Music Studio ({muzik_sayisi})"):
-            st.session_state.aktif_ekran = "Muzik"
+    hub_c1, hub_c2 = st.columns(2)
+    with hub_c1:
+        t_studyo = "primary" if st.session_state.aktif_ekran in STUDYO_EKRANLARI else "secondary"
+        if st.button(t("studyo", aktif_dil), icon=":material/palette:", use_container_width=True, type=t_studyo, key="btn_sb_studyo", help="Görsel • Video • Müzik • Araştır • Sınav"):
+            st.session_state.aktif_ekran = st.session_state.get("son_studyo_ekran", "Resimler")
             st.rerun()
-    with st_c4:
-        t_aras = "primary" if st.session_state.aktif_ekran == "DerinArastirma" else "secondary"
-        if st.button(t("arastir", aktif_dil), icon=":material/travel_explore:", use_container_width=True, type=t_aras, help="Deep Research & PDF"):
-            st.session_state.aktif_ekran = "DerinArastirma"
+    with hub_c2:
+        t_kesfet = "primary" if st.session_state.aktif_ekran in KESFET_EKRANLARI else "secondary"
+        if st.button(_kesfet_etiket, icon=":material/rocket_launch:", use_container_width=True, type=t_kesfet, key="btn_sb_kesfet", help="Şablonlar • Grup Odası • Arena • Veri • Karakterler • Hafıza"):
+            st.session_state.aktif_ekran = st.session_state.get("son_kesfet_ekran", "Sablonlar")
             st.rerun()
 
-    st_c5, st_c6 = st.columns(2)
-    with st_c5:
-        t_sinav = "primary" if st.session_state.aktif_ekran == "SinavKocu" else "secondary"
-        if st.button(t("sinav", aktif_dil), icon=":material/quiz:", use_container_width=True, type=t_sinav, help="PDF → Flashcard & Quiz"):
-            st.session_state.aktif_ekran = "SinavKocu"
-            st.rerun()
-    with st_c6:
-        t_pro = "primary" if st.session_state.aktif_ekran == "ProHub" else "secondary"
-        if st.button(t("pro_hub", aktif_dil), icon=":material/rocket_launch:", use_container_width=True, type=t_pro, help="Arena • Data • Voice • Personas • Memory"):
-            st.session_state.aktif_ekran = "ProHub"
-            st.rerun()
-
-    with st.expander(t("araclar_arama", aktif_dil), icon=":material/apps:", expanded=False):
+    # TEK Kompakt Ayarlar & Arama Menüsü (Dil, Mod, Model, Arama, Klasör, Tema, API)
+    _bayrak = aktif_dil_bilgi["etiket"].split(" ")[0]
+    _ayarlar_etiket = {
+        "tr": "Ayarlar & Arama",
+        "en": "Settings & Search",
+        "de": "Einstellungen & Suche",
+        "fr": "Paramètres & Recherche",
+        "es": "Ajustes y Búsqueda",
+        "ru": "Настройки и Поиск",
+        "ar": "الإعدادات والبحث",
+    }.get(aktif_dil, "Ayarlar & Arama")
+    with st.expander(f"{_bayrak} {_ayarlar_etiket}", icon=":material/tune:", expanded=False):
         arama_metni = st.text_input(t("sohbetlerde_ara", aktif_dil), label_visibility="collapsed", placeholder=t("sohbetlerde_ara", aktif_dil))
         st.session_state.aktif_klasor_filtre = st.selectbox(
             t("klasor_filtresi", aktif_dil),
@@ -1928,24 +1950,7 @@ with st.sidebar:
             index=(["Tümü"] + SOHBET_KLASORLERI).index(st.session_state.aktif_klasor_filtre) if st.session_state.aktif_klasor_filtre in (["Tümü"] + SOHBET_KLASORLERI) else 0,
             key="sb_klasor_filtre",
         )
-        if yerel_pc_var:
-            t_pc = "primary" if st.session_state.aktif_ekran == "PCAjani" else "secondary"
-            if st.button(t("pc_ajani", aktif_dil), icon=":material/computer:", use_container_width=True, type=t_pc):
-                st.session_state.aktif_ekran = "PCAjani"
-                st.rerun()
-        t_kitaplik = "primary" if st.session_state.aktif_ekran == "Kitaplık" else "secondary"
-        if st.button(f"{t('kitaplik', aktif_dil)} ({kitaplik_sayisi})", icon=":material/bookmark:", use_container_width=True, type=t_kitaplik):
-            st.session_state.aktif_ekran = "Kitaplık"
-            st.rerun()
-        t_egitim = "primary" if st.session_state.aktif_ekran == "Egitim" else "secondary"
-        if st.button(t("oto_egitim", aktif_dil), icon=":material/psychology:", use_container_width=True, type=t_egitim):
-            st.session_state.aktif_ekran = "Egitim"
-            st.rerun()
 
-    # Model, Dil & Sistem Ayarları
-    _kisa_mdl = st.session_state.secili_model.split(" (")[0].replace("Yerel (RTX): ", "RTX: ")
-    _bayrak = aktif_dil_bilgi["etiket"].split(" ")[0]
-    with st.expander(f"{_bayrak} Model: {_kisa_mdl}", icon=":material/tune:", expanded=False):
         _dil_kodlari = list(DIL_SECENEKLERI.keys())
         secilen_dil = st.selectbox(
             t("dil_secimi", aktif_dil),
@@ -1957,6 +1962,26 @@ with st.sidebar:
         if secilen_dil != aktif_dil:
             st.session_state.arayuz_dili = secilen_dil
             canli_log_ekle("🌐", f"Dil: {DIL_SECENEKLERI[secilen_dil]['ad']}")
+            st.rerun()
+
+        _mod_listesi = ["Sohbet", "Spark", "Öğrenci", "Kodlayıcı"]
+        _mod_etiketler = {
+            "Sohbet": f"💬 {t('mod_sohbet', aktif_dil)}",
+            "Spark": f"⚡ {t('mod_spark', aktif_dil)}",
+            "Öğrenci": f"🎓 {t('mod_ogrenci', aktif_dil)}",
+            "Kodlayıcı": f"💻 {t('mod_kod', aktif_dil)}",
+        }
+        secilen_mod = st.selectbox(
+            t("calisma_modu", aktif_dil),
+            options=_mod_listesi,
+            index=_mod_listesi.index(st.session_state.sohbet_modu) if st.session_state.sohbet_modu in _mod_listesi else 0,
+            format_func=lambda m: _mod_etiketler.get(m, m),
+            key="sb_mod_secici",
+        )
+        if secilen_mod != st.session_state.sohbet_modu:
+            st.session_state.sohbet_modu = secilen_mod
+            st.session_state.aktif_ekran = "Sohbet"
+            canli_log_ekle("✦", f"Mod: {secilen_mod}")
             st.rerun()
 
         secilen_m = st.selectbox(
@@ -2257,31 +2282,142 @@ if st.session_state.canli_panel_acik and st.session_state.canli_islemler:
     )
 
 # ==============================================================================
-# 6.9 EKRAN 0.9: GERÇEK ZAMANLI KARŞILIKLI SESLİ SOHBET (GEMINI 3.8 LIVE)
+# 6.8 ÜST HUB GEZİNME ÇUBUĞU (STÜDYO & KEŞFET SADE PILL BAR)
+# ==============================================================================
+_STUDYO_LIST = [
+    ("Resimler", f"🎨 {t('gorsel', aktif_dil)}"),
+    ("Videolar", f"🎬 {t('video', aktif_dil)}"),
+    ("Muzik", f"🎵 {t('muzik', aktif_dil)}"),
+    ("DerinArastirma", f"🔬 {t('arastir', aktif_dil)}"),
+    ("SinavKocu", f"📚 {t('sinav', aktif_dil)}"),
+]
+_KESFET_LIST = [
+    ("Sablonlar", "🧩 Şablonlar"),
+    ("GrupOdasi", "👥 Grup Odası"),
+    ("ProHub", f"⚔️ {t('pro_hub', aktif_dil)}"),
+    ("Kitaplık", f"🔖 {t('kitaplik', aktif_dil)}"),
+]
+if os.name == "nt" and yerel_ortamda_mi():
+    _KESFET_LIST.append(("PCAjani", f"🖥️ {t('pc_ajani', aktif_dil)}"))
+_KESFET_LIST.append(("Egitim", "🧬 Lab"))
+
+if st.session_state.aktif_ekran in [x[0] for x in _STUDYO_LIST]:
+    st.session_state["son_studyo_ekran"] = st.session_state.aktif_ekran
+    st.markdown('<div class="comolokko-hub-bar">', unsafe_allow_html=True)
+    _scols = st.columns(len(_STUDYO_LIST) + 1)
+    for _idx, (_ekr, _etk) in enumerate(_STUDYO_LIST):
+        with _scols[_idx]:
+            if st.button(_etk, key=f"hub_st_{_ekr}", use_container_width=True, type="primary" if st.session_state.aktif_ekran == _ekr else "secondary"):
+                st.session_state.aktif_ekran = _ekr
+                st.rerun()
+    with _scols[-1]:
+        if st.button("← Sohbet", key="hub_st_back", use_container_width=True):
+            st.session_state.aktif_ekran = "Sohbet"
+            st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
+
+elif st.session_state.aktif_ekran in [x[0] for x in _KESFET_LIST]:
+    st.session_state["son_kesfet_ekran"] = st.session_state.aktif_ekran
+    st.markdown('<div class="comolokko-hub-bar">', unsafe_allow_html=True)
+    _kcols = st.columns(len(_KESFET_LIST) + 1)
+    for _idx, (_ekr, _etk) in enumerate(_KESFET_LIST):
+        with _kcols[_idx]:
+            if st.button(_etk, key=f"hub_kf_{_ekr}", use_container_width=True, type="primary" if st.session_state.aktif_ekran == _ekr else "secondary"):
+                st.session_state.aktif_ekran = _ekr
+                st.rerun()
+    with _kcols[-1]:
+        if st.button("← Sohbet", key="hub_kf_back", use_container_width=True):
+            st.session_state.aktif_ekran = "Sohbet"
+            st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
+
+# ==============================================================================
+# 6.9 EKRAN 0.9: CANLI SES, KAMERA, EKRAN PAYLAŞIMI & ANLIK TERCÜMAN (GEMINI LIVE)
 # ==============================================================================
 if st.session_state.aktif_ekran == "CanliSes":
-    cs_h1, cs_h2, cs_h3 = st.columns([3.2, 2.0, 1.5])
+    if "canli_mod" not in st.session_state:
+        st.session_state["canli_mod"] = "sohbet"
+    if "canli_hedef_dil" not in st.session_state:
+        st.session_state["canli_hedef_dil"] = "en"
+
+    cs_m1, cs_m2, cs_m3 = st.columns([2.2, 2.2, 1.1])
+    with cs_m1:
+        if st.button(
+            "🎙️ Canlı Sohbet (Kamera & Ekran)",
+            use_container_width=True,
+            type="primary" if st.session_state["canli_mod"] == "sohbet" else "secondary",
+            key="btn_cm_sohbet",
+        ):
+            if st.session_state["canli_mod"] != "sohbet":
+                st.session_state["canli_mod"] = "sohbet"
+                st.session_state.pop("canli_ses_token", None)
+                st.rerun()
+    with cs_m2:
+        if st.button(
+            "🌍 Canlı Anlık Tercüman",
+            use_container_width=True,
+            type="primary" if st.session_state["canli_mod"] == "tercume" else "secondary",
+            key="btn_cm_tercume",
+        ):
+            if st.session_state["canli_mod"] != "tercume":
+                st.session_state["canli_mod"] = "tercume"
+                st.session_state.pop("canli_ses_token", None)
+                st.rerun()
+    with cs_m3:
+        if st.button("← Sohbet", use_container_width=True, key="btn_cm_geri"):
+            st.session_state.aktif_ekran = "Sohbet"
+            st.rerun()
+
+    tercume_aktif = (st.session_state["canli_mod"] == "tercume")
+
+    cs_h1, cs_h2, cs_h3 = st.columns([3.0, 2.2, 1.4])
     with cs_h1:
-        st.markdown(
-            """
-            <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:1.9rem; margin-bottom:2px;">
-                🎙️ Canlı Sesli Sohbet <span style="font-size:0.78rem;color:#d97757;font-family:sans-serif;font-weight:600;vertical-align:middle;">GEMINI 3.8 LIVE</span>
-            </h2>
-            """,
-            unsafe_allow_html=True,
-        )
+        if tercume_aktif:
+            st.markdown(
+                """
+                <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:1.75rem; margin-bottom:2px;">
+                    🌍 Canlı Sesli Tercüman <span style="font-size:0.75rem;color:#4ade80;font-family:sans-serif;font-weight:600;vertical-align:middle;">GEMINI 3.5 LIVE TRANSLATE</span>
+                </h2>
+                """,
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                """
+                <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:1.75rem; margin-bottom:2px;">
+                    🎙️ Canlı Ses & Görüşme <span style="font-size:0.75rem;color:#d97757;font-family:sans-serif;font-weight:600;vertical-align:middle;">GEMINI 3.8 LIVE VISION</span>
+                </h2>
+                """,
+                unsafe_allow_html=True,
+            )
     with cs_h2:
-        ses_sec = st.selectbox(
-            "Ses Profili",
-            options=list(SES_PROFILLERI.keys()),
-            format_func=lambda k: SES_PROFILLERI[k],
-            index=list(SES_PROFILLERI.keys()).index(st.session_state.get("canli_ses_profili", "Aoede")),
-            label_visibility="collapsed",
-            key="sel_canli_ses_profili",
-        )
-        if ses_sec != st.session_state.get("canli_ses_profili", "Aoede"):
-            st.session_state["canli_ses_profili"] = ses_sec
-            st.session_state.pop("canli_ses_token", None)
+        if tercume_aktif:
+            dil_kod_liste = list(TERCUME_DILLERI.keys())
+            sec_hd = st.selectbox(
+                "Hedef Dil",
+                options=dil_kod_liste,
+                format_func=lambda k: TERCUME_DILLERI[k],
+                index=dil_kod_liste.index(st.session_state.get("canli_hedef_dil", "en")) if st.session_state.get("canli_hedef_dil", "en") in dil_kod_liste else 0,
+                label_visibility="collapsed",
+                key="sel_canli_hedef_dil",
+            )
+            if sec_hd != st.session_state.get("canli_hedef_dil", "en"):
+                st.session_state["canli_hedef_dil"] = sec_hd
+                st.session_state.pop("canli_ses_token", None)
+                st.rerun()
+        else:
+            ses_sec = st.selectbox(
+                "Ses Profili",
+                options=list(SES_PROFILLERI.keys()),
+                format_func=lambda k: SES_PROFILLERI[k],
+                index=list(SES_PROFILLERI.keys()).index(st.session_state.get("canli_ses_profili", "Aoede")),
+                label_visibility="collapsed",
+                key="sel_canli_ses_profili",
+            )
+            if ses_sec != st.session_state.get("canli_ses_profili", "Aoede"):
+                st.session_state["canli_ses_profili"] = ses_sec
+                st.session_state.pop("canli_ses_token", None)
+                st.rerun()
     with cs_h3:
         if st.button("🔄 Yeni Oturum", use_container_width=True, key="btn_yeni_canli_ses_tok"):
             st.session_state.pop("canli_ses_token", None)
@@ -2289,18 +2425,20 @@ if st.session_state.aktif_ekran == "CanliSes":
 
     # Tek kullanımlık güvenli Ephemeral Token üret (kalıcı API anahtarı tarayıcıya ASLA gitmez!)
     if not st.session_state.get("canli_ses_token"):
-        with st.spinner("Güvenli canlı ses kanalı hazırlanıyor..."):
+        with st.spinner("Güvenli canlı ses & video kanalı hazırlanıyor..."):
             tok_yeni, tok_hata = gemini_live_gecici_token_uret()
             if tok_yeni:
                 st.session_state["canli_ses_token"] = tok_yeni
                 st.session_state["canli_ses_hata"] = ""
+                analitik_kaydet("canli_ses", "gemini-3.5-live-translate" if tercume_aktif else "gemini-3.8-live")
             else:
                 st.session_state["canli_ses_hata"] = tok_hata
 
     if st.session_state.get("canli_ses_token"):
         canli_sistem = (
-            f"Sen Comolokko AI'ın gerçek zamanlı, sıcakkanlı, hızlı ve zeki sesli asistanısın. "
-            f"Konuşma dilinde, doğal, kısa ve akıcı cümlelerle cevap ver (uzun listeler veya markdown sembolleri okuma). "
+            f"Sen Comolokko AI'ın gerçek zamanlı, sıcakkanlı, hızlı ve zeki sesli & görsel asistanısın. "
+            f"Kullanıcı kamera veya ekran paylaşımı açarsa gördüklerini net, somut ve doğal konuşma diliyle yorumla, "
+            f"ekrandaki hatayı/soruyu/nesneyi doğrudan çöz. Uzun listeler veya markdown sembolleri okuma. "
             f"Kullanıcının adı: {aktif_kullanici.get('ad', 'dostum')}. "
             f"DİL KURALI: {aktif_dil_bilgi['ai_talimat']}"
         )
@@ -2315,11 +2453,183 @@ if st.session_state.aktif_ekran == "CanliSes":
             sistem_talimati=canli_sistem,
             ses_adi=st.session_state.get("canli_ses_profili", "Aoede"),
             dil_etiketi=aktif_dil_bilgi["etiket"],
+            tercume_modu=tercume_aktif,
+            hedef_dil_kodu=st.session_state.get("canli_hedef_dil", "en"),
         )
-        components.html(canli_html, height=625, scrolling=False)
+        components.html(canli_html, height=640, scrolling=False)
     else:
         st.error(f"Canlı ses bağlantısı kurulamadı: {st.session_state.get('canli_ses_hata', 'Bilinmeyen hata')}")
-        st.info("Alternatif olarak **Pro Hub → Canlı Sesli Sohbet** sekmesindeki kayıtlı sesli sohbet modunu kullanabilirsin.")
+        st.info("Alternatif olarak **Keşfet → Pro Hub → Canlı Sesli Sohbet** sekmesindeki kayıtlı sesli sohbet modunu kullanabilirsin.")
+    st.stop()
+
+# ==============================================================================
+# 6.95 EKRAN 0.95: HAZIR TEK-TIK GÖREV ŞABLONLARI (KEŞFET)
+# ==============================================================================
+if st.session_state.aktif_ekran == "Sablonlar":
+    st.markdown(
+        """
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+            🧩 Hazır Tek-Tık Görev Şablonları
+        </h2>
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:18px;">
+            Prompt yazmakla uğraşma — bir şablon seç, kısa bilgini yaz ve Comolokko profesyonel sonucu anında üretsin.
+        </p>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    secili_sablon_id = st.session_state.get("secili_sablon_id")
+    if secili_sablon_id:
+        sec_s = next((s for s in GOREV_SABLONLARI if s["id"] == secili_sablon_id), None)
+        if sec_s:
+            with st.container(border=True):
+                st.markdown(f"### {sec_s['ikon']} {sec_s['baslik']}")
+                st.caption(sec_s["aciklama"])
+                sablon_girdi = st.text_area(
+                    "Bilgini veya metnini gir:",
+                    placeholder=sec_s["ipucu"],
+                    height=130,
+                    key=f"ta_sablon_{sec_s['id']}",
+                )
+                sb_c1, sb_c2 = st.columns([3, 1])
+                with sb_c1:
+                    if st.button("🚀 Sohbette Çalıştır", type="primary", use_container_width=True, key="btn_sablon_calistir"):
+                        if not sablon_girdi.strip():
+                            st.warning("Önce kısaca ne istediğini yaz kral!")
+                        else:
+                            tam_prompt = sec_s["sablon"].format(girdi=sablon_girdi.strip())
+                            yeni_id = str(uuid.uuid4())
+                            st.session_state.sohbetler[yeni_id] = {
+                                "baslik": f"{sec_s['ikon']} {sec_s['baslik'][:24]}",
+                                "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
+                                "mesajlar": [],
+                                "klasor": "Projeler",
+                                "sabit": False,
+                            }
+                            st.session_state.aktif_sohbet_id = yeni_id
+                            st.session_state["hizli_girdi"] = tam_prompt
+                            st.session_state.pop("secili_sablon_id", None)
+                            st.session_state.aktif_ekran = "Sohbet"
+                            sohbetleri_kaydet()
+                            st.rerun()
+                with sb_c2:
+                    if st.button("İptal", use_container_width=True, key="btn_sablon_iptal"):
+                        st.session_state.pop("secili_sablon_id", None)
+                        st.rerun()
+
+    for i in range(0, len(GOREV_SABLONLARI), 2):
+        sc1, sc2 = st.columns(2)
+        for col, sab in zip([sc1, sc2], GOREV_SABLONLARI[i:i + 2]):
+            with col:
+                with st.container(border=True):
+                    st.markdown(f"**{sab['ikon']} {sab['baslik']}**")
+                    st.caption(sab["aciklama"])
+                    if st.button("Kullan →", key=f"btn_use_sab_{sab['id']}", use_container_width=True):
+                        st.session_state["secili_sablon_id"] = sab["id"]
+                        st.rerun()
+    st.stop()
+
+# ==============================================================================
+# 6.96 EKRAN 0.96: ARKADAŞLARLA ORTAK SOHBET ODASI (CANLI GRUP ODASI)
+# ==============================================================================
+if st.session_state.aktif_ekran == "GrupOdasi":
+    st.markdown(
+        """
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+            👥 Arkadaşlarla Ortak Sohbet Odası
+        </h2>
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:16px;">
+            Oda aç, linki arkadaşlarına gönder — herkes aynı odada mesajlaşsın ve istediğiniz an <b>Comolokko AI</b>'ı sohbete çağırın!
+        </p>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    aktif_oda_id = st.session_state.get("aktif_oda_id", "")
+    go_c1, go_c2 = st.columns(2)
+    with go_c1:
+        with st.container(border=True):
+            st.markdown("**✨ Yeni Ortak Oda Kur**")
+            yeni_oda_ad = st.text_input("Oda Adı", placeholder="Örn: Oyun Ekibi / Proje Beyin Fırtınası", key="inp_yeni_oda_ad")
+            if st.button("Oda Oluştur", type="primary", use_container_width=True, key="btn_oda_kur"):
+                yeni_o = oda_olustur(yeni_oda_ad or "Comolokko Ortak Odası", aktif_kullanici.get("ad", "Kullanıcı"))
+                if yeni_o:
+                    st.session_state["aktif_oda_id"] = yeni_o["id"]
+                    analitik_kaydet("grup_odasi")
+                    st.toast(f"🎉 Oda oluşturuldu: {yeni_o['id']}")
+                    st.rerun()
+    with go_c2:
+        with st.container(border=True):
+            st.markdown("**🔗 Var Olan Odaya Katıl**")
+            katil_kod = st.text_input("Oda Kodu", value=aktif_oda_id, placeholder="Örn: a1b2c3d4", key="inp_oda_katil")
+            if st.button("Odaya Gir", use_container_width=True, key="btn_oda_gir"):
+                bulunan = oda_yukle(katil_kod)
+                if bulunan:
+                    st.session_state["aktif_oda_id"] = bulunan["id"]
+                    st.rerun()
+                else:
+                    st.error("Bu oda kodu bulunamadı. Kodu kontrol et veya yeni oda kur.")
+
+    aktif_oda_id = st.session_state.get("aktif_oda_id", "")
+    if aktif_oda_id:
+        oda_veri = oda_yukle(aktif_oda_id)
+        if not oda_veri:
+            st.warning("Oda bulunamadı veya silinmiş.")
+        else:
+            st.markdown("---")
+            oh1, oh2, oh3 = st.columns([3.2, 1.3, 1.3])
+            with oh1:
+                st.markdown(f"### 🏠 {oda_veri.get('baslik', 'Ortak Oda')}  `#{oda_veri['id']}`")
+                st.caption(f"Kurucu: {oda_veri.get('kurucu', '-')} • {oda_veri.get('olusturulma', '')} • {len(oda_veri.get('mesajlar', []))} mesaj")
+            with oh2:
+                if st.button("🔄 Mesajları Yenile", use_container_width=True, key="btn_oda_yenile"):
+                    st.rerun()
+            with oh3:
+                if st.button("Odadan Çık", use_container_width=True, key="btn_oda_cik"):
+                    st.session_state.pop("aktif_oda_id", None)
+                    st.query_params.clear()
+                    st.rerun()
+
+            davet_linki = f"https://comolokko-ai.streamlit.app/?oda={oda_veri['id']}"
+            st.code(davet_linki, language="text")
+
+            with st.container(border=True):
+                for om in oda_veri.get("mesajlar", []):
+                    rol = "assistant" if om.get("rol") == "assistant" else "user"
+                    with st.chat_message(rol, avatar="✦" if rol == "assistant" else "👤"):
+                        st.caption(f"**{om.get('yazar', 'Üye')}** • {om.get('saat', '')}")
+                        st.markdown(om.get("metin", ""))
+
+            with st.form("form_oda_mesaj", clear_on_submit=True):
+                oda_msg_in = st.text_input("Odaya mesaj yaz...", placeholder="Mesajını yaz ve Gönder'e bas...")
+                om_c1, om_c2 = st.columns([3, 2])
+                with om_c1:
+                    gonder_oda = st.form_submit_button("💬 Mesaj Gönder", type="primary", use_container_width=True)
+                with om_c2:
+                    ai_cagir = st.form_submit_button("🤖 Gönder & Comolokko'yu Çağır", use_container_width=True)
+
+            if gonder_oda or ai_cagir:
+                if oda_msg_in.strip():
+                    oda_veri = oda_mesaj_ekle(oda_veri["id"], aktif_kullanici.get("ad", "Kullanıcı"), oda_msg_in.strip(), rol="user")
+                if ai_cagir:
+                    with st.spinner("Comolokko AI grup sohbetini okuyup yanıtlıyor..."):
+                        son_msj = (oda_veri or {}).get("mesajlar", [])[-12:]
+                        gecmis_txt = "\n".join(f"{m.get('yazar')}: {m.get('metin')}" for m in son_msj)
+                        ai_cevap = bulut_turbo_chat(
+                            [
+                                {
+                                    "role": "system",
+                                    "content": f"Sen Comolokko AI'sın ve şu an '{oda_veri.get('baslik')}' adlı çok oyunculu arkadaş grubunun ortak sohbet odasındasın. Konuşmadaki kişilere isimleriyle hitap ederek sıcak, zeki, eğlenceli ve yardımcı bir yanıt ver. {aktif_dil_bilgi['ai_talimat']}",
+                                },
+                                {"role": "user", "content": f"ODADAKİ SON MESAJLAR:\n{gecmis_txt}\n\nLütfen gruba yanıt ver:"},
+                            ],
+                            stream=False,
+                            max_tokens=1600,
+                        )
+                        if ai_cevap:
+                            oda_mesaj_ekle(oda_veri["id"], "Comolokko AI", str(ai_cevap), rol="assistant")
+                            analitik_kaydet("grup_odasi", st.session_state.secili_model)
+                st.rerun()
     st.stop()
 
 # ==============================================================================
@@ -2581,6 +2891,7 @@ if st.session_state.aktif_ekran == "Muzik":
                     encoding="utf-8",
                 )
                 mst.update(label=f"Parçan hazır! ({m_motor})", state="complete")
+                analitik_kaydet("muzik", m_motor)
                 if ext == "mp4":
                     st.video(ses_bayt)
                 else:
@@ -2643,6 +2954,7 @@ if st.session_state.aktif_ekran == "DerinArastirma":
                 dr_sonuc = derin_arastirma_raporu_uret(dr_konu, web_ara_fn=webde_ara, llm_fn=bulut_turbo_chat, dil_talimati=aktif_dil_bilgi["ai_talimat"])
                 if dr_sonuc:
                     st.session_state["son_derin_rapor"] = dr_sonuc
+                    analitik_kaydet("arastirma", "Deep Research")
                     drst.update(label=f"Rapor hazır! ({dr_sonuc['kaynak_sayisi']} canlı kaynak tarandı)", state="complete")
                 else:
                     drst.update(label="Rapor üretilemedi, lütfen tekrar dene.", state="error")
@@ -3371,10 +3683,59 @@ if st.session_state.aktif_ekran == "HataPaneli":
 
     is_admin = admin_mi(aktif_kullanici)
     if is_admin:
-        h_tab_admin, h_tab_bildir = st.tabs(["🛠️ Gelen Hata Raporları (Admin)", "📝 Yeni Hata / Öneri Bildir"])
+        h_tab_stats, h_tab_admin, h_tab_bildir = st.tabs(["📊 Canlı İstatistikler (Admin)", "🛠️ Gelen Hata Raporları (Admin)", "📝 Yeni Hata / Öneri Bildir"])
     else:
         h_tab_bildir = st.container()
         h_tab_admin = None
+        h_tab_stats = None
+
+    if h_tab_stats is not None:
+        with h_tab_stats:
+            st_c_top1, st_c_top2 = st.columns([4, 1])
+            with st_c_top1:
+                st.caption("Comolokko AI canlı kullanım, üretim ve model dağılım özeti (Firebase Realtime DB)")
+            with st_c_top2:
+                if st.button("🔄 Yenile", key="btn_admin_stats_yenile", use_container_width=True):
+                    st.rerun()
+
+            an = analitik_ozet_yukle()
+            rap_say = hata_raporlarini_yukle()
+            acik_rap = sum(1 for r in rap_say if r.get("durum", "acik") != "cozuldu")
+
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("👥 Kayıtlı Hesap", an.get("kayitli_hesap", 0))
+            m2.metric("💬 Toplam Mesaj", an.get("toplam_mesaj", 0))
+            m3.metric("🎙️ Canlı Ses / Video", an.get("canli_ses", 0))
+            m4.metric("🔴 Açık Hata", acik_rap)
+
+            m5, m6, m7, m8 = st.columns(4)
+            m5.metric("🎨 Üretilen Görsel", an.get("gorsel", 0))
+            m6.metric("🎬 Üretilen Video", an.get("video", 0))
+            m7.metric("🎵 Müzik & 🔬 Araştır", int(an.get("muzik", 0)) + int(an.get("arastirma", 0)))
+            m8.metric("📄 Belge & 👥 Oda", int(an.get("belge", 0)) + int(an.get("grup_odasi", 0)))
+
+            g_c1, g_c2 = st.columns(2)
+            with g_c1:
+                st.markdown("**📈 Günlük Aktivite (Son 30 Gün)**")
+                gunluk_veri = an.get("gunluk") or {}
+                if gunluk_veri:
+                    import pandas as _pd
+                    df_g = _pd.DataFrame(sorted(gunluk_veri.items()), columns=["Tarih", "İşlem"]).set_index("Tarih")
+                    st.bar_chart(df_g, height=220)
+                else:
+                    st.info("Henüz günlük kullanım verisi birikmedi.")
+            with g_c2:
+                st.markdown("**🧠 En Çok Kullanılan Modeller & Motorlar**")
+                mdl_veri = an.get("modeller") or {}
+                if mdl_veri:
+                    import pandas as _pd
+                    top_m = sorted(mdl_veri.items(), key=lambda x: x[1], reverse=True)[:8]
+                    df_m = _pd.DataFrame(top_m, columns=["Model", "Kullanım"]).set_index("Model")
+                    st.bar_chart(df_m, height=220)
+                else:
+                    st.info("Henüz model kullanım verisi birikmedi.")
+            if an.get("son_guncelleme"):
+                st.caption(f"Son güncelleme: {an['son_guncelleme']}")
 
     with h_tab_bildir:
         with st.container(border=True):
@@ -4862,6 +5223,7 @@ if kullanici_girdisi:
                 if belge_sonuc and belge_sonuc.get("bytes"):
                     hedef_belge_yol = BELGE_KLASORU / belge_sonuc["dosya_adi"]
                     hedef_belge_yol.write_bytes(belge_sonuc["bytes"])
+                    analitik_kaydet("belge", istenen_belge_turu.upper())
                     b_st.update(label=f".{istenen_belge_turu.upper()} belgen hazır ({gecen_sure})", state="complete", expanded=False)
                     aciklama_b = (
                         f"İşte istediğin gerçek **.{istenen_belge_turu.upper()}** belgen hazır kral! "
@@ -5346,5 +5708,6 @@ if kullanici_girdisi:
         "sure": sure_etiketi,
         "adimlar": islem_adimlari
     })
+    analitik_kaydet("toplam_mesaj", st.session_state.secili_model)
     sohbetleri_kaydet()
     st.rerun()
