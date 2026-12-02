@@ -236,12 +236,22 @@ st.markdown("""
             z-index: 25 !important;
         }
     }
-    section[data-testid="stSidebar"] .st-key-sb_arama_kutu input {
+    section[data-testid="stSidebar"] .st-key-sb_arama_kutu {
+        margin-top: 6px !important;
+        margin-bottom: 6px !important;
+    }
+    section[data-testid="stSidebar"] .st-key-sb_arama_kutu [data-baseweb="base-input"],
+    section[data-testid="stSidebar"] .st-key-sb_arama_kutu [data-baseweb="input"] {
         background-color: rgba(255, 255, 255, 0.035) !important;
-        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border: 1px solid rgba(255, 255, 255, 0.09) !important;
         border-radius: 9px !important;
+        box-shadow: none !important;
+    }
+    section[data-testid="stSidebar"] .st-key-sb_arama_kutu input {
+        background-color: transparent !important;
+        border: none !important;
         font-size: 0.8rem !important;
-        padding: 0.35rem 0.65rem !important;
+        padding: 0.36rem 0.65rem !important;
         min-height: 33px !important;
     }
 
@@ -318,7 +328,8 @@ st.markdown("""
         text-transform: uppercase !important;
         letter-spacing: 0.08em !important;
         color: #6c6a65 !important;
-        margin: 14px 0 5px 6px !important;
+        margin: 16px 0 10px 6px !important;
+        display: block !important;
     }
 
     /* Sidebar Marka Başlığı */
