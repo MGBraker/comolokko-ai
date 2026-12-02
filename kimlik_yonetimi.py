@@ -4,10 +4,13 @@ import sys
 import json
 import time
 import hmac
+import smtplib
 import hashlib
 import secrets
+from email.message import EmailMessage
 from pathlib import Path
 from datetime import datetime
+import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from bulut_db import bulut_oku, bulut_yaz
@@ -28,8 +31,334 @@ KORUMALI_ADMIN_EPOSTALAR = {
     "yerel@comolokko.local",
 }
 _UID_GUVENLI_RE = re.compile(r"^[a-zA-Z0-9_-]{4,32}$")
-_EPOSTA_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
+_EPOSTA_RE = re.compile(r"^[a-zA-Z0-9._%+-]{2,64}@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,24}$")
 _GIRIS_DENEMELERI: dict[str, list[float]] = {}
+_KOD_SON_GONDERIM: dict[str, float] = {}
+
+_GECICI_SAHTE_DOMAINLER = {
+    "example.com", "example.org", "example.net", "test.com", "test.org", "deneme.com",
+    "fake.com", "asdf.com", "qwer.com", "invalid.com", "localhost", "local",
+    "mailinator.com", "guerrillamail.com", "guerrillamail.net", "guerrillamail.org",
+    "guerrillamail.biz", "sharklasers.com", "grr.la", "pokemail.net", "spam4.me",
+    "10minutemail.com", "10minutemail.net", "10minutemail.org", "minutemail.com",
+    "tempmail.com", "temp-mail.org", "temp-mail.io", "tempmail.net", "tempmailo.com",
+    "tmpmail.org", "tmpmail.net", "tempail.com", "tempr.email", "mail-temp.com",
+    "yopmail.com", "yopmail.fr", "yopmail.net", "cool.fr.nf", "jetable.fr.nf",
+    "throwawaymail.com", "trashmail.com", "trashmail.net", "trashmail.org",
+    "getnada.com", "nada.email", "dispostable.com", "maildrop.cc", "fakeinbox.com",
+    "mintemail.com", "mohmal.com", "burnermail.io", "mailnesia.com", "inboxbear.com",
+    "getairmail.com", "dropmail.me", "emailondeck.com", "mailcatch.com", "moakt.com",
+    "crazymailing.com", "discard.email", "mailforspam.com", "mytemp.email",
+    "harakirimail.com", "spamgourmet.com", "spambox.us", "mailnull.com",
+    "anonymbox.com", "binkmail.com", "bobmail.info", "deadaddress.com",
+    "e4ward.com", "gishpuppy.com", "incognitomail.com", "jetable.org",
+    "mailexpire.com", "mailmoat.com", "mt2015.com", "nwldx.com", "pookmail.com",
+    "tempinbox.com", "wegwerfmail.de", "wegwerfmail.net", "wegwerfmail.org",
+}
+
+_YAYGIN_DOMAIN_YAZIM_HATALARI = {
+    "gmial.com": "gmail.com",
+    "gamil.com": "gmail.com",
+    "gmal.com": "gmail.com",
+    "gnail.com": "gmail.com",
+    "gmail.co": "gmail.com",
+    "gmail.con": "gmail.com",
+    "gmail.cm": "gmail.com",
+    "hotmal.com": "hotmail.com",
+    "hotmial.com": "hotmail.com",
+    "hotmai.com": "hotmail.com",
+    "outlok.com": "outlook.com",
+    "outllok.com": "outlook.com",
+    "yaho.com": "yahoo.com",
+    "yahooo.com": "yahoo.com",
+    "iclod.com": "icloud.com",
+    "icoud.com": "icloud.com",
+}
+
+
+def _gizli_oku_kimlik(ad: str) -> str:
+    try:
+        v = st.secrets.get(ad, "")
+        if v:
+            return str(v).strip()
+    except Exception:
+        pass
+    return str(os.environ.get(ad, "") or "").strip()
+
+
+def eposta_gonderim_hazir_mi() -> bool:
+    """Gerçek 6 haneli doğrulama e-postası göndermek için Resend API veya SMTP yapılandırılmış mı?"""
+    if _gizli_oku_kimlik("RESEND_API_KEY"):
+        return True
+    if _gizli_oku_kimlik("SMTP_USER") and _gizli_oku_kimlik("SMTP_PASS"):
+        return True
+    return False
+
+
+def _domain_mx_var_mi(domain: str) -> bool | None:
+    """
+    Google & Cloudflare DNS-over-HTTPS üzerinden alan adının gerçek MX (posta alıcı) kaydı olup olmadığını doğrular.
+    True: Gerçek posta sunucusu var • False: Alan adı yok veya posta alamıyor • None: Ağ erişilemedi.
+    """
+    dom = (domain or "").strip().lower()
+    if not dom or "." not in dom:
+        return False
+    # 1. Google DoH
+    try:
+        r = requests.get("https://dns.google/resolve", params={"name": dom, "type": "MX"}, timeout=4)
+        if r.status_code == 200:
+            data = r.json()
+            if data.get("Status") == 3:  # NXDOMAIN (Alan adı hiç yok!)
+                return False
+            ans = data.get("Answer") or []
+            return any(a.get("type") == 15 and str(a.get("data", "")).strip() not in ("", "0 .") for a in ans)
+    except Exception:
+        pass
+    # 2. Cloudflare DoH yedeği
+    try:
+        r = requests.get(
+            "https://cloudflare-dns.com/dns-query",
+            params={"name": dom, "type": "MX"},
+            headers={"Accept": "application/dns-json"},
+            timeout=4,
+        )
+        if r.status_code == 200:
+            data = r.json()
+            if data.get("Status") == 3:
+                return False
+            ans = data.get("Answer") or []
+            return any(a.get("type") == 15 and str(a.get("data", "")).strip() not in ("", "0 .") for a in ans)
+    except Exception:
+        pass
+    return None
+
+
+def eposta_gerceklik_kontrolu(eposta: str) -> tuple[bool, str]:
+    """
+    Katman 1 Doğrulama:
+    1) Sıkı biçim ve yazım hatası kontrolü (gmial.com -> gmail.com uyarısı)
+    2) Tek kullanımlık / geçici / sahte e-posta servisleri engelleyici
+    3) Canlı DNS MX kaydı kontrolü (olmayan alan adlarını anında reddeder!)
+    """
+    ep = (eposta or "").strip().lower()
+    if not _EPOSTA_RE.match(ep) or ".." in ep:
+        return False, "Lütfen geçerli bir e-posta adresi girin."
+    yerel, domain = ep.rsplit("@", 1)
+    if yerel.startswith(".") or yerel.endswith(".") or len(yerel) < 2:
+        return False, "E-posta kullanıcı adı geçersiz görünüyor."
+    if ep in KORUMALI_ADMIN_EPOSTALAR or domain.endswith(".local") or domain.endswith(".invalid"):
+        return False, "Bu e-posta adresi korumalıdır; lütfen Google Hesabıyla Giriş Yap seçeneğini kullanın."
+    if domain in _YAYGIN_DOMAIN_YAZIM_HATALARI:
+        dogru = _YAYGIN_DOMAIN_YAZIM_HATALARI[domain]
+        return False, f"E-posta adresinde yazım hatası görünüyor — `@{dogru}` demek mi istediniz?"
+    if domain in _GECICI_SAHTE_DOMAINLER:
+        return False, "Tek kullanımlık veya sahte e-posta adresleriyle kayıt olunamaz. Lütfen gerçek e-posta adresinizi girin."
+    mx_var = _domain_mx_var_mi(domain)
+    if mx_var is False:
+        return False, f"`@{domain}` alan adına ait geçerli bir e-posta sunucusu bulunamadı. Lütfen gerçek bir e-posta adresi girin."
+    return True, ""
+
+
+def _dogrulama_e_postasi_gonder(hedef_eposta: str, kod: str, ad: str = "") -> tuple[bool, str]:
+    """6 haneli doğrulama kodunu Resend API veya Gmail/SMTP üzerinden gerçek e-posta olarak yollar."""
+    konu = f"Comolokko AI — E-posta Doğrulama Kodun: {kod}"
+    hitap = f"Merhaba {ad}," if ad else "Merhaba,"
+    metin_govde = (
+        f"{hitap}\n\n"
+        f"Comolokko AI hesabını oluşturmak için 6 haneli doğrulama kodun:\n\n"
+        f"    {kod}\n\n"
+        f"Bu kod 10 dakika boyunca geçerlidir. Eğer bu işlemi sen başlatmadıysan bu e-postayı görmezden gelebilirsin.\n\n"
+        f"— Comolokko AI (https://comolokko-ai.streamlit.app)"
+    )
+    html_govde = f"""
+    <div style="font-family:Inter,-apple-system,Segoe UI,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#131312;color:#f3f2ef;border-radius:14px;border:1px solid #2a2a28;">
+      <div style="font-size:18px;font-weight:700;margin-bottom:8px;">✦ Comolokko AI</div>
+      <p style="color:#c8c5bd;font-size:14px;line-height:1.6;">{hitap}<br/>Yeni hesabını doğrulamak için aşağıdaki 6 haneli kodu giriş ekranına gir:</p>
+      <div style="text-align:center;margin:22px 0;padding:16px;background:#1d1d1b;border-radius:12px;border:1px solid #3a3a36;font-size:30px;font-weight:700;letter-spacing:8px;color:#d97757;">
+        {kod}
+      </div>
+      <p style="color:#8e8c85;font-size:12px;">Kod 10 dakika geçerlidir. Bu isteği sen yapmadıysan bu e-postayı silebilirsin.</p>
+    </div>
+    """
+
+    # 1. Resend API (RESEND_API_KEY varsa)
+    resend_key = _gizli_oku_kimlik("RESEND_API_KEY")
+    if resend_key:
+        try:
+            gonderen = _gizli_oku_kimlik("SMTP_FROM") or "Comolokko AI <onboarding@resend.dev>"
+            r = requests.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+                json={"from": gonderen, "to": [hedef_eposta], "subject": konu, "html": html_govde, "text": metin_govde},
+                timeout=12,
+            )
+            if r.status_code in (200, 201):
+                return True, "Doğrulama kodu e-postana gönderildi!"
+            return False, f"E-posta servisi yanıt vermedi (HTTP {r.status_code})."
+        except Exception as e:
+            return False, f"E-posta gönderilemedi: {str(e)[:80]}"
+
+    # 2. SMTP (Gmail App Password / Özel SMTP)
+    smtp_user = _gizli_oku_kimlik("SMTP_USER")
+    smtp_pass = _gizli_oku_kimlik("SMTP_PASS")
+    if smtp_user and smtp_pass:
+        smtp_host = _gizli_oku_kimlik("SMTP_HOST") or "smtp.gmail.com"
+        try:
+            smtp_port = int(_gizli_oku_kimlik("SMTP_PORT") or "587")
+        except ValueError:
+            smtp_port = 587
+        gonderen = _gizli_oku_kimlik("SMTP_FROM") or f"Comolokko AI <{smtp_user}>"
+        try:
+            msg = EmailMessage()
+            msg["Subject"] = konu
+            msg["From"] = gonderen
+            msg["To"] = hedef_eposta
+            msg.set_content(metin_govde)
+            msg.add_alternative(html_govde, subtype="html")
+            if smtp_port == 465:
+                with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=12) as srv:
+                    srv.login(smtp_user, smtp_pass)
+                    srv.send_message(msg)
+            else:
+                with smtplib.SMTP(smtp_host, smtp_port, timeout=12) as srv:
+                    srv.ehlo()
+                    srv.starttls()
+                    srv.ehlo()
+                    srv.login(smtp_user, smtp_pass)
+                    srv.send_message(msg)
+            return True, "Doğrulama kodu e-postana gönderildi!"
+        except Exception as e:
+            return False, f"SMTP e-posta gönderimi başarısız: {str(e)[:90]}"
+
+    return False, "E-posta doğrulama servisi (SMTP / Resend) henüz yapılandırılmamış."
+
+
+def _otp_anahtari(eposta: str) -> str:
+    return "eposta_otp_" + hashlib.sha256(eposta.strip().lower().encode("utf-8")).hexdigest()[:16]
+
+
+def _otp_kod_hashle(eposta: str, kod: str) -> str:
+    return hmac.new(
+        _oturum_anahtari_al(),
+        f"{eposta.strip().lower()}:{kod.strip()}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def kayit_dogrulama_kodu_gonder(ad: str, eposta: str, sifre: str) -> tuple[bool, str]:
+    """
+    1) İsim, şifre, e-posta biçimi, tek kullanımlık domain ve canlı MX kontrolü yapar.
+    2) 6 haneli tek kullanımlık OTP kodu üretip gerçek e-postaya yollar (10 dk geçerli, 60 sn anti-spam).
+    """
+    eposta = (eposta or "").strip().lower()
+    ad = re.sub(r"[<>\"'`]", "", (ad or "").strip())[:40]
+    if len(ad) < 2:
+        return False, "Lütfen en az 2 karakterlik bir isim girin."
+    if len(sifre or "") < 6:
+        return False, "Güvenliğiniz için şifreniz en az 6 karakter olmalıdır."
+
+    gercek_ok, gercek_hata = eposta_gerceklik_kontrolu(eposta)
+    if not gercek_ok:
+        return False, gercek_hata
+
+    db = _kullanicilari_oku()
+    if eposta in db:
+        return False, "Bu e-posta adresiyle zaten bir hesap kayıtlı."
+
+    if not eposta_gonderim_hazir_mi():
+        return False, (
+            "Sahte hesap koruması aktif: E-posta doğrulama kodu servisi (SMTP) henüz tanımlanmadığı için "
+            "yeni hesaplar şu an yalnızca yukarıdaki **Google ile Giriş Yap** butonuyla açılabilir."
+        )
+
+    simdi = time.time()
+    son = _KOD_SON_GONDERIM.get(eposta, 0.0)
+    if simdi - son < 60:
+        kalan = int(60 - (simdi - son))
+        return False, f"Yeni kod istemek için lütfen {kalan} saniye bekleyin."
+
+    kod = f"{secrets.randbelow(900000) + 100000:06d}"
+    ok, msg = _dogrulama_e_postasi_gonder(eposta, kod, ad=ad)
+    if not ok:
+        return False, msg
+
+    _KOD_SON_GONDERIM[eposta] = simdi
+    salt, sifre_hash = _sifre_hashle(sifre)
+    paket = {
+        "ad": ad,
+        "eposta": eposta,
+        "salt": salt,
+        "sifre_hash": sifre_hash,
+        "kod_hash": _otp_kod_hashle(eposta, kod),
+        "bitis": int(simdi) + 600,
+        "deneme": 0,
+    }
+    st.session_state["_bekleyen_eposta_kayit"] = paket
+    try:
+        bulut_yaz(_otp_anahtari(eposta), paket)
+    except Exception:
+        pass
+    return True, f"6 haneli doğrulama kodu **{eposta}** adresine gönderildi (Spam/Gereksiz klasörünü de kontrol et)."
+
+
+def kayit_dogrulama_kodunu_onayla(eposta: str, girilen_kod: str) -> tuple[bool, str, dict | None]:
+    """Kullanıcının girdiği 6 haneli kodu doğrular ve ancak eşleşirse doğrulanmış hesabı oluşturur."""
+    eposta = (eposta or "").strip().lower()
+    kod = re.sub(r"\s+", "", str(girilen_kod or ""))
+    if not re.match(r"^\d{6}$", kod):
+        return False, "Lütfen e-postana gelen 6 haneli sayısal kodu girin.", None
+
+    paket = st.session_state.get("_bekleyen_eposta_kayit")
+    if not isinstance(paket, dict) or paket.get("eposta") != eposta:
+        bulut_p = bulut_oku(_otp_anahtari(eposta))
+        paket = bulut_p if isinstance(bulut_p, dict) else None
+    if not paket:
+        return False, "Doğrulama oturumu bulunamadı veya süresi doldu. Lütfen tekrar kod isteyin.", None
+
+    if int(paket.get("bitis", 0)) < int(time.time()):
+        st.session_state.pop("_bekleyen_eposta_kayit", None)
+        return False, "Doğrulama kodunun süresi doldu (10 dk). Lütfen yeni kod gönderin.", None
+
+    deneme = int(paket.get("deneme", 0))
+    if deneme >= 5:
+        st.session_state.pop("_bekleyen_eposta_kayit", None)
+        return False, "Çok fazla hatalı kod denemesi yapıldı. Lütfen yeni doğrulama kodu isteyin.", None
+
+    beklenen_hash = str(paket.get("kod_hash", ""))
+    gelen_hash = _otp_kod_hashle(eposta, kod)
+    if not beklenen_hash or not hmac.compare_digest(gelen_hash, beklenen_hash):
+        paket["deneme"] = deneme + 1
+        st.session_state["_bekleyen_eposta_kayit"] = paket
+        try:
+            bulut_yaz(_otp_anahtari(eposta), paket)
+        except Exception:
+            pass
+        kalan_hak = max(0, 5 - paket["deneme"])
+        return False, f"Doğrulama kodu hatalı! (Kalan deneme: {kalan_hak})", None
+
+    db = _kullanicilari_oku()
+    if eposta in db:
+        st.session_state.pop("_bekleyen_eposta_kayit", None)
+        return False, "Bu e-posta adresiyle zaten bir hesap kayıtlı.", None
+
+    uid = hashlib.sha256(eposta.encode("utf-8")).hexdigest()[:14]
+    profil = {
+        "uid": uid,
+        "ad": paket.get("ad", "Kullanıcı"),
+        "eposta": eposta,
+        "saglayici": "eposta",
+        "foto": "",
+        "eposta_dogrulandi": True,
+        "olusturma": datetime.now().strftime("%d.%m.%Y %H:%M"),
+    }
+    db[eposta] = {**profil, "salt": paket["salt"], "sifre_hash": paket["sifre_hash"]}
+    _kullanicilari_kaydet(db)
+    st.session_state.pop("_bekleyen_eposta_kayit", None)
+    try:
+        bulut_yaz(_otp_anahtari(eposta), {"kullanildi": True})
+    except Exception:
+        pass
+    return True, "E-postan doğrulandı ve hesabın oluşturuldu!", profil
 
 VERI_KLASORU.mkdir(exist_ok=True)
 HESAPLAR_KLASORU.mkdir(exist_ok=True)
@@ -99,10 +428,9 @@ def kullanici_kayit_ol(ad: str, eposta: str, sifre: str) -> tuple[bool, str, dic
     ad = re.sub(r"[<>\"'`]", "", ad.strip())[:40]
     if len(ad) < 2:
         return False, "Lütfen en az 2 karakterlik bir isim girin.", None
-    if not _EPOSTA_RE.match(eposta):
-        return False, "Lütfen geçerli bir e-posta adresi girin.", None
-    if eposta in KORUMALI_ADMIN_EPOSTALAR or eposta.endswith(".local"):
-        return False, "Bu e-posta adresi korumalıdır; lütfen yalnızca Google Hesabıyla Giriş Yap seçeneğini kullanın.", None
+    gercek_ok, gercek_hata = eposta_gerceklik_kontrolu(eposta)
+    if not gercek_ok:
+        return False, gercek_hata, None
     if len(sifre) < 6:
         return False, "Güvenliğiniz için şifreniz en az 6 karakter olmalıdır.", None
 
@@ -660,19 +988,47 @@ def giris_ekranini_goster():
                         st.error(mesaj)
 
             with tab_kayit:
-                with st.form("form_eposta_kayit", clear_on_submit=False):
-                    k_ad = st.text_input("Adın / Kullanıcı Adın", placeholder="Örn: Eray")
-                    k_eposta = st.text_input("E-posta", placeholder="ornek@gmail.com")
-                    k_sifre = st.text_input("Şifre (en az 6 karakter)", type="password", placeholder="••••••")
-                    k_ok = st.form_submit_button("Kayıt Ol ve Başla", use_container_width=True)
-                if k_ok:
-                    basarili, mesaj, profil = kullanici_kayit_ol(k_ad, k_eposta, k_sifre)
-                    if basarili and profil:
-                        oturumu_kalici_yap(profil)
-                        st.toast(f"Hesabın hazır, hoş geldin {profil['ad']}!")
+                bekleyen_k = st.session_state.get("_bekleyen_eposta_kayit")
+                mail_hazir = eposta_gonderim_hazir_mi()
+
+                if not mail_hazir:
+                    st.info(
+                        "🔒 **E-posta Doğrulama Koruması Aktif**\n\n"
+                        "Olmayan veya sahte e-postalarla kayıt olunmasını engellemek için yeni hesaplar yalnızca "
+                        "**doğrulanmış e-posta** ile açılır.\n\n"
+                        "Hemen başlamak için yukarıdaki **Google ile Giriş Yap** butonunu kullanabilirsin."
+                    )
+                elif isinstance(bekleyen_k, dict) and bekleyen_k.get("eposta"):
+                    hedef_ep = bekleyen_k["eposta"]
+                    st.success(f"📧 **{hedef_ep}** adresine 6 haneli doğrulama kodu gönderildi.")
+                    st.caption("Kodu gelen kutunda göremezsen Spam / Gereksiz klasörünü kontrol et.")
+                    with st.form("form_eposta_otp_onay", clear_on_submit=False):
+                        otp_in = st.text_input("6 Haneli Doğrulama Kodu", placeholder="Örn: 482915", max_chars=6)
+                        otp_ok = st.form_submit_button("✅ Doğrula ve Hesabı Oluştur", type="primary", use_container_width=True)
+                    if otp_ok:
+                        basarili, mesaj, profil = kayit_dogrulama_kodunu_onayla(hedef_ep, otp_in)
+                        if basarili and profil:
+                            oturumu_kalici_yap(profil)
+                            st.toast(f"E-postan doğrulandı, hoş geldin {profil['ad']}!")
+                            st.rerun()
+                        else:
+                            st.error(mesaj)
+                    if st.button("← Farklı E-posta Gir / İptal", use_container_width=True, key="btn_otp_iptal"):
+                        st.session_state.pop("_bekleyen_eposta_kayit", None)
                         st.rerun()
-                    else:
-                        st.error(mesaj)
+                else:
+                    with st.form("form_eposta_kayit", clear_on_submit=False):
+                        k_ad = st.text_input("Adın / Kullanıcı Adın", placeholder="Örn: Eray")
+                        k_eposta = st.text_input("Gerçek E-posta Adresin", placeholder="ornek@gmail.com")
+                        k_sifre = st.text_input("Şifre (en az 6 karakter)", type="password", placeholder="••••••")
+                        k_ok = st.form_submit_button("📧 Doğrulama Kodu Gönder", type="primary", use_container_width=True)
+                    if k_ok:
+                        basarili, mesaj = kayit_dogrulama_kodu_gonder(k_ad, k_eposta, k_sifre)
+                        if basarili:
+                            st.toast("📧 Doğrulama kodu gönderildi!")
+                            st.rerun()
+                        else:
+                            st.error(mesaj)
 
             if yerel_ortamda_mi():
                 st.markdown('<div class="login-divider">bilgisayarında hızlı erişim</div>', unsafe_allow_html=True)
