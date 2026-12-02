@@ -3165,23 +3165,56 @@ st.markdown(
             background: linear-gradient(135deg, rgba({aktif_palet["accent_rgb"]}, 0.32), rgba({aktif_palet["accent_rgb"]}, 0.14)) !important;
             border-color: rgba({aktif_palet["accent_rgb"]}, 0.68) !important;
         }}
-        section[data-testid="stSidebar"] .st-key-sb_studyo_kesfet .stButton > button,
-        .main .stButton > button:not([kind="primary"]),
-        [data-testid="stMain"] .stButton > button:not([kind="primary"]) {{
+        section[data-testid="stSidebar"] .st-key-sb_studyo_kesfet .stButton button,
+        .main .stButton button:not([kind="primary"]),
+        [data-testid="stMain"] .stButton button:not([kind="primary"]) {{
             background-color: {aktif_palet["surface"]} !important;
             border: 1px solid {aktif_palet["border"]} !important;
         }}
-        section[data-testid="stSidebar"] .st-key-sb_studyo_kesfet .stButton > button:hover,
-        .main .stButton > button:not([kind="primary"]):hover,
-        [data-testid="stMain"] .stButton > button:not([kind="primary"]):hover {{
+        section[data-testid="stSidebar"] .st-key-sb_studyo_kesfet .stButton button:hover,
+        .main .stButton button:not([kind="primary"]):hover,
+        [data-testid="stMain"] .stButton button:not([kind="primary"]):hover {{
             background-color: {aktif_palet["surface_hover"]} !important;
             border-color: rgba({aktif_palet["accent_rgb"]}, 0.52) !important;
         }}
-        .main .stButton > button[kind="primary"],
-        [data-testid="stMain"] .stButton > button[kind="primary"] {{
+        .main .stButton button[kind="primary"],
+        [data-testid="stMain"] .stButton button[kind="primary"],
+        [data-testid="stMain"] button[data-testid="stBaseButton-primary"],
+        [data-testid="stMain"] button[data-testid="stBaseButton-primaryFormSubmit"] {{
             background-color: {aktif_palet["accent"]} !important;
             border-color: {aktif_palet["accent"]} !important;
             color: {aktif_palet["accent_btn_fg"]} !important;
+            font-weight: 600 !important;
+        }}
+        [data-testid="stMain"] button[data-testid="stBaseButton-primary"] svg,
+        [data-testid="stMain"] button[data-testid="stBaseButton-primary"] span {{
+            color: {aktif_palet["accent_btn_fg"]} !important;
+        }}
+        /* Sekmeler (stTabs) ve form inputları aktif temaya birebir uysun */
+        [data-testid="stMain"] button[role="tab"][aria-selected="true"] {{
+            color: {aktif_palet["accent_light"]} !important;
+        }}
+        [data-testid="stMain"] [data-baseweb="tab-highlight"] {{
+            background-color: {aktif_palet["accent"]} !important;
+        }}
+        [data-testid="stMain"] [data-baseweb="base-input"],
+        [data-testid="stMain"] [data-baseweb="textarea"],
+        [data-testid="stMain"] [data-baseweb="select"] > div {{
+            background-color: {aktif_palet["surface"]} !important;
+            border-color: {aktif_palet["border"]} !important;
+        }}
+        [data-testid="stMain"] [data-baseweb="base-input"]:focus-within,
+        [data-testid="stMain"] [data-baseweb="textarea"]:focus-within,
+        [data-testid="stMain"] [data-baseweb="select"] > div:focus-within {{
+            border-color: rgba({aktif_palet["accent_rgb"]}, 0.6) !important;
+        }}
+        /* Stüdyo & Ayarlar kart iç boşluklarını ferahlat */
+        [data-testid="stMain"] [data-testid="stVerticalBlockBorderWrapper"] {{
+            border-color: {aktif_palet["border"]} !important;
+            border-radius: 14px !important;
+        }}
+        .comolokko-hub-bar {{
+            margin-bottom: 14px !important;
         }}
 
         /* Alt Mesaj Çubuğu (stBottom + iç container'lar) — keskin şerit tamamen kaldırıldı! */
@@ -3294,7 +3327,7 @@ if st.session_state.aktif_ekran in [x[0] for x in _STUDYO_LIST]:
         if st.button("← Sohbet", key="hub_st_back", use_container_width=True):
             st.session_state.aktif_ekran = "Sohbet"
             st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
+    st.markdown("</div><div style='height:12px;'></div>", unsafe_allow_html=True)
 
 elif st.session_state.aktif_ekran in [x[0] for x in _KESFET_LIST]:
     st.session_state["son_kesfet_ekran"] = st.session_state.aktif_ekran
@@ -3319,99 +3352,89 @@ if st.session_state.aktif_ekran == "Ayarlar":
     with ay_h1:
         st.markdown(
             """
-            <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
-                ⚙️ Ayarlar & Tercihler
+            <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:1.95rem; margin-bottom:4px;">
+                ⚙️ Ayarlar
             </h2>
-            <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:14px;">
-                Dil, tema, yapay zeka motoru, ses profili, özel talimatlar, API anahtarları ve hesap verilerini tek yerden yönet. Tüm tercihlerin hesabına kalıcı kaydedilir.
+            <p style="color:#8e8c85; font-size:0.88rem; margin-bottom:16px;">
+                Tüm tercihlerin hesabına otomatik kaydedilir.
             </p>
             """,
             unsafe_allow_html=True,
         )
     with ay_h2:
-        st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+        st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
         if st.button("← Sohbete Dön", use_container_width=True, key="btn_ayarlar_geri"):
             st.session_state.aktif_ekran = "Sohbet"
             st.rerun()
 
     tab_genel, tab_ai, tab_api, tab_hesap = st.tabs([
-        "🌐 Dil & Görünüm",
+        "🌐 Genel & Görünüm",
         "🧠 Yapay Zeka & Ses",
-        "🔑 API & Sistem Durumu",
-        "👤 Hesap & Veri Yönetimi",
+        "🔑 Sistem & API",
+        "👤 Hesap & Veri",
     ])
 
-    # ── TAB 1: DİL, TEMA, MOD & KLASÖR ──────────────────────────────────────
+    # ── TAB 1: DİL, TEMA, MOD & KLASÖR (SADE 2x2 KART) ──────────────────────
     with tab_genel:
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
         with st.container(border=True):
-            st.markdown("#### 🌐 Arayüz & Yapay Zeka Dili")
-            st.caption("Seçtiğin dil tüm arayüzü, yapay zeka yanıtlarını, sesli okumayı ve canlı sesli sohbeti anında günceller.")
-            dil_kodlari = list(DIL_SECENEKLERI.keys())
-            d_cols = st.columns(4)
-            for idx_d, dk in enumerate(dil_kodlari):
-                with d_cols[idx_d % 4]:
-                    secili_mi = (dk == aktif_dil)
-                    if st.button(
-                        DIL_SECENEKLERI[dk]["etiket"],
-                        key=f"ay_dil_btn_{dk}",
-                        use_container_width=True,
-                        type="primary" if secili_mi else "secondary",
-                    ):
-                        st.session_state.arayuz_dili = dk
-                        kullanici_ayarlarini_kaydet()
-                        canli_log_ekle("🌐", f"Dil değiştirildi: {DIL_SECENEKLERI[dk]['ad']}")
-                        st.toast(f"🌐 Dil güncellendi: {DIL_SECENEKLERI[dk]['etiket']}")
-                        st.rerun()
+            st.markdown("##### Görünüm & Dil")
+            st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
+            g_r1_c1, g_r1_c2 = st.columns(2, gap="large")
+            with g_r1_c1:
+                dil_kodlari = list(DIL_SECENEKLERI.keys())
+                sec_dil_ay = st.selectbox(
+                    "🌐 Arayüz & Yapay Zeka Dili",
+                    options=dil_kodlari,
+                    index=dil_kodlari.index(aktif_dil) if aktif_dil in dil_kodlari else 0,
+                    format_func=lambda dk: DIL_SECENEKLERI[dk]["etiket"],
+                    key="ay_dil_secici",
+                )
+                if sec_dil_ay != aktif_dil:
+                    st.session_state.arayuz_dili = sec_dil_ay
+                    kullanici_ayarlarini_kaydet()
+                    canli_log_ekle("🌐", f"Dil değiştirildi: {DIL_SECENEKLERI[sec_dil_ay]['ad']}")
+                    st.toast(f"🌐 Dil güncellendi: {DIL_SECENEKLERI[sec_dil_ay]['etiket']}")
+                    st.rerun()
 
-        with st.container(border=True):
-            st.markdown("#### 🎨 Görsel & Uygulama Teması")
-            st.caption("Hem uygulamanın atmosferini hem de ürettiğin görsellerin varsayılan sanat tarzını belirler.")
-            TEMA_ACIKLAMALAR = {
-                "Sinematik & Gerçekçi": ("#d97757", "Sıcak Terracotta & Claude karanlık atmosfer"),
-                "Cyberpunk": ("#06b6d4", "Neon Cyan & gece siber şehir enerjisi"),
-                "Anime & Manga": ("#ec4899", "Canlı pembe & yumuşak mor vurgu"),
-                "3D Render": ("#6366f1", "Modern indigo & stüdyo 3D derinlik"),
-                "Yağlı Boya Tablo": ("#f59e0b", "Altın kehribar & sıcak klasik tonlar"),
-            }
-            GORSEL_STILLERI = list(TEMA_ACIKLAMALAR.keys())
-            t_cols = st.columns(3)
-            for idx_t, stil_ad in enumerate(GORSEL_STILLERI):
-                renk_hex, acik_txt = TEMA_ACIKLAMALAR[stil_ad]
-                with t_cols[idx_t % 3]:
-                    st.markdown(
-                        f"<div style='height:5px;border-radius:6px;background:{renk_hex};margin-bottom:5px;opacity:{'1' if st.session_state.gorsel_stili == stil_ad else '0.35'};'></div>",
-                        unsafe_allow_html=True,
-                    )
-                    if st.button(
-                        stil_ad,
-                        key=f"ay_tema_btn_{idx_t}",
-                        use_container_width=True,
-                        type="primary" if st.session_state.gorsel_stili == stil_ad else "secondary",
-                        help=acik_txt,
-                    ):
-                        st.session_state.gorsel_stili = stil_ad
-                        kullanici_ayarlarini_kaydet()
-                        canli_log_ekle("🎨", f"Tema değiştirildi: {stil_ad}")
-                        st.toast(f"🎨 Tema uygulandı: {stil_ad}")
-                        st.rerun()
+            with g_r1_c2:
+                TEMA_ETIKETLER = {
+                    "Sinematik & Gerçekçi": "🟠 Sinematik & Gerçekçi",
+                    "Cyberpunk": "🩵 Cyberpunk (Neon)",
+                    "Anime & Manga": "🌸 Anime & Manga",
+                    "3D Render": "🟣 3D Render (İndigo)",
+                    "Yağlı Boya Tablo": "🟡 Yağlı Boya (Altın)",
+                }
+                GORSEL_STILLERI = list(TEMA_ETIKETLER.keys())
+                sec_tema_ay = st.selectbox(
+                    "🎨 Uygulama & Görsel Teması",
+                    options=GORSEL_STILLERI,
+                    index=GORSEL_STILLERI.index(st.session_state.gorsel_stili) if st.session_state.gorsel_stili in GORSEL_STILLERI else 0,
+                    format_func=lambda s: TEMA_ETIKETLER.get(s, s),
+                    key="ay_tema_secici",
+                )
+                if sec_tema_ay != st.session_state.gorsel_stili:
+                    st.session_state.gorsel_stili = sec_tema_ay
+                    kullanici_ayarlarini_kaydet()
+                    canli_log_ekle("🎨", f"Tema değiştirildi: {sec_tema_ay}")
+                    st.toast(f"🎨 Tema uygulandı: {sec_tema_ay}")
+                    st.rerun()
 
-        g_c1, g_c2 = st.columns(2)
-        with g_c1:
-            with st.container(border=True):
-                st.markdown("#### ⚡ Varsayılan Çalışma Modu")
+            st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
+            g_r2_c1, g_r2_c2 = st.columns(2, gap="large")
+            with g_r2_c1:
                 _mod_listesi = ["Sohbet", "Spark", "Öğrenci", "Kodlayıcı"]
                 _mod_etiketler = {
-                    "Sohbet": f"💬 {t('mod_sohbet', aktif_dil)} — Dengeli günlük asistan",
-                    "Spark": f"⚡ {t('mod_spark', aktif_dil)} — Hızlı & yaratıcı fikirler",
-                    "Öğrenci": f"🎓 {t('mod_ogrenci', aktif_dil)} — Ders & sınav öğretmeni",
-                    "Kodlayıcı": f"💻 {t('mod_kod', aktif_dil)} — Kıdemli yazılım mühendisi",
+                    "Sohbet": f"💬 {t('mod_sohbet', aktif_dil)} — Dengeli asistan",
+                    "Spark": f"⚡ {t('mod_spark', aktif_dil)} — Hızlı & yaratıcı",
+                    "Öğrenci": f"🎓 {t('mod_ogrenci', aktif_dil)} — Ders & sınav koçu",
+                    "Kodlayıcı": f"💻 {t('mod_kod', aktif_dil)} — Yazılım mühendisi",
                 }
                 secilen_mod = st.selectbox(
-                    "Çalışma Modu",
+                    "⚡ Varsayılan Çalışma Modu",
                     options=_mod_listesi,
                     index=_mod_listesi.index(st.session_state.sohbet_modu) if st.session_state.sohbet_modu in _mod_listesi else 0,
                     format_func=lambda m: _mod_etiketler.get(m, m),
-                    label_visibility="collapsed",
                     key="ay_mod_secici",
                 )
                 if secilen_mod != st.session_state.sohbet_modu:
@@ -3419,19 +3442,22 @@ if st.session_state.aktif_ekran == "Ayarlar":
                     kullanici_ayarlarini_kaydet()
                     st.toast(f"Mod güncellendi: {secilen_mod}")
                     st.rerun()
-        with g_c2:
-            with st.container(border=True):
-                st.markdown("#### 📁 Sol Menü Klasör Filtresi")
+
+            with g_r2_c2:
                 _kf_sec = st.selectbox(
-                    "Klasör Filtresi",
+                    "📁 Sol Menü Klasör Filtresi",
                     options=["Tümü"] + SOHBET_KLASORLERI,
                     index=(["Tümü"] + SOHBET_KLASORLERI).index(st.session_state.aktif_klasor_filtre) if st.session_state.aktif_klasor_filtre in (["Tümü"] + SOHBET_KLASORLERI) else 0,
-                    label_visibility="collapsed",
                     key="ay_klasor_filtre",
                 )
                 if _kf_sec != st.session_state.aktif_klasor_filtre:
                     st.session_state.aktif_klasor_filtre = _kf_sec
                     st.rerun()
+
+            st.markdown(
+                f"<div style='height:4px;border-radius:99px;margin-top:14px;background:{aktif_palet['orb_grad']};opacity:0.75;'></div>",
+                unsafe_allow_html=True,
+            )
 
     # ── TAB 2: YAPAY ZEKA, MODEL, CANLI SES & ÖZEL TALİMATLAR ───────────────
     with tab_ai:
@@ -4113,14 +4139,16 @@ if st.session_state.aktif_ekran == "Resimler":
     ])
 
     with g_tab1:
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
         with st.container(border=True):
-            col_p, col_s, col_o, col_b = st.columns([3.6, 1.8, 1.3, 1.4])
-            with col_p:
-                yeni_gorsel_istegi = st.text_input(
-                    "Sahne Açıklaması",
-                    value=st.session_state.pop("gorsel_ilham_secimi", ""),
-                    placeholder=kisisel_oneri["gorsel_placeholder"]
-                )
+            yeni_gorsel_istegi = st.text_area(
+                "Sahne Açıklaması",
+                value=st.session_state.pop("gorsel_ilham_secimi", ""),
+                placeholder=kisisel_oneri["gorsel_placeholder"],
+                height=84,
+            )
+            st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
+            col_s, col_o, col_b = st.columns([2.4, 1.3, 1.6], gap="medium")
             with col_s:
                 GORSEL_STILLERI_STUDYO = ["Sinematik & Gerçekçi", "Cyberpunk", "Anime & Manga", "3D Render", "Yağlı Boya Tablo"]
                 idx_st = GORSEL_STILLERI_STUDYO.index(st.session_state.gorsel_stili) if st.session_state.gorsel_stili in GORSEL_STILLERI_STUDYO else 0
@@ -4131,6 +4159,7 @@ if st.session_state.aktif_ekran == "Resimler":
                 )
                 if secili_stil != st.session_state.gorsel_stili:
                     st.session_state.gorsel_stili = secili_stil
+                    kullanici_ayarlarini_kaydet()
                     st.rerun()
             with col_o:
                 oran_secim = st.selectbox("Oran", ["1:1", "16:9", "9:16"], index=0)
@@ -4158,19 +4187,19 @@ if st.session_state.aktif_ekran == "Resimler":
                         status.update(label="Görsel servisine şu an ulaşılamadı.", state="error")
 
     with g_tab2:
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
         with st.container(border=True):
-            st.caption("Mevcut bir fotoğrafı yükle ve tam olarak neyi değiştirmek istediğini yaz — FLUX.1 Kontext / Qwen-Image-Edit ile orijinal görüntüyü koruyarak düzenler!")
+            st.caption("Bir görsel yükle ve neyi değiştirmek istediğini yaz — orijinal görüntüyü koruyarak düzenler.")
             up_edit_foto = st.file_uploader("Düzenlenecek Görsel", type=["png", "jpg", "jpeg", "webp"], key="up_gorsel_duzenle")
-            ec1, ec2 = st.columns([3.8, 1.4])
-            with ec1:
-                edit_tarifi = st.text_input(
-                    "Ne değiştirilsin?",
-                    placeholder="Örn: Arka planı kar yağışlı İstanbul yap / Kediye güneş gözlüğü ekle / Kıyafeti kırmızı yap...",
-                    key="inp_gorsel_duzenle",
-                )
-            with ec2:
-                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
-                edit_btn = st.button("Düzenle", icon=":material/auto_fix_high:", type="primary", use_container_width=True, key="btn_gorsel_duzenle_go")
+            edit_tarifi = st.text_area(
+                "Ne değiştirilsin?",
+                placeholder="Örn: Arka planı kar yağışlı İstanbul yap / Kediye güneş gözlüğü ekle / Kıyafeti kırmızı yap...",
+                height=76,
+                key="inp_gorsel_duzenle",
+            )
+            _, ec_btn = st.columns([3.4, 1.6])
+            with ec_btn:
+                edit_btn = st.button("Görseli Düzenle", icon=":material/auto_fix_high:", type="primary", use_container_width=True, key="btn_gorsel_duzenle_go")
             if up_edit_foto is not None:
                 kaynak_edit_img = Image.open(up_edit_foto).convert("RGB")
                 st.image(kaynak_edit_img, width=260, caption="Orijinal görsel")
@@ -4187,16 +4216,17 @@ if st.session_state.aktif_ekran == "Resimler":
                             dst_e.update(label="Görsel düzenleme servisine ulaşılamadı.", state="error")
 
     with g_tab3:
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
         with st.container(border=True):
-            st.caption("Kendi fotoğrafını veya herhangi bir görseli yükle — Gemini Vision ile analiz edip istediğin stile veya arka plana dönüştürelim!")
+            st.caption("Fotoğrafını yükle — istediğin sanat stiline veya yeni bir atmosfere dönüştürelim.")
             yuklenen_don_foto = st.file_uploader("Dönüştürülecek Fotoğraf", type=["png", "jpg", "jpeg", "webp"], key="up_foto_donustur")
-            dc1, dc2, dc3 = st.columns([3.5, 1.8, 1.5])
-            with dc1:
-                donusum_tarifi = st.text_input(
-                    "Nasıl dönüştürülsün?",
-                    placeholder="Örn: Beni cyberpunk karakter yap, neon yağmurlu Tokyo arka planı...",
-                    key="inp_foto_donusum"
-                )
+            donusum_tarifi = st.text_area(
+                "Nasıl dönüştürülsün?",
+                placeholder="Örn: Beni cyberpunk karakter yap, neon yağmurlu Tokyo arka planı...",
+                height=76,
+                key="inp_foto_donusum"
+            )
+            dc2, dc3 = st.columns([2.6, 1.6], gap="medium")
             with dc2:
                 don_stil = st.selectbox(
                     "Hedef Stil",
@@ -4205,7 +4235,7 @@ if st.session_state.aktif_ekran == "Resimler":
                 )
             with dc3:
                 st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
-                don_btn = st.button("Dönüştür", icon=":material/auto_fix_high:", type="primary", use_container_width=True, key="btn_foto_don_go")
+                don_btn = st.button("Stil Dönüştür", icon=":material/auto_fix_high:", type="primary", use_container_width=True, key="btn_foto_don_go")
 
             if yuklenen_don_foto is not None:
                 kaynak_d_img = Image.open(yuklenen_don_foto).convert("RGB")
@@ -4225,12 +4255,14 @@ if st.session_state.aktif_ekran == "Resimler":
                         else:
                             dst.update(label="Görsel servisine ulaşılamadı.", state="error")
 
-    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='height:22px;'></div>", unsafe_allow_html=True)
     gorsel_dosyalari = sorted(GORSEL_KLASORU.glob("*.png"), key=os.path.getmtime, reverse=True)
     if not gorsel_dosyalari:
         st.info("Henüz kaydedilmiş bir görsel bulunmuyor. Yukarıdan ilk görselini üretebilirsin.")
     else:
-        cols = st.columns(3)
+        st.markdown(f"#### 🖼️ Galerin ({len(gorsel_dosyalari)})")
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
+        cols = st.columns(3, gap="medium")
         for idx, g_yol in enumerate(gorsel_dosyalari):
             meta_yol = GORSEL_KLASORU / f"{g_yol.name}.json"
             prompt_bilgi = g_yol.name
@@ -4295,16 +4327,21 @@ if st.session_state.aktif_ekran == "Muzik":
         unsafe_allow_html=True,
     )
     with st.container(border=True):
-        mc1, mc2, mc3, mc4 = st.columns([3.4, 1.8, 1.0, 1.3])
-        with mc1:
-            m_tarif = st.text_input("Müzik / Ses / Solo Tarifi", placeholder="Örn: Fırtınanın ortasında elektro gitar solosu / Yağmurlu gece lo-fi...", key="inp_muzik_tarif")
+        m_tarif = st.text_area(
+            "Müzik / Ses / Solo Tarifi",
+            placeholder="Örn: Fırtınanın ortasında duygusal elektro gitar solosu / Yağmurlu gece lo-fi piyano...",
+            height=78,
+            key="inp_muzik_tarif",
+        )
+        st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
+        mc2, mc3, mc4 = st.columns([2.4, 1.2, 1.5], gap="medium")
         with mc2:
             m_tur = st.selectbox("Tür / Atmosfer", list(MUZIK_TURLERI.keys()), index=0, key="sel_muzik_tur")
         with mc3:
             m_sure = st.selectbox("Süre", [10, 15, 20, 25, 30], index=1, format_func=lambda s: f"{s} sn", key="sel_muzik_sure")
         with mc4:
             st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
-            m_uret_btn = st.button("Üret", icon=":material/music_note:", type="primary", use_container_width=True, key="btn_muzik_uret")
+            m_uret_btn = st.button("Müzik Üret", icon=":material/music_note:", type="primary", use_container_width=True, key="btn_muzik_uret")
         if m_uret_btn:
             with st.status("AI Müzik Motoru Çalışıyor (TangoFlux 44.1kHz AI → Lyria 3 → DiffRhythm)...", expanded=True) as mst:
                 ses_bayt, ext, m_motor = muzik_uret(m_tarif or m_tur, tur_adi=m_tur, sure_sn=m_sure, llm_fn=bulut_turbo_chat)
@@ -4376,11 +4413,14 @@ if st.session_state.aktif_ekran == "DerinArastirma":
         unsafe_allow_html=True,
     )
     with st.container(border=True):
-        dr1, dr2 = st.columns([4.2, 1.4])
-        with dr1:
-            dr_konu = st.text_input("Araştırma Konusu", placeholder="Örn: 2026 yılında kuantum bilgisayarların kriptografiye etkileri ve Türkiye'deki çalışmalar...", key="inp_dr_konu")
+        dr_konu = st.text_area(
+            "Araştırma Konusu",
+            placeholder="Örn: 2026 yılında kuantum bilgisayarların kriptografiye etkileri ve Türkiye'deki çalışmalar...",
+            height=78,
+            key="inp_dr_konu",
+        )
+        _, dr2 = st.columns([3.4, 1.6])
         with dr2:
-            st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
             dr_btn = st.button("Araştırmayı Başlat", icon=":material/travel_explore:", type="primary", use_container_width=True, key="btn_dr_go")
         if dr_btn and dr_konu.strip():
             with st.status("Derin Araştırma Motoru Çalışıyor (Çoklu Web Taraması + Gemini 3 Flash)...", expanded=True) as drst:
@@ -4693,16 +4733,18 @@ if st.session_state.aktif_ekran == "Videolar":
     v_tab1, v_tab2 = st.tabs(["Metinden Video Üret (Text-to-Video)", "Görselden Video Üret (Image-to-Video)"])
 
     with v_tab1:
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
         with st.container(border=True):
-            vc1, vc2, vc3 = st.columns([4.2, 1.3, 1.5])
-            with vc1:
-                v_prompt = st.text_input(
-                    "Video Sahnesi (Türkçe)",
-                    placeholder=kisisel_oneri["video_placeholder"],
-                    key="vid_t2v_prompt"
-                )
+            v_prompt = st.text_area(
+                "Video Sahnesi (Türkçe)",
+                placeholder=kisisel_oneri["video_placeholder"],
+                height=84,
+                key="vid_t2v_prompt",
+            )
+            st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
+            vc2, _, vc3 = st.columns([1.8, 1.6, 1.6], gap="medium")
             with vc2:
-                v_sure = st.selectbox("Süre", [3, 4, 5, 6], index=1, format_func=lambda x: f"{x} saniye", key="vid_t2v_sure")
+                v_sure = st.selectbox("Video Süresi", [3, 4, 5, 6], index=1, format_func=lambda x: f"{x} saniye", key="vid_t2v_sure")
             with vc3:
                 st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
                 v_uret_btn = st.button("Video Üret", icon=":material/movie:", type="primary", use_container_width=True, key="btn_t2v_go")
