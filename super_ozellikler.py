@@ -54,8 +54,22 @@ def _guvenli_dis_url_mi(url: str) -> bool:
 
 
 def _canvas_html_guvenli_temizle(kod: str) -> str:
-    """Canvas önizleme HTML'inin üst Streamlit penceresine (window.parent/top) veya çerezlere erişmesini engeller."""
-    temiz = re.sub(r"\b(?:window\s*\.\s*)?(?:parent|top)\b", "window", kod, flags=re.IGNORECASE)
+    """
+    Canvas önizleme HTML'inin yalnızca üst Streamlit penceresine (window.parent / window.top / top.location)
+    veya çerezlere erişmesini engeller. CSS `top:`, `margin-top:`, `style.top` ve `rect.top` ASLA bozulmaz!
+    """
+    temiz = re.sub(
+        r"\b(?:window|self|globalThis)\s*\.\s*(?:parent|top)\b",
+        "window",
+        kod,
+        flags=re.IGNORECASE,
+    )
+    temiz = re.sub(
+        r"(?<![.\-\w])(?:parent|top)\s*\.\s*(?:document|window|location|localStorage|sessionStorage|postMessage)\b",
+        "window.undefined_blocked",
+        temiz,
+        flags=re.IGNORECASE,
+    )
     temiz = re.sub(r"\bdocument\s*\.\s*cookie\b", "''", temiz, flags=re.IGNORECASE)
     return temiz
 

@@ -5094,17 +5094,38 @@ if kullanici_girdisi:
                 "\n\n[DERİN DÜŞÜNME MODU AKTİF]: Problemi yüzeysel geçme; mantık adımlarını, olası kenar durumları, "
                 "karşılaştırmalı artı/eksileri ve kesin doğrulamayı eksiksiz ve yapılandırılmış şekilde sun."
             )
-        if canvas_zorla:
+        _girdi_kucuk = turkce_kucuk(kullanici_girdisi)
+        canvas_gorevi_mi = (
+            canvas_zorla
+            or bool(canvas_surumleri)
+            or any(
+                k in _girdi_kucuk
+                for k in [
+                    "html oyun", "web oyunu", "mini oyun", "yılan oyunu", "tetris", "2048",
+                    "flappy", "satranç", "mayın tarlası", "pong", "snake", "breakout",
+                    "canvas", "pomodoro", "hesap makinesi", "web uygulaması", "interaktif",
+                ]
+            )
+        )
+        if canvas_gorevi_mi:
             aktif_sistem_metni += (
-                "\n\n[CANLI UYGULAMA / OYUN CANVAS MODU AKTİF]: Kullanıcının istediği uygulamayı, oyunu veya görsel aracı "
-                "MUTLAKA tek dosyada eksiksiz çalışan, modern karanlık temalı, akıcı ve sıfır hatalı ```html ... ``` bloğu olarak üret! "
-                "Harici kırık CDN veya eksik kod bırakma; ekranda doğrudan oynanabilir/çalıştırılabilir olsun."
+                "\n\n[CANLI CANVAS OYUN & UYGULAMA MÜHENDİSLİK KURALLARI (ZORUNLU)]:\n"
+                "1. KUSURSUZ HİZALAMA & TAŞMAMA: Tüm oyun arayüzü 520px yüksekliğindeki iframe içine taşmadan sığmalıdır (`height:100vh; overflow:hidden; box-sizing:border-box`). "
+                "2048, Tetris, Mayın Tarlası, Satranç gibi ızgara (grid) oyunlarında taşları/kutuları ASLA tutarsız sabit piksel `top/left` ile yerleştirme; "
+                "ya doğrudan CSS Grid hücreleri içinde ya da tek koordinatlı HTML5 `<canvas>` üzerinde çiz ki 1 piksel bile kayma olmasın!\n"
+                "2. KLAVYE & ODAK: `ArrowUp/ArrowDown/ArrowLeft/ArrowRight` ve `Space` tuşlarında MUTLAKA `e.preventDefault()` çağır; sayfa açılır açılmaz ve tıklanınca klavye çalışsın.\n"
+                "3. GÖRSEL KALİTE: Koyu modern tema + yüksek kontrastlı parlak renkli taşlar/karakterler, skor/en iyi skor, 'Yeniden Başlat' butonu, Game Over ekranı ve Web Audio API ses efektleri ekle.\n"
+                "4. TEK DOSYA & SIFIR HATA: Eksiksiz çalışan tek ```html ... ``` bloğu üret; harici kırık CDN veya yarım kod bırakma."
             )
         if canvas_surumleri:
+            son_canvas_kodu = canvas_surumleri[-1][1]
             aktif_sistem_metni += (
-                "\n\n[YERİNDE CANLI CANVAS GÜNCELLEME KURALI]: Bu sohbette zaten çalışan bir Canlı Canvas HTML oyunu/uygulaması var. "
-                "Kullanıcı değişiklik, ekleme veya düzeltme istediğinde önceki kodu koruyarak doğrudan güncelle ve tam kodu ```html ... ``` bloğunda ver. "
-                "Sohbet metninde SADECE 1-2 kısa cümleyle neyi değiştirdiğini söyle — sistem HTML kodunu sohbetten otomatik gizleyip Canvas penceresini yerinde güncelleyecek!"
+                f"\n\n[YERİNDE CANLI CANVAS DÜZENLEME MODU — Mevcut Sürüm: v{len(canvas_surumleri)}]:\n"
+                "Kullanıcı aşağıdaki MEVCUT ÇALIŞAN CANVAS KODU üzerinde değişiklik veya hata düzeltmesi istiyor.\n"
+                "- KESİNLİKLE eski bozuk kodu aynen kopyalayıp geri verme! Kullanıcının şikayet ettiği kök sebebi kodda bizzat tespit edip GERÇEKTEN düzelt.\n"
+                "- İstenen değişiklikleri uygulayıp güncel tam kodu tek bir ```html ... ``` bloğunda ver.\n"
+                "- Sohbet metninde SADECE 1-2 kısa cümleyle tam olarak neleri düzelttiğini yaz.\n\n"
+                f"[MEVCUT AKTİF CANVAS KODU (v{len(canvas_surumleri)})]:\n```html\n{son_canvas_kodu}\n```"
             )
         if web_baglami:
             aktif_sistem_metni += web_baglami
@@ -5122,9 +5143,14 @@ if kullanici_girdisi:
             elif isinstance(msg["content"], str):
                 icerik_parcalari.append(msg["content"])
 
+            birlesik_ic = "\n".join(icerik_parcalari)
+            # Eski turlardaki dev HTML kod duvarlarını geçmişten temizle (güncel tek kod zaten sistem promptunda!)
+            if canvas_surumleri and rol == "assistant" and canli_html_bloklarini_bul(birlesik_ic):
+                birlesik_ic = html_kod_bloklarini_metinden_gizle(birlesik_ic)
+
             ollama_mesajlar.append({
                 "role": rol,
-                "content": "\n".join(icerik_parcalari)
+                "content": birlesik_ic
             })
 
         if (gorsel_ocr_metinleri or dosya_metinleri) and ollama_mesajlar and ollama_mesajlar[-1]["role"] == "user":
@@ -5135,6 +5161,11 @@ if kullanici_girdisi:
                 adim_kaydet(f"{len(dosya_metinleri)} adet yüklenen belge (PDF/Word/PPTX/Excel/Kod) tam metni bağlama eklendi.", None)
 
         kullanilacak_model = st.session_state.secili_model
+        # HTML Canvas oyun/uygulama üretimi & düzenlemesinde otomatik amiral gemisi akıl yürütme+kod modeline geç!
+        if canvas_gorevi_mi and kullanilacak_model == "Comolokko Otomatik (En İyi & Hızlı)":
+            kullanilacak_model = "Gemini 3 Flash (Akıl Yürütme & Kod)"
+            derin_mod_aktif = True
+            adim_kaydet("⚡ Canvas kod/oyun görevi algılandı → Gemini 3 Flash (Derin Kodlama) seçildi.", None)
         yerel_secili_model = yerel_ollama_model_adi(kullanilacak_model)
         baglam_boyutu = 4096 if st.session_state.turbo_hiz_modu else 8192
         ortak_opsiyonlar = {
