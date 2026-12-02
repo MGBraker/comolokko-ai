@@ -3366,23 +3366,23 @@ if st.session_state.aktif_ekran == "Muzik":
     with st.container(border=True):
         mc1, mc2, mc3, mc4 = st.columns([3.4, 1.8, 1.0, 1.3])
         with mc1:
-            m_tarif = st.text_input("Müzik / Beat Tarifi", placeholder="Örn: Yağmurlu gecede kod yazarken dinlemelik sıcak lo-fi beat...", key="inp_muzik_tarif")
+            m_tarif = st.text_input("Müzik / Ses / Solo Tarifi", placeholder="Örn: Fırtınanın ortasında elektro gitar solosu / Yağmurlu gece lo-fi...", key="inp_muzik_tarif")
         with mc2:
-            m_tur = st.selectbox("Tür / Atmosfer", list(MUZIK_TURLERI.keys()), key="sel_muzik_tur")
+            m_tur = st.selectbox("Tür / Atmosfer", list(MUZIK_TURLERI.keys()), index=0, key="sel_muzik_tur")
         with mc3:
-            m_sure = st.selectbox("Süre", [10, 12, 16, 20], index=1, format_func=lambda s: f"{s} sn", key="sel_muzik_sure")
+            m_sure = st.selectbox("Süre", [10, 15, 20, 25, 30], index=1, format_func=lambda s: f"{s} sn", key="sel_muzik_sure")
         with mc4:
             st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
             m_uret_btn = st.button("Üret", icon=":material/music_note:", type="primary", use_container_width=True, key="btn_muzik_uret")
         if m_uret_btn:
-            with st.status("AI Müzik Motoru Çalışıyor (Lyria 3 → Meta MusicGen → Synth)...", expanded=True) as mst:
+            with st.status("AI Müzik Motoru Çalışıyor (TangoFlux 44.1kHz AI → Lyria 3 → DiffRhythm)...", expanded=True) as mst:
                 ses_bayt, ext, m_motor = muzik_uret(m_tarif or m_tur, tur_adi=m_tur, sure_sn=m_sure, llm_fn=bulut_turbo_chat)
                 dosya_ad = akilli_dosya_adi(m_tarif or m_tur, ext, varsayilan="muzik", ek=uuid.uuid4().hex[:4])
                 indir_ad_m = akilli_dosya_adi(m_tarif or m_tur, ext, varsayilan="muzik")
                 hedef_m = MUZIK_KLASORU / dosya_ad
                 hedef_m.write_bytes(ses_bayt)
                 (MUZIK_KLASORU / f"{dosya_ad}.json").write_text(
-                    json.dumps({"tarif": m_tarif or m_tur, "tur": m_tur, "motor": m_motor, "tarih": datetime.now().strftime("%d.%m.%Y %H:%M")}, ensure_ascii=False),
+                    json.dumps({"tarif": (m_tarif or m_tur).strip(), "tur": m_tur, "motor": m_motor, "tarih": datetime.now().strftime("%d.%m.%Y %H:%M")}, ensure_ascii=False),
                     encoding="utf-8",
                 )
                 mst.update(label=f"Parçan hazır! ({m_motor})", state="complete")
@@ -3405,7 +3405,8 @@ if st.session_state.aktif_ekran == "Muzik":
                 except Exception:
                     pass
             with st.container(border=True):
-                st.markdown(f"**{mb.get('tarif', mp.name)}** • _{mb.get('tur', '')}_ • `{mb.get('motor', '')}` • {mb.get('tarih', '')}")
+                _m_baslik = str(mb.get("tarif", mp.name)).strip()
+                st.markdown(f"**{_m_baslik}** • _{mb.get('tur', '')}_ • `{mb.get('motor', '')}` • {mb.get('tarih', '')}")
                 raw_m = mp.read_bytes()
                 if mp.suffix.lower() == ".mp4":
                     st.video(raw_m)

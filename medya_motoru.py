@@ -99,7 +99,7 @@ def _gradio_cagri_yap(base_url: str, endpoint: str, data: list, headers: dict, t
             if line.startswith("data:"):
                 payload_txt = line[5:].strip()
                 if "error" in last_ev:
-                    if "zerogpu" in payload_txt.lower() or "quota" in payload_txt.lower() or payload_txt == "null":
+                    if "zerogpu" in payload_txt.lower() or "quota" in payload_txt.lower():
                         kota_doldu = True
                     break
                 if "complete" in last_ev:
@@ -214,28 +214,8 @@ def gorsel_uret_gelismis(
     if g_img is not None:
         return g_img, g_motor
 
-    # 0.5 HuggingFace Resmi Serverless Inference Router (HF_TOKEN varsa — 2-4 sn, sıfır kuyruk, 1024px FLUX.1!)
+    # 1. HuggingFace 2026 Amiral Gemisi Havuzu (Z-Image-Turbo, Qwen-Image-2512, FLUX.1-Krea-dev, FLUX.1-Schnell)
     hf_token = gizli_anahtar_al("HF_TOKEN")
-    if hf_token:
-        router_headers = {"Authorization": f"Bearer {hf_token}", "Content-Type": "application/json"}
-        for r_etiket, r_model in [
-            ("FLUX.1-Schnell (HF Router)", "black-forest-labs/FLUX.1-schnell"),
-            ("SD 3.5 Large (HF Router)", "stabilityai/stable-diffusion-3.5-large"),
-            ("FLUX.1-dev (HF Router)", "black-forest-labs/FLUX.1-dev"),
-        ]:
-            try:
-                rr = requests.post(
-                    f"https://router.huggingface.co/hf-inference/models/{r_model}",
-                    headers=router_headers,
-                    json={"inputs": ingilizce_prompt, "parameters": {"width": genislik, "height": yukseklik}},
-                    timeout=35,
-                )
-                if rr.status_code == 200 and rr.headers.get("content-type", "").startswith("image/") and len(rr.content) > 5000:
-                    return Image.open(io.BytesIO(rr.content)).convert("RGB"), r_etiket
-            except Exception:
-                pass
-
-    # 1. HuggingFace 2026 Amiral Gemisi Havuzu
     hf_headers = {"Content-Type": "application/json"}
     if hf_token:
         hf_headers["Authorization"] = f"Bearer {hf_token}"

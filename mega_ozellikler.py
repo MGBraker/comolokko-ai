@@ -22,9 +22,21 @@ from medya_motoru import gizli_anahtar_al
 
 
 # ==============================================================================
-# 1. AI MÜZİK & BEAT STÜDYOSU (GOOGLE LYRIA 3 -> META MUSICGEN -> ÇOK KANALLI SYNTH)
+# 1. AI MÜZİK & SES STÜDYOSU (TANGOFLUX 44.1kHz AI -> LYRIA 3 -> DIFFRHYTHM -> AKILLI SYNTH)
 # ==============================================================================
 MUZIK_TURLERI = {
+    "✨ Serbest (İsteğime Göre)": {
+        "prompt": "high fidelity studio music track matching the exact requested instruments, atmosphere, and mood",
+        "bpm": 102,
+        "akorlar": [[146.83, 220.0, 293.66, 349.23], [116.54, 174.61, 233.08, 293.66], [130.81, 196.0, 261.63, 329.63], [164.81, 246.94, 329.63, 392.0]],
+        "stil": "auto",
+    },
+    "🎸 Rock & Elektro Gitar": {
+        "prompt": "epic emotional overdriven electric guitar solo, expressive bends and vibrato, powerful live rock drums, deep bass guitar, dramatic atmosphere",
+        "bpm": 112,
+        "akorlar": [[164.81, 246.94, 329.63, 392.0], [130.81, 196.0, 261.63, 329.63], [146.83, 220.0, 293.66, 369.99], [123.47, 185.0, 246.94, 293.66]],
+        "stil": "rock",
+    },
     "Lo-Fi Ders & Chill": {
         "prompt": "chill lo-fi hip hop study beat, warm rhodes electric piano chords, soft vinyl crackle, mellow boom bap drums, relaxing 85 bpm",
         "bpm": 84,
@@ -55,6 +67,12 @@ MUZIK_TURLERI = {
         "akorlar": [[261.63, 329.63, 392.0, 493.88], [220.0, 261.63, 329.63, 392.0], [174.61, 220.0, 261.63, 329.63], [196.0, 246.94, 293.66, 392.0]],
         "stil": "ambient",
     },
+    "🪕 Türk Müziği & Etnik": {
+        "prompt": "expressive Turkish folk and Anatolian fusion, authentic baglama saz melody, emotional ney flute, warm darbuka percussion, rich minor scale",
+        "bpm": 96,
+        "akorlar": [[146.83, 174.61, 220.0, 293.66], [130.81, 164.81, 196.0, 261.63], [116.54, 146.83, 174.61, 233.08], [146.83, 174.61, 220.0, 293.66]],
+        "stil": "ethnic",
+    },
 }
 
 
@@ -83,27 +101,83 @@ def _hf_dosya_yukle(base_url: str, dosya_bayt: bytes, dosya_adi: str, mime: str,
     return None
 
 
-def _sentez_muzik_wav_uret(tarif: str, tur_adi: str = "Lo-Fi Ders & Chill", sure_sn: int = 12) -> bytes:
+def _sentez_muzik_wav_uret(tarif: str, tur_adi: str = "✨ Serbest (İsteğime Göre)", sure_sn: int = 12) -> bytes:
     """
-    Bulut müzik servisleri meşgulken bile 0.4 saniyede gerçek armonik akor yürüyüşü,
-    bas hattı, melodi ve ritim kanallarıyla temiz 44.1kHz stereo WAV parça sentezler.
+    Bulut AI müzik GPU'ları geçici olarak doluysa bile kullanıcının tarifini (elektro gitar,
+    fırtına, rüzgar, yıldırım, piyano, epik, trap, lo-fi vb.) analiz edip ona uygun
+    çok kanallı stereo WAV sentezler.
     """
-    cfg = MUZIK_TURLERI.get(tur_adi, MUZIK_TURLERI["Lo-Fi Ders & Chill"])
+    cfg = MUZIK_TURLERI.get(tur_adi, MUZIK_TURLERI["✨ Serbest (İsteğime Göre)"])
+    tl = (tarif or "").lower()
     sr = 22050
-    sure_sn = max(6, min(int(sure_sn), 20))
+    sure_sn = max(6, min(int(sure_sn), 30))
     n_samples = sr * sure_sn
-    t_arr = np.linspace(0, sure_sn, n_samples, endpoint=False, dtype=np.float32)
+
+    # Prompttan enstrüman, atmosfer ve tempo algıla!
+    gitar_var = any(k in tl for k in ("gitar", "guitar", "solo", "rock", "metal", "elektro"))
+    firtina_var = any(k in tl for k in ("fırtına", "firtina", "tufan", "yıldırım", "yildirim", "gök", "storm", "thunder", "lightning"))
+    ruzgar_var = firtina_var or any(k in tl for k in ("rüzgar", "ruzgar", "yağmur", "yagmur", "wind", "rain", "ıssız", "issiz", "çöl", "col"))
+    piyano_var = any(k in tl for k in ("piyano", "piano", "hüzün", "huzun", "sakin", "calm", "ambient"))
+
+    stil = cfg["stil"]
+    if stil == "auto" or gitar_var:
+        if gitar_var:
+            stil = "rock"
+        elif piyano_var:
+            stil = "ambient"
+        elif any(k in tl for k in ("trap", "808", "drill", "rap")):
+            stil = "trap"
+        elif any(k in tl for k in ("synth", "cyber", "80s", "neon")):
+            stil = "synthwave"
+        elif any(k in tl for k in ("lofi", "lo-fi", "chill", "ders")):
+            stil = "lofi"
+        else:
+            stil = "cinematic"
 
     akorlar = cfg["akorlar"]
-    stil = cfg["stil"]
+    if stil == "rock":
+        akorlar = MUZIK_TURLERI["🎸 Rock & Elektro Gitar"]["akorlar"]
     bpm = cfg["bpm"]
+    if any(k in tl for k in ("yavaş", "yavas", "sakin", "slow", "hüzün")):
+        bpm = max(68, bpm - 18)
+    elif any(k in tl for k in ("hızlı", "hizli", "fast", "sert", "enerjik")):
+        bpm = min(148, bpm + 16)
+
     vurus_sn = 60.0 / bpm
     bar_sn = vurus_sn * 4.0
 
     sol = np.zeros(n_samples, dtype=np.float32)
     sag = np.zeros(n_samples, dtype=np.float32)
+    rng = np.random.default_rng(sum(ord(c) for c in (tarif or "comolokko")) % 99999)
 
-    # 1. Akor Pad & Elektrik Piyano / Synth Katmanı
+    # 0. Atmosfer Katmanı: Rüzgar / Yağmur / Yıldırım (İstendiyse!)
+    if ruzgar_var:
+        beyaz = rng.standard_normal(n_samples).astype(np.float32)
+        # Basit hareketli ortalama low-pass ile doğal rüzgar uğultusu
+        k_win = 28
+        ruzgar_ses = np.convolve(beyaz, np.ones(k_win, dtype=np.float32) / k_win, mode="same")
+        t_all = np.linspace(0, sure_sn, n_samples, endpoint=False, dtype=np.float32)
+        sw = 0.55 + 0.45 * np.sin(2 * np.pi * 0.14 * t_all)
+        sol += ruzgar_ses * sw * 0.24
+        sag += np.roll(ruzgar_ses, 120) * (1.1 - sw * 0.4) * 0.24
+
+    if firtina_var:
+        # 2-3 dramatik gök gürültüsü & yıldırım çakması
+        for g_pos_oran in (0.18, 0.54, 0.82):
+            pos = int(n_samples * g_pos_oran)
+            glen = min(int(2.4 * sr), n_samples - pos)
+            if glen > 200:
+                gt = np.linspace(0, glen / sr, glen, endpoint=False, dtype=np.float32)
+                g_noise = rng.standard_normal(glen).astype(np.float32)
+                # Derin sub-bass gök gürültüsü (çok yumuşak low-pass)
+                rumble = np.convolve(g_noise, np.ones(110, dtype=np.float32) / 110.0, mode="same")
+                crack = g_noise * np.exp(-gt * 22.0) * 0.35
+                g_env = np.minimum(gt / 0.05, 1.0) * np.exp(-gt * 1.15)
+                thunder = (rumble * 3.8 + crack) * g_env * 0.42
+                sol[pos : pos + glen] += thunder
+                sag[pos : pos + glen] += np.roll(thunder, 65)
+
+    # 1. Akor Pad & Elektro Gitar / Piyano Katmanı
     bar_sayisi = int(math.ceil(sure_sn / bar_sn))
     for b_idx in range(bar_sayisi):
         bas_s = int(b_idx * bar_sn * sr)
@@ -123,79 +197,104 @@ def _sentez_muzik_wav_uret(tarif: str, tur_adi: str = "Lo-Fi Ders & Chill", sure
                 + 0.22 * np.sin(2 * np.pi * freq * 2.0 * lt) * np.exp(-lt * 1.4)
                 + 0.08 * np.sin(2 * np.pi * freq * 3.0 * lt) * np.exp(-lt * 2.2)
             )
-            if stil == "synthwave":
-                dalga = 0.55 * dalga + 0.25 * np.tanh(1.8 * np.sin(2 * np.pi * freq * detune * lt))
+            if stil in ("synthwave", "rock"):
+                dalga = 0.45 * dalga + 0.35 * np.tanh(2.4 * np.sin(2 * np.pi * freq * detune * lt))
             pan = 0.35 + 0.3 * (n_i / max(1, len(akor) - 1))
             bar_sig_l += dalga * (1.0 - pan * 0.5)
             bar_sig_r += dalga * (0.5 + pan * 0.5)
-        sol[bas_s:bit_s] += (bar_sig_l / len(akor)) * env * 0.48
-        sag[bas_s:bit_s] += (bar_sig_r / len(akor)) * env * 0.48
+        pad_kazanc = 0.32 if gitar_var else 0.46
+        sol[bas_s:bit_s] += (bar_sig_l / len(akor)) * env * pad_kazanc
+        sag[bas_s:bit_s] += (bar_sig_r / len(akor)) * env * pad_kazanc
 
-        # 2. Derin Bas / 808 Hattı
+        # 2. Bas Hattı
         kok_f = akor[0] / 2.0
-        bas_env = np.minimum(lt / 0.02, 1.0) * np.exp(-lt * (0.9 if stil == "trap" else 0.55))
-        bas_dalga = np.sin(2 * np.pi * kok_f * lt) * bas_env * (0.42 if stil in ("trap", "synthwave") else 0.28)
+        bas_env = np.minimum(lt / 0.02, 1.0) * np.exp(-lt * (0.9 if stil == "trap" else 0.45))
+        bas_dalga = np.sin(2 * np.pi * kok_f * lt) * bas_env * (0.38 if stil in ("trap", "synthwave", "rock") else 0.26)
         sol[bas_s:bit_s] += bas_dalga
         sag[bas_s:bit_s] += bas_dalga
 
-        # 3. Arpej / Melodi Çizgisi (Prompt hash'ine göre benzersiz motif!)
-        tohum = sum(ord(c) for c in (tarif or "comolokko")) + b_idx * 7
-        adim_say = 8 if stil in ("synthwave", "trap") else 4
-        adim_len = seg_n // adim_say
-        for a_i in range(adim_say):
-            if (tohum + a_i) % 3 == 0 and stil != "synthwave":
-                continue
-            a_bas = bas_s + a_i * adim_len
-            a_bit = min(bit_s, a_bas + adim_len)
-            if a_bas >= a_bit:
-                continue
-            al = np.linspace(0, (a_bit - a_bas) / sr, a_bit - a_bas, endpoint=False, dtype=np.float32)
-            mf = akor[(tohum + a_i) % len(akor)] * (2.0 if stil != "cinematic" else 1.0)
-            menv = np.minimum(al / 0.015, 1.0) * np.exp(-al * 4.5)
-            msig = (0.7 * np.sin(2 * np.pi * mf * al) + 0.25 * np.sin(2 * np.pi * mf * 2 * al)) * menv * 0.22
-            sol[a_bas:a_bit] += msig * (0.8 if a_i % 2 == 0 else 0.45)
-            sag[a_bas:a_bit] += msig * (0.45 if a_i % 2 == 0 else 0.8)
+        # 3. Lead Solo (Elektro Gitar Overdrive + Vibrato veya Melodik Arpej)
+        tohum = sum(ord(c) for c in (tarif or "comolokko")) + b_idx * 11
+        if gitar_var or stil == "rock":
+            # E-Minör Pentatonik duygusal elektro gitar solo notaları (vibrato + overdrive + delay!)
+            solo_skala = [329.63, 392.0, 440.0, 493.88, 587.33, 659.25, 783.99, 880.0]
+            nota_say = 6
+            n_len = seg_n // nota_say
+            for a_i in range(nota_say):
+                a_bas = bas_s + a_i * n_len
+                a_bit = min(bit_s, a_bas + int(n_len * 1.15))
+                if a_bas >= a_bit:
+                    continue
+                al = np.linspace(0, (a_bit - a_bas) / sr, a_bit - a_bas, endpoint=False, dtype=np.float32)
+                mf = solo_skala[(tohum + a_i * 2 + (b_idx % 3)) % len(solo_skala)]
+                # Pitch bend & vibrato
+                bend = 1.0 + 0.018 * np.exp(-al * 9.0) + 0.008 * np.sin(2 * np.pi * 5.6 * al)
+                faz = 2 * np.pi * np.cumsum(mf * bend) / sr
+                ham_g = np.sin(faz) + 0.55 * np.sin(2 * faz) + 0.35 * np.sin(3 * faz) + 0.2 * np.sin(4 * faz)
+                overdrive = np.tanh(3.4 * ham_g)
+                genv = np.minimum(al / 0.012, 1.0) * np.exp(-al * 2.1)
+                gsig = overdrive * genv * 0.36
+                sol[a_bas:a_bit] += gsig * 0.85
+                sag[a_bas:a_bit] += gsig * 0.72
+                # Stereo yankı (delay)
+                d_bas = a_bas + int(0.24 * sr)
+                d_bit = min(n_samples, d_bas + len(gsig))
+                if d_bas < d_bit:
+                    sol[d_bas:d_bit] += gsig[: d_bit - d_bas] * 0.22
+                    sag[d_bas:d_bit] += gsig[: d_bit - d_bas] * 0.34
+        else:
+            adim_say = 8 if stil in ("synthwave", "trap") else 4
+            adim_len = seg_n // adim_say
+            for a_i in range(adim_say):
+                if (tohum + a_i) % 3 == 0 and stil != "synthwave":
+                    continue
+                a_bas = bas_s + a_i * adim_len
+                a_bit = min(bit_s, a_bas + adim_len)
+                if a_bas >= a_bit:
+                    continue
+                al = np.linspace(0, (a_bit - a_bas) / sr, a_bit - a_bas, endpoint=False, dtype=np.float32)
+                mf = akor[(tohum + a_i) % len(akor)] * (2.0 if stil != "cinematic" else 1.0)
+                menv = np.minimum(al / 0.015, 1.0) * np.exp(-al * 4.5)
+                msig = (0.7 * np.sin(2 * np.pi * mf * al) + 0.25 * np.sin(2 * np.pi * mf * 2 * al)) * menv * 0.22
+                sol[a_bas:a_bit] += msig * (0.8 if a_i % 2 == 0 else 0.45)
+                sag[a_bas:a_bit] += msig * (0.45 if a_i % 2 == 0 else 0.8)
 
-    # 4. Ritim / Davul Katmanı (Kick + Snare + Hi-Hat)
-    if stil in ("lofi", "trap", "synthwave"):
+    # 4. Ritim / Davul Katmanı (Sadece ritim isteyen türlerde!)
+    if stil in ("lofi", "trap", "synthwave") or (stil == "rock" and not any(k in tl for k in ("yalnız", "tek başına", "solo"))):
         vurus_say = int(sure_sn / (vurus_sn / 2.0))
-        rng = np.random.default_rng(sum(ord(c) for c in (tarif or "beat")) % 99999)
         for v_i in range(vurus_say):
             pos = int(v_i * (vurus_sn / 2.0) * sr)
-            # Kick
             if v_i % 8 in (0, 6) or (stil == "synthwave" and v_i % 2 == 0):
                 klen = min(int(0.16 * sr), n_samples - pos)
                 if klen > 0:
                     kt = np.linspace(0, klen / sr, klen, endpoint=False, dtype=np.float32)
                     kfreq = 125.0 * np.exp(-kt * 24.0) + 42.0
-                    kick = np.sin(2 * np.pi * np.cumsum(kfreq) / sr) * np.exp(-kt * 16.0) * 0.55
+                    kick = np.sin(2 * np.pi * np.cumsum(kfreq) / sr) * np.exp(-kt * 16.0) * 0.50
                     sol[pos : pos + klen] += kick
                     sag[pos : pos + klen] += kick
-            # Snare
             if v_i % 8 in (2, 6) and stil != "trap":
                 slen = min(int(0.13 * sr), n_samples - pos)
                 if slen > 0:
                     st_a = np.linspace(0, slen / sr, slen, endpoint=False, dtype=np.float32)
-                    snare = (rng.standard_normal(slen).astype(np.float32) * 0.45 + np.sin(2 * np.pi * 195 * st_a) * 0.3) * np.exp(-st_a * 22.0) * 0.3
+                    snare = (rng.standard_normal(slen).astype(np.float32) * 0.45 + np.sin(2 * np.pi * 195 * st_a) * 0.3) * np.exp(-st_a * 22.0) * 0.28
                     sol[pos : pos + slen] += snare
                     sag[pos : pos + slen] += snare
             elif v_i % 8 == 4 and stil == "trap":
                 slen = min(int(0.11 * sr), n_samples - pos)
                 if slen > 0:
                     st_a = np.linspace(0, slen / sr, slen, endpoint=False, dtype=np.float32)
-                    snare = rng.standard_normal(slen).astype(np.float32) * np.exp(-st_a * 28.0) * 0.28
+                    snare = rng.standard_normal(slen).astype(np.float32) * np.exp(-st_a * 28.0) * 0.26
                     sol[pos : pos + slen] += snare
                     sag[pos : pos + slen] += snare
-            # Soft Hi-Hat
             hlen = min(int(0.04 * sr), n_samples - pos)
             if hlen > 0:
                 ht = np.linspace(0, hlen / sr, hlen, endpoint=False, dtype=np.float32)
-                hat = rng.standard_normal(hlen).astype(np.float32) * np.exp(-ht * 65.0) * (0.07 if stil == "lofi" else 0.11)
+                hat = rng.standard_normal(hlen).astype(np.float32) * np.exp(-ht * 65.0) * (0.07 if stil == "lofi" else 0.10)
                 sol[pos : pos + hlen] += hat * 0.85
                 sag[pos : pos + hlen] += hat
 
     # Yumuşak stereo fade-in / fade-out ve normalizasyon
-    fade = min(int(0.4 * sr), n_samples // 6)
+    fade = min(int(0.45 * sr), n_samples // 6)
     ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
     sol[:fade] *= ramp
     sag[:fade] *= ramp
@@ -217,35 +316,131 @@ def _sentez_muzik_wav_uret(tarif: str, tur_adi: str = "Lo-Fi Ders & Chill", sure
     return buf.getvalue()
 
 
-def muzik_uret(kullanici_tarifi: str, tur_adi: str = "Lo-Fi Ders & Chill", sure_sn: int = 12, llm_fn=None) -> tuple[bytes, str, str]:
+def _gradio_ses_indir(base: str, veri, hf_h: dict) -> tuple[bytes | None, str]:
+    """Gradio 4/5 yanıtından ses URL/path'ini bulup /file= ve /gradio_api/file= dahil güvenli indirir."""
+    aday_url = None
+    aday_path = None
+    for item in (veri if isinstance(veri, list) else [veri]):
+        if isinstance(item, dict):
+            u = item.get("url")
+            p = item.get("path")
+            if u and (u.lower().endswith((".wav", ".mp3", ".ogg", ".flac")) or "audio" in u.lower()):
+                aday_url, aday_path = u, p
+                break
+            if not aday_url and (u or p):
+                aday_url, aday_path = u, p
+        elif isinstance(item, str) and item.strip():
+            aday_path = item.strip()
+
+    denenecekler = []
+    if aday_path:
+        # Gradio 4 proxy (/c/file= 404 verebiliyor), doğrudan /file= ve /gradio_api/file= dene!
+        denenecekler.append(f"{base}/file={aday_path}")
+        denenecekler.append(f"{base}/gradio_api/file={aday_path}")
+    if aday_url:
+        if aday_url.startswith("http"):
+            denenecekler.append(aday_url)
+        else:
+            denenecekler.append(f"{base}/gradio_api/file={aday_url}")
+
+    for u in denenecekler:
+        try:
+            dr = requests.get(u, headers=hf_h, timeout=30)
+            if dr.status_code == 200 and len(dr.content) > 6000:
+                if dr.content[:4] == b"RIFF":
+                    ext = "wav"
+                elif dr.content[:3] == b"ID3" or dr.content[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+                    ext = "mp3"
+                elif u.lower().endswith(".mp3"):
+                    ext = "mp3"
+                elif u.lower().endswith(".ogg"):
+                    ext = "ogg"
+                else:
+                    ext = "wav"
+                return dr.content, ext
+        except Exception:
+            continue
+    return None, "wav"
+
+
+def muzik_uret(kullanici_tarifi: str, tur_adi: str = "✨ Serbest (İsteğime Göre)", sure_sn: int = 16, llm_fn=None) -> tuple[bytes, str, str]:
     """
-    Çok katmanlı AI Müzik & Beat Üretim Motoru:
-      1) Google Lyria 3 (GEMINI_API_KEY müzik kotası açıksa)
-      2) Meta MusicGen AI (HuggingFace Space — facebook/MusicGen)
-      3) Çok Kanallı Armonik Synth Motoru (anında garantili stereo WAV)
+    2026 Gerçek AI Müzik & Ses Stüdyosu (İsteğe %100 Sadık!):
+      1) TangoFlux AI (44.1kHz Stereo Text-to-Music & Soundscape — elektro gitar, fırtına, sinematik, beat!)
+      2) Google Lyria 3 (GEMINI_API_KEY müzik kotası açıksa)
+      3) DiffRhythm AI (tam parça yapay zeka müzik motoru)
+      4) Prompt-Duyarlı Çok Kanallı Akıllı Synth (çevrimdışı/kota yedeği)
     Dönüş: (ses_bayt, format_uzanti, motor_adi)
     """
-    cfg = MUZIK_TURLERI.get(tur_adi, MUZIK_TURLERI["Lo-Fi Ders & Chill"])
+    cfg = MUZIK_TURLERI.get(tur_adi, MUZIK_TURLERI["✨ Serbest (İsteğime Göre)"])
+    serbest_mi = (cfg.get("stil") == "auto")
     ing_tarif = cfg["prompt"]
+
     if kullanici_tarifi and kullanici_tarifi.strip():
         if llm_fn is not None:
             try:
+                tur_notu = (
+                    "User chose FREE mode: follow ONLY the user's exact instruments, mood, sound effects (e.g. storm, wind, thunder, rain, electric guitar solo), and tempo. Do NOT add trap/hip-hop/lofi unless requested."
+                    if serbest_mi
+                    else f"Blend the user's exact request with the selected style ({tur_adi}), keeping the user's specific instruments and atmosphere as the main focus."
+                )
                 cev = llm_fn(
                     [
-                        {"role": "system", "content": "Translate and enrich this Turkish music request into ONE short English MusicGen/Lyria prompt (style, instruments, mood, BPM). Reply ONLY with the English prompt."},
-                        {"role": "user", "content": f"Tür: {tur_adi}. İstek: {kullanici_tarifi}"},
+                        {
+                            "role": "system",
+                            "content": (
+                                "You are an expert AI audio & music prompt engineer for TangoFlux / Lyria / DiffRhythm. "
+                                "Convert this Turkish audio/music request into ONE vivid, concrete English audio description "
+                                "(exact instruments, playing style, dynamics, ambient sounds like wind/thunder if requested, mood, studio quality). "
+                                f"{tur_notu} Reply ONLY with the English prompt (max 38 words)."
+                            ),
+                        },
+                        {"role": "user", "content": kullanici_tarifi.strip()},
                     ],
                     stream=False,
-                    max_tokens=120,
+                    max_tokens=130,
                 )
                 if cev and len(str(cev).strip()) > 10:
-                    ing_tarif = str(cev).strip().strip('"')
+                    ing_tarif = str(cev).strip().strip('"').strip("'")
             except Exception:
-                ing_tarif = f"{cfg['prompt']}, {kullanici_tarifi}"
+                ing_tarif = kullanici_tarifi.strip() if serbest_mi else f"{kullanici_tarifi.strip()}, {cfg['prompt']}"
         else:
-            ing_tarif = f"{cfg['prompt']}, {kullanici_tarifi}"
+            ing_tarif = kullanici_tarifi.strip() if serbest_mi else f"{kullanici_tarifi.strip()}, {cfg['prompt']}"
 
-    # Motor 1: Google Lyria 3
+    hf_h = _hf_headers_al()
+    hedef_sure = max(8, min(int(sure_sn), 30))
+
+    # Motor 1: TangoFlux 44.1kHz Stereo AI (CANLI DOĞRULANMIŞ — Müzik + Enstrüman Solo + Doğa/Fırtına Atmosferi!)
+    try:
+        tf_base = "https://declare-lab-tangoflux.hf.space"
+        cr = requests.post(
+            f"{tf_base}/call/predict",
+            json={"data": [ing_tarif, 25, 4.5, hedef_sure]},
+            headers={**hf_h, "Content-Type": "application/json"},
+            timeout=16,
+        )
+        if cr.status_code == 200:
+            eid = cr.json().get("event_id")
+            if eid:
+                sr_resp = requests.get(f"{tf_base}/call/predict/{eid}", headers=hf_h, stream=True, timeout=75)
+                son_ev = ""
+                for raw_line in sr_resp.iter_lines(decode_unicode=True):
+                    if not raw_line:
+                        continue
+                    if raw_line.startswith("event:"):
+                        son_ev = raw_line.split(":", 1)[1].strip()
+                    elif raw_line.startswith("data:") and son_ev == "complete":
+                        veri = json.loads(raw_line[5:].strip())
+                        ses_b, ext = _gradio_ses_indir(tf_base, veri, hf_h)
+                        if ses_b:
+                            return ses_b, ext, "TangoFlux AI (44.1kHz Stereo)"
+                        break
+                    elif raw_line.startswith("data:") and son_ev == "error":
+                        break
+    except Exception:
+        pass
+
+    # Motor 2: Google Lyria 3 (GEMINI_API_KEY müzik kotası açıksa)
     gemini_key = gizli_anahtar_al("GEMINI_API_KEY")
     if gemini_key:
         for lm in ("lyria-3-clip-preview", "lyria-3.5"):
@@ -274,52 +469,54 @@ def muzik_uret(kullanici_tarifi: str, tur_adi: str = "Lo-Fi Ders & Chill", sure_
             except Exception:
                 pass
 
-    # Motor 2: Meta MusicGen AI (HuggingFace Space)
-    hf_h = _hf_headers_al()
+    # Motor 3: DiffRhythm AI (Tam Parça Yapay Zeka Müzik Yedeği)
     try:
-        base = "https://facebook-musicgen.hf.space"
+        dr_base = "https://aslp-lab-diffrhythm.hf.space"
+        dr_payload = {
+            "data": [
+                "",          # lrc (boş -> enstrümantal)
+                None,        # ref_audio_path
+                ing_tarif,   # text_prompt
+                0,           # seed
+                True,        # randomize_seed
+                28,          # steps
+                4.0,         # cfg_strength
+                "mp3",       # file_type
+                "euler",     # odeint_method
+                "quality first",
+                95,          # Music_Duration
+            ]
+        }
         cr = requests.post(
-            f"{base}/gradio_api/call/predict_batched",
-            json={"data": [ing_tarif, None]},
-            headers=hf_h,
-            timeout=15,
+            f"{dr_base}/gradio_api/call/infer_music",
+            json=dr_payload,
+            headers={**hf_h, "Content-Type": "application/json"},
+            timeout=16,
         )
         if cr.status_code == 200:
             eid = cr.json().get("event_id")
             if eid:
-                sr = requests.get(f"{base}/gradio_api/call/predict_batched/{eid}", headers=hf_h, stream=True, timeout=75)
+                sr_resp = requests.get(f"{dr_base}/gradio_api/call/infer_music/{eid}", headers=hf_h, stream=True, timeout=75)
                 son_ev = ""
-                for raw_line in sr.iter_lines(decode_unicode=True):
+                for raw_line in sr_resp.iter_lines(decode_unicode=True):
                     if not raw_line:
                         continue
                     if raw_line.startswith("event:"):
                         son_ev = raw_line.split(":", 1)[1].strip()
                     elif raw_line.startswith("data:") and son_ev == "complete":
                         veri = json.loads(raw_line[5:].strip())
-                        # MusicGen genellikle [video_url, audio_url] veya [{"url": ...}] döndürür
-                        aday_url = None
-                        for item in (veri if isinstance(veri, list) else []):
-                            if isinstance(item, dict) and item.get("url"):
-                                u = item["url"]
-                                if u.lower().endswith((".wav", ".mp3", ".ogg", ".flac")) or "audio" in u.lower():
-                                    aday_url = u
-                                    break
-                                if not aday_url:
-                                    aday_url = u
-                        if aday_url:
-                            if not aday_url.startswith("http"):
-                                aday_url = f"{base}/gradio_api/file={aday_url}"
-                            dr = requests.get(aday_url, headers=hf_h, timeout=25)
-                            if dr.status_code == 200 and len(dr.content) > 4000:
-                                ext = "mp3" if aday_url.lower().endswith(".mp3") else ("mp4" if aday_url.lower().endswith(".mp4") else "wav")
-                                return dr.content, ext, "Meta MusicGen AI"
+                        ses_b, ext = _gradio_ses_indir(dr_base, veri, hf_h)
+                        if ses_b:
+                            return ses_b, ext, "DiffRhythm AI"
+                        break
+                    elif raw_line.startswith("data:") and son_ev == "error":
                         break
     except Exception:
         pass
 
-    # Motor 3: Garantili Çok Kanallı Armonik Stereo Synth (0.4 sn!)
-    wav_raw = _sentez_muzik_wav_uret(kullanici_tarifi or tur_adi, tur_adi=tur_adi, sure_sn=sure_sn)
-    return wav_raw, "wav", f"Comolokko Synth Studio ({tur_adi})"
+    # Motor 4: Prompt-Duyarlı Çok Kanallı Akıllı Synth (elektro gitar, fırtına, rüzgar, piyano algılar!)
+    wav_raw = _sentez_muzik_wav_uret(kullanici_tarifi or tur_adi, tur_adi=tur_adi, sure_sn=hedef_sure)
+    return wav_raw, "wav", f"Comolokko Akıllı Synth ({tur_adi})"
 
 
 # ==============================================================================
