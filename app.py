@@ -657,15 +657,15 @@ st.markdown("""
             margin-bottom: 16px !important;
             line-height: 1.45 !important;
         }
-        /* Alt mesaj kutusu — sağa kaymadan tam ortalanmış ve Streamlit Cloud rozetinin üstünde */
+        /* Alt mesaj kutusu — sağa kaymadan tam ortalanmış ve alt kenara şık yakın */
         div[data-testid="stBottom"] {
             left: 0 !important;
             right: 0 !important;
             width: 100% !important;
             padding-left: 0.65rem !important;
             padding-right: 0.65rem !important;
-            padding-bottom: 58px !important;
-            padding-top: 8px !important;
+            padding-bottom: 18px !important;
+            padding-top: 6px !important;
         }
         div[data-testid="stBottom"] > div,
         div[data-testid="stBottomBlockContainer"] {
@@ -673,6 +673,8 @@ st.markdown("""
             max-width: 100% !important;
             padding-left: 0 !important;
             padding-right: 0 !important;
+            padding-bottom: 0 !important;
+            padding-top: 0 !important;
             margin: 0 !important;
         }
         div[data-testid="stChatInput"] {
