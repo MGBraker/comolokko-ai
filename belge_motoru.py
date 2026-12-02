@@ -6,6 +6,67 @@ from pathlib import Path
 from datetime import datetime
 
 
+_DOSYA_DOLGU_KELIMELER = {
+    "bana", "lutfen", "bir", "tane", "guzel", "harika", "super", "en", "iyi",
+    "yap", "yapar", "yaparmisin", "olustur", "uret", "ciz", "hazirla", "ver",
+    "yaz", "indir", "dosyasi", "dosya", "belge", "belgesi", "olarak", "icin",
+    "hakkinda", "ile", "ve", "veya", "olan", "bu", "su", "o", "mi", "mu",
+    "misin", "musun", "istiyorum", "isterim", "edermisin", "et", "cikart",
+    "cikar", "donustur", "kaydet", "html", "pdf", "word", "docx", "excel",
+    "xlsx", "pptx", "powerpoint", "gorsel", "gorseli", "resim", "resmi",
+    "fotograf", "fotografi", "video", "videosu", "muzik", "muzigi", "sarki",
+    "please", "make", "create", "generate", "draw", "build", "write", "give",
+    "me", "a", "an", "the", "for", "with", "about", "of", "in", "to",
+}
+_WINDOWS_REZERVE = {
+    "con", "prn", "aux", "nul",
+    "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+    "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+}
+
+
+def akilli_dosya_adi(metin: str, uzanti: str, varsayilan: str = "comolokko", ek: str = "", maks_uzunluk: int = 44) -> str:
+    """
+    Kullanıcı isteği, başlık veya prompttan Windows/macOS/Linux/Mobil uyumlu,
+    anlamlı ve temiz dosya adı üretir (örn. 'bana neon yılan oyunu yap' -> 'neon_yilan_oyunu.html').
+    """
+    ext = re.sub(r"[^a-z0-9]", "", str(uzanti or "").lower().lstrip(".")) or "txt"
+    ham = str(metin or "").strip()
+    ham = re.sub(r"^(?:y[uü]klenen|d[uü]zenlenen|g[oö]rsel|video)\s*:\s*", "", ham, flags=re.IGNORECASE)
+    ham = ham.splitlines()[0] if ham else ""
+    cev = str.maketrans("çğıİöşüÇĞÖŞÜ", "cgiiosuCGOSU")
+    temiz = ham.translate(cev).lower()
+    temiz = re.sub(r"[^a-z0-9\s_-]+", " ", temiz)
+    kelimeler = [w for w in re.split(r"[\s_-]+", temiz) if w]
+
+    # Dolgu/komut kelimelerini ayıkla (en az 1 anlamlı kelime kalıyorsa)
+    anlamli = [w for w in kelimeler if w not in _DOSYA_DOLGU_KELIMELER and len(w) > 1 or w.isdigit()]
+    secilen = anlamli[:6] if anlamli else kelimeler[:5]
+    slug = "_".join(secilen).strip("_")
+    slug = re.sub(r"_+", "_", slug)[:maks_uzunluk].strip("_")
+
+    if not slug or slug in _WINDOWS_REZERVE or len(slug) < 2:
+        slug = re.sub(r"[^a-z0-9_-]", "", varsayilan.lower()) or "comolokko"
+
+    temiz_ek = re.sub(r"[^a-zA-Z0-9_-]", "", str(ek or "").strip())
+    if temiz_ek:
+        return f"{slug}_{temiz_ek}.{ext}"
+    return f"{slug}.{ext}"
+
+
+def html_baslik_cikar(html_kodu: str, yedek_metin: str = "") -> str:
+    """HTML içindeki <title> veya ilk <h1> başlığını çıkarır; jenerikse kullanıcı isteğine düşer."""
+    kod = str(html_kodu or "")
+    for pat in (r"<title[^>]*>(.*?)</title>", r"<h1[^>]*>(.*?)</h1>"):
+        m = re.search(pat, kod, flags=re.IGNORECASE | re.DOTALL)
+        if m:
+            b = re.sub(r"<[^>]+>", "", m.group(1)).strip()
+            b_low = b.lower()
+            if b and len(b) >= 2 and b_low not in ("document", "index", "untitled", "game", "app", "canvas", "page", "comolokko"):
+                return b[:70]
+    return yedek_metin or "canli_canvas"
+
+
 def belge_istegi_mi(metin: str) -> str | None:
     """
     Kullanıcı mesajında gerçek indirilebilir belge üretim isteği varsa türünü döndürür:
@@ -418,11 +479,12 @@ def yapay_zeka_belge_uret(kullanici_istegi: str, belge_turu: str, llm_fn) -> dic
             return None
         ilk_satir = icerik.strip().split("\n")[0].lstrip("# ").strip()
         baslik = ilk_satir[:70] if ilk_satir else "Comolokko Belgesi"
+        kaynak_ad = baslik if baslik and baslik != "Comolokko Belgesi" else kullanici_istegi
         if belge_turu == "pdf":
             raw = markdown_to_pdf_bytes(baslik, icerik)
             return {
                 "tur": "pdf",
-                "dosya_adi": f"comolokko_{zaman_etiket}.pdf",
+                "dosya_adi": akilli_dosya_adi(kaynak_ad, "pdf", varsayilan="belge"),
                 "mime": "application/pdf",
                 "baslik": baslik,
                 "ozet_md": icerik,
@@ -432,7 +494,7 @@ def yapay_zeka_belge_uret(kullanici_istegi: str, belge_turu: str, llm_fn) -> dic
             raw = markdown_to_docx_bytes(baslik, icerik)
             return {
                 "tur": "docx",
-                "dosya_adi": f"comolokko_{zaman_etiket}.docx",
+                "dosya_adi": akilli_dosya_adi(kaynak_ad, "docx", varsayilan="belge"),
                 "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "baslik": baslik,
                 "ozet_md": icerik,
@@ -461,7 +523,7 @@ def yapay_zeka_belge_uret(kullanici_istegi: str, belge_turu: str, llm_fn) -> dic
                 )
                 return {
                     "tur": "pptx",
-                    "dosya_adi": f"comolokko_sunum_{zaman_etiket}.pptx",
+                    "dosya_adi": akilli_dosya_adi(veri.get("baslik") or kullanici_istegi, "pptx", varsayilan="sunum"),
                     "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
                     "baslik": veri.get("baslik", "Sunum"),
                     "ozet_md": ozet_md,
@@ -490,7 +552,7 @@ def yapay_zeka_belge_uret(kullanici_istegi: str, belge_turu: str, llm_fn) -> dic
                 ozet_md = f"### {veri.get('baslik', 'Excel Tablosu')}\n**Sütunlar:** {', '.join(str(x) for x in veri.get('sutunlar', []))} ({len(veri.get('satirlar', []))} satır)"
                 return {
                     "tur": "xlsx",
-                    "dosya_adi": f"comolokko_tablo_{zaman_etiket}.xlsx",
+                    "dosya_adi": akilli_dosya_adi(veri.get("baslik") or kullanici_istegi, "xlsx", varsayilan="tablo"),
                     "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     "baslik": veri.get("baslik", "Excel Tablosu"),
                     "ozet_md": ozet_md,

@@ -78,6 +78,8 @@ from belge_motoru import (
     docx_metin_cikar,
     pptx_metin_cikar,
     xlsx_metin_cikar,
+    akilli_dosya_adi,
+    html_baslik_cikar,
 )
 from dil_destegi import DIL_SECENEKLERI, t, dil_bilgisi, yerel_hero_onerileri
 from mega_ozellikler import (
@@ -839,8 +841,8 @@ def canli_log_ekle(ikon: str, mesaj: str, detay: str = ""):
         st.session_state.canli_islemler = st.session_state.canli_islemler[-30:]
 
 def gorseli_diske_kaydet(pil_img: Image.Image, prompt_metni: str = "", motor_adi: str = "") -> str:
-    """PIL görselini veriler/gorseller klasörüne kaydedip dosya yolunu döndürür."""
-    dosya_adi = f"comolokko_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.png"
+    """PIL görselini veriler/gorseller klasörüne istekle alakalı anlamlı isimle kaydeder."""
+    dosya_adi = akilli_dosya_adi(prompt_metni, "png", varsayilan="gorsel", ek=uuid.uuid4().hex[:4])
     tam_yol = GORSEL_KLASORU / dosya_adi
     pil_img.save(tam_yol, format="PNG")
     meta_dosya = GORSEL_KLASORU / f"{dosya_adi}.json"
@@ -856,8 +858,8 @@ def gorseli_diske_kaydet(pil_img: Image.Image, prompt_metni: str = "", motor_adi
     return str(tam_yol)
 
 def videoyu_diske_kaydet(mp4_bytes: bytes, prompt_metni: str = "", motor_adi: str = "") -> str:
-    """MP4 videosunu kullanıcıya ait videolar klasörüne kaydedip dosya yolunu döndürür."""
-    dosya_adi = f"comolokko_vid_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.mp4"
+    """MP4 videosunu kullanıcıya ait videolar klasörüne istekle alakalı anlamlı isimle kaydeder."""
+    dosya_adi = akilli_dosya_adi(prompt_metni, "mp4", varsayilan="video", ek=uuid.uuid4().hex[:4])
     tam_yol = VIDEO_KLASORU / dosya_adi
     tam_yol.write_bytes(mp4_bytes)
     meta_dosya = VIDEO_KLASORU / f"{dosya_adi}.json"
@@ -3323,7 +3325,7 @@ if st.session_state.aktif_ekran == "Resimler":
                             "",
                             icon=":material/download:",
                             data=g_yol.read_bytes(),
-                            file_name=g_yol.name,
+                            file_name=akilli_dosya_adi(prompt_bilgi, "png", varsayilan="gorsel"),
                             mime="image/png",
                             key=f"dl_{g_yol.name}",
                             help="İndir",
@@ -3375,7 +3377,8 @@ if st.session_state.aktif_ekran == "Muzik":
         if m_uret_btn:
             with st.status("AI Müzik Motoru Çalışıyor (Lyria 3 → Meta MusicGen → Synth)...", expanded=True) as mst:
                 ses_bayt, ext, m_motor = muzik_uret(m_tarif or m_tur, tur_adi=m_tur, sure_sn=m_sure, llm_fn=bulut_turbo_chat)
-                dosya_ad = f"comolokko_muzik_{datetime.now().strftime('%Y%m%d_%H%M%S')}.{ext}"
+                dosya_ad = akilli_dosya_adi(m_tarif or m_tur, ext, varsayilan="muzik", ek=uuid.uuid4().hex[:4])
+                indir_ad_m = akilli_dosya_adi(m_tarif or m_tur, ext, varsayilan="muzik")
                 hedef_m = MUZIK_KLASORU / dosya_ad
                 hedef_m.write_bytes(ses_bayt)
                 (MUZIK_KLASORU / f"{dosya_ad}.json").write_text(
@@ -3388,7 +3391,7 @@ if st.session_state.aktif_ekran == "Muzik":
                     st.video(ses_bayt)
                 else:
                     st.audio(ses_bayt, format=f"audio/{ext}")
-                st.download_button("Parçayı İndir", data=ses_bayt, file_name=dosya_ad, mime=f"audio/{ext}", type="primary", key="dl_yeni_muzik")
+                st.download_button("Parçayı İndir", data=ses_bayt, file_name=indir_ad_m, mime=f"audio/{ext}", type="primary", key="dl_yeni_muzik")
 
     muzik_dosyalari = sorted([p for p in MUZIK_KLASORU.glob("*.*") if p.suffix.lower() in (".wav", ".mp3", ".ogg", ".mp4")], key=os.path.getmtime, reverse=True)
     if muzik_dosyalari:
@@ -3410,7 +3413,14 @@ if st.session_state.aktif_ekran == "Muzik":
                     st.audio(raw_m)
                 mc_dl, mc_sil, _ = st.columns([1.2, 1.0, 4.0])
                 with mc_dl:
-                    st.download_button("İndir", icon=":material/download:", data=raw_m, file_name=mp.name, key=f"dl_m_{mp.name}", use_container_width=True)
+                    st.download_button(
+                        "İndir",
+                        icon=":material/download:",
+                        data=raw_m,
+                        file_name=akilli_dosya_adi(mb.get("tarif") or mb.get("tur") or mp.stem, mp.suffix.lstrip("."), varsayilan="muzik"),
+                        key=f"dl_m_{mp.name}",
+                        use_container_width=True,
+                    )
                 with mc_sil:
                     if st.button("Sil", icon=":material/delete:", key=f"del_m_{mp.name}", use_container_width=True):
                         mp.unlink(missing_ok=True)
@@ -3457,9 +3467,9 @@ if st.session_state.aktif_ekran == "DerinArastirma":
         pdf_dr = markdown_to_pdf_bytes(son_dr["baslik"], son_dr["rapor_md"], alt_bilgi="Comolokko AI • Derin Araştırma Raporu")
         d_b1, d_b2, _ = st.columns([1.8, 1.8, 3.0])
         with d_b1:
-            st.download_button("PDF Raporu İndir", icon=":material/picture_as_pdf:", data=pdf_dr, file_name="comolokko_derin_arastirma.pdf", mime="application/pdf", type="primary", use_container_width=True, key="dl_dr_pdf")
+            st.download_button("PDF Raporu İndir", icon=":material/picture_as_pdf:", data=pdf_dr, file_name=akilli_dosya_adi(son_dr["baslik"], "pdf", varsayilan="arastirma_raporu"), mime="application/pdf", type="primary", use_container_width=True, key="dl_dr_pdf")
         with d_b2:
-            st.download_button("Word (.docx) İndir", icon=":material/description:", data=markdown_to_docx_bytes(son_dr["baslik"], son_dr["rapor_md"]), file_name="comolokko_derin_arastirma.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", use_container_width=True, key="dl_dr_docx")
+            st.download_button("Word (.docx) İndir", icon=":material/description:", data=markdown_to_docx_bytes(son_dr["baslik"], son_dr["rapor_md"]), file_name=akilli_dosya_adi(son_dr["baslik"], "docx", varsayilan="arastirma_raporu"), mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", use_container_width=True, key="dl_dr_docx")
         with st.container(border=True):
             st.markdown(son_dr["rapor_md"])
     st.stop()
@@ -3846,7 +3856,7 @@ if st.session_state.aktif_ekran == "Videolar":
                             "MP4 İndir",
                             icon=":material/download:",
                             data=v_yol.read_bytes(),
-                            file_name=v_yol.name,
+                            file_name=akilli_dosya_adi(vp_bilgi, "mp4", varsayilan="video"),
                             mime="video/mp4",
                             key=f"dlv_{v_yol.name}",
                             use_container_width=True
@@ -4670,7 +4680,7 @@ if len(aktif_sohbet["mesajlar"]) > 0:
             t("indir", aktif_dil),
             icon=":material/download:",
             data=sohbet_md.encode("utf-8"),
-            file_name=f"comolokko_{st.session_state.aktif_sohbet_id[:6]}.md",
+            file_name=akilli_dosya_adi(aktif_sohbet.get("baslik", ""), "md", varsayilan="sohbet"),
             mime="text/markdown",
             use_container_width=True
         )
@@ -4787,6 +4797,22 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                     if img_verisi:
                         if isinstance(img_verisi, str) and _guvenli_kullanici_medya_yolu(img_verisi):
                             st.image(img_verisi, width=480)
+                            if m["role"] == "assistant":
+                                _g_ad_kaynak = aktif_sohbet.get("baslik", "gorsel")
+                                if idx > 0:
+                                    _gm = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
+                                    _gm_t = " ".join(p.get("text", "") for p in _gm if p.get("type") == "text") if isinstance(_gm, list) else str(_gm)
+                                    if _gm_t.strip():
+                                        _g_ad_kaynak = _gm_t.strip()[:80]
+                                _img_dl_ad = akilli_dosya_adi(_g_ad_kaynak, "png", varsayilan="gorsel")
+                                st.download_button(
+                                    f"Görseli İndir ({_img_dl_ad})",
+                                    icon=":material/download:",
+                                    data=Path(img_verisi).read_bytes(),
+                                    file_name=_img_dl_ad,
+                                    mime="image/png",
+                                    key=f"dl_chat_img_{idx}_{Path(img_verisi).name}",
+                                )
                         elif not isinstance(img_verisi, str):
                             st.image(img_verisi, width=480)
                 elif item.get("type") == "audio":
@@ -4801,6 +4827,22 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                     if vid_verisi:
                         if isinstance(vid_verisi, str) and _guvenli_kullanici_medya_yolu(vid_verisi):
                             st.video(vid_verisi)
+                            if m["role"] == "assistant":
+                                _v_ad_kaynak = aktif_sohbet.get("baslik", "video")
+                                if idx > 0:
+                                    _vm = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
+                                    _vm_t = " ".join(p.get("text", "") for p in _vm if p.get("type") == "text") if isinstance(_vm, list) else str(_vm)
+                                    if _vm_t.strip():
+                                        _v_ad_kaynak = _vm_t.strip()[:80]
+                                _vid_dl_ad = akilli_dosya_adi(_v_ad_kaynak, "mp4", varsayilan="video")
+                                st.download_button(
+                                    f"Videoyu İndir ({_vid_dl_ad})",
+                                    icon=":material/download:",
+                                    data=Path(vid_verisi).read_bytes(),
+                                    file_name=_vid_dl_ad,
+                                    mime="video/mp4",
+                                    key=f"dl_chat_vid_{idx}_{Path(vid_verisi).name}",
+                                )
                         elif not isinstance(vid_verisi, str):
                             st.video(vid_verisi)
                 elif item.get("type") == "file":
@@ -4852,6 +4894,7 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                             durum_ek = " (Canlı Güncellendi)" if toplam_surum > 1 else ""
                             st.caption(f"⚡ **Comolokko Canlı Canvas • v{toplam_surum}{durum_ek}**")
                         secili_kod = canli_kodlar[-1]
+                        sec_v_no = toplam_surum
                         if cv_ver is not None:
                             with cv_ver:
                                 sec_v_idx = st.selectbox(
@@ -4863,11 +4906,13 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                                     key=f"sel_cv_ver_{st.session_state.aktif_sohbet_id}_{idx}",
                                 )
                                 secili_kod = canvas_surumleri[sec_v_idx][1]
+                                sec_v_no = sec_v_idx + 1
                         with cv2:
+                            _cv_baslik = html_baslik_cikar(secili_kod, aktif_sohbet.get("baslik", ""))
                             st.download_button(
                                 "HTML İndir",
                                 data=secili_kod.encode("utf-8"),
-                                file_name=f"comolokko_canvas_v{toplam_surum}.html",
+                                file_name=akilli_dosya_adi(_cv_baslik, "html", varsayilan="canli_canvas", ek=f"v{sec_v_no}"),
                                 mime="text/html",
                                 key=f"dl_cv_{idx}",
                                 use_container_width=True,
@@ -4921,12 +4966,18 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                     st.toast("Yanıt Kitaplığa kaydedildi!")
             with b_col3:
                 try:
+                    _pdf_konu = aktif_sohbet.get("baslik", "Comolokko Yanıtı")
+                    if idx > 0:
+                        _pm = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
+                        _pm_txt = " ".join(p.get("text", "") for p in _pm if p.get("type") == "text") if isinstance(_pm, list) else str(_pm)
+                        if _pm_txt.strip():
+                            _pdf_konu = _pm_txt.strip()[:80]
                     pdf_raw = markdown_to_pdf_bytes(aktif_sohbet.get("baslik", "Comolokko Yanıtı"), mesaj_metni)
                     st.download_button(
                         "PDF",
                         icon=":material/picture_as_pdf:",
                         data=pdf_raw,
-                        file_name=f"comolokko_yanit_{idx}.pdf",
+                        file_name=akilli_dosya_adi(_pdf_konu, "pdf", varsayilan=f"yanit_{idx}"),
                         mime="application/pdf",
                         key=f"pdf_exp_{idx}",
                     )
