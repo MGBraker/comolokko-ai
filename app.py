@@ -215,17 +215,26 @@ st.markdown("""
         display: flex !important;
         flex-direction: column !important;
         min-height: 100% !important;
+        gap: 0.45rem !important;
     }
-    /* Sidebar Alt Sabit Footer (Ayarlar, Admin, Profil, Çıkış) */
+    /* Sidebar Alt Sabit Footer (Ayarlar, Admin, Profil, Çıkış) — geniş ekranda en altta sabit, mobil/kısa ekranda sohbet listesini ASLA örtmez! */
     section[data-testid="stSidebar"] div[data-testid="stVerticalBlock"] > div:has(> .st-key-sb_alt_sabit),
     section[data-testid="stSidebar"] .st-key-sb_alt_sabit {
         margin-top: auto !important;
-        position: sticky !important;
-        bottom: 0 !important;
-        background: linear-gradient(180deg, rgba(14, 14, 13, 0) 0%, #0e0e0d 16%, #0e0e0d 100%) !important;
-        padding-top: 14px !important;
+        position: static !important;
+        background: #0e0e0d !important;
+        padding-top: 10px !important;
         padding-bottom: 4px !important;
-        z-index: 25 !important;
+        z-index: 10 !important;
+    }
+    @media (min-width: 769px) and (min-height: 760px) {
+        section[data-testid="stSidebar"] div[data-testid="stVerticalBlock"] > div:has(> .st-key-sb_alt_sabit),
+        section[data-testid="stSidebar"] .st-key-sb_alt_sabit {
+            position: sticky !important;
+            bottom: 0 !important;
+            background: linear-gradient(180deg, rgba(14, 14, 13, 0) 0%, #0e0e0d 16%, #0e0e0d 100%) !important;
+            z-index: 25 !important;
+        }
     }
     section[data-testid="stSidebar"] .st-key-sb_arama_kutu input {
         background-color: rgba(255, 255, 255, 0.035) !important;
@@ -2197,18 +2206,25 @@ with st.sidebar:
     )
 
     # Yeni Sohbet + Tek Tık Canlı Sesli Sohbet (Gemini 3.8 Live!)
-    if st.button(t("yeni_sohbet", aktif_dil), icon=":material/add:", use_container_width=True, type="primary"):
+    if st.button(t("yeni_sohbet", aktif_dil), icon=":material/add:", use_container_width=True, type="primary", key="btn_sb_yeni_sohbet"):
         yeni_id = str(uuid.uuid4())
         st.session_state.sohbetler[yeni_id] = {
-            "baslik": t("yeni_sohbet", aktif_dil),
+            "baslik": t("yeni_sohbet_kisa", aktif_dil),
             "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
-            "mesajlar": []
+            "sabit": False,
+            "klasor": "Genel",
+            "mesajlar": [],
         }
         st.session_state.aktif_sohbet_id = yeni_id
         st.session_state.aktif_ekran = "Sohbet"
+        st.session_state.aktif_arac = None
+        st.session_state.aktif_klasor_filtre = "Tümü"
+        st.session_state["sb_hizli_arama"] = ""
+        st.session_state["_mobil_sidebar_kapat"] = True
         st.session_state.oneri_tohumu = st.session_state.get("oneri_tohumu", 0) + 1
         sohbetleri_kaydet()
         canli_log_ekle("✦", "Yeni sohbet oturumu açıldı")
+        st.toast(f"✨ {t('yeni_sohbet_kisa', aktif_dil)}")
         st.rerun()
 
     _canli_ses_etiket = {
@@ -2223,6 +2239,7 @@ with st.sidebar:
     t_canli_ses = "primary" if st.session_state.aktif_ekran == "CanliSes" else "secondary"
     if st.button(_canli_ses_etiket, icon=":material/graphic_eq:", use_container_width=True, type=t_canli_ses, key="btn_sb_canli_ses"):
         st.session_state.aktif_ekran = "CanliSes"
+        st.session_state["_mobil_sidebar_kapat"] = True
         st.session_state.pop("canli_ses_token", None)
         st.rerun()
 
@@ -2246,11 +2263,13 @@ with st.sidebar:
         t_studyo = "primary" if st.session_state.aktif_ekran in STUDYO_EKRANLARI else "secondary"
         if st.button(t("studyo", aktif_dil), icon=":material/palette:", use_container_width=True, type=t_studyo, key="btn_sb_studyo", help="Görsel • Video • Müzik • Araştır • Sınav"):
             st.session_state.aktif_ekran = st.session_state.get("son_studyo_ekran", "Resimler")
+            st.session_state["_mobil_sidebar_kapat"] = True
             st.rerun()
     with hub_c2:
         t_kesfet = "primary" if st.session_state.aktif_ekran in KESFET_EKRANLARI else "secondary"
         if st.button(_kesfet_etiket, icon=":material/rocket_launch:", use_container_width=True, type=t_kesfet, key="btn_sb_kesfet", help="Şablonlar • Grup Odası • Arena • Veri • Karakterler • Hafıza"):
             st.session_state.aktif_ekran = st.session_state.get("son_kesfet_ekran", "Sablonlar")
+            st.session_state["_mobil_sidebar_kapat"] = True
             st.rerun()
 
     # Geçmiş Sohbetler (Sabitlenenler 📌 en üstte + Hızlı Arama!)
@@ -2301,6 +2320,7 @@ with st.sidebar:
             ):
                 st.session_state.aktif_sohbet_id = sid
                 st.session_state.aktif_ekran = "Sohbet"
+                st.session_state["_mobil_sidebar_kapat"] = True
                 sohbetleri_kaydet()
                 st.rerun()
 
@@ -2338,6 +2358,7 @@ with st.sidebar:
         t_ayar = "primary" if st.session_state.aktif_ekran == "Ayarlar" else "secondary"
         if st.button(f"{_ayarlar_btn_etiket}  ({_bayrak_sb})", icon=":material/settings:", use_container_width=True, type=t_ayar, key="btn_sb_ayarlar"):
             st.session_state.aktif_ekran = "Ayarlar"
+            st.session_state["_mobil_sidebar_kapat"] = True
             st.rerun()
 
         kullanici_admin = admin_mi(aktif_kullanici)
@@ -2355,6 +2376,7 @@ with st.sidebar:
             hata_btn_etiket = t("hata_bildir", aktif_dil)
         if st.button(hata_btn_etiket, icon=":material/bug_report:", use_container_width=True, type=t_hata, key="btn_sb_hata_paneli"):
             st.session_state.aktif_ekran = "HataPaneli"
+            st.session_state["_mobil_sidebar_kapat"] = True
             st.rerun()
 
         # Kullanıcı Hesap Kartı & Çıkış Butonu (Google / E-posta / Local + ADMIN Rozeti)
@@ -2391,6 +2413,29 @@ with st.sidebar:
         if st.button(t("cikis_yap", aktif_dil), icon=":material/logout:", use_container_width=True, key="btn_cikis_yap"):
             cikis_yap()
             st.stop()
+
+# Mobilde sol menüden bir ekran/sohbet seçildiğinde çekmeceyi otomatik kapat
+if st.session_state.pop("_mobil_sidebar_kapat", False):
+    components.html(
+        """
+        <script>
+        (function() {
+            try {
+                const win = window.parent;
+                if (win.innerWidth <= 768) {
+                    const doc = win.document;
+                    const closeBtn =
+                        doc.querySelector('[data-testid="stSidebarCollapseButton"] button') ||
+                        doc.querySelector('section[data-testid="stSidebar"] button[aria-label*="Close"]') ||
+                        doc.querySelector('section[data-testid="stSidebar"] button[kind="headerNoPadding"]');
+                    if (closeBtn) closeBtn.click();
+                }
+            } catch (e) {}
+        })();
+        </script>
+        """,
+        height=0,
+    )
 
 # ==============================================================================
 # 5.5 DİNAMİK GÖRSEL & TEMA STİLİ MOTORU (SEÇİLEN STİLE GÖRE CANLI TEMA)
