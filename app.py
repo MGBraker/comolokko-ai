@@ -185,6 +185,48 @@ st.markdown("""
         padding-top: 1rem !important;
         padding-left: 0.85rem !important;
         padding-right: 0.85rem !important;
+        display: flex !important;
+        flex-direction: column !important;
+        height: 100vh !important;
+    }
+    section[data-testid="stSidebar"] div[data-testid="stSidebarContent"] {
+        display: flex !important;
+        flex-direction: column !important;
+        height: 100% !important;
+    }
+    section[data-testid="stSidebar"] div[data-testid="stSidebarUserContent"] {
+        flex: 1 1 auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+        min-height: calc(100vh - 3.6rem) !important;
+        padding-bottom: 0.45rem !important;
+    }
+    section[data-testid="stSidebar"] div[data-testid="stSidebarUserContent"] > div,
+    section[data-testid="stSidebar"] div[data-testid="stSidebarUserContent"] > div > div[data-testid="stVerticalBlock"],
+    section[data-testid="stSidebar"] div[data-testid="stSidebarUserContent"] > div[data-testid="stVerticalBlock"] {
+        flex: 1 1 auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+        min-height: 100% !important;
+    }
+    /* Sidebar Alt Sabit Footer (Ayarlar, Admin, Profil, Çıkış) */
+    section[data-testid="stSidebar"] div[data-testid="stVerticalBlock"] > div:has(> .st-key-sb_alt_sabit),
+    section[data-testid="stSidebar"] .st-key-sb_alt_sabit {
+        margin-top: auto !important;
+        position: sticky !important;
+        bottom: 0 !important;
+        background: linear-gradient(180deg, rgba(14, 14, 13, 0) 0%, #0e0e0d 16%, #0e0e0d 100%) !important;
+        padding-top: 14px !important;
+        padding-bottom: 4px !important;
+        z-index: 25 !important;
+    }
+    section[data-testid="stSidebar"] .st-key-sb_arama_kutu input {
+        background-color: rgba(255, 255, 255, 0.035) !important;
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border-radius: 9px !important;
+        font-size: 0.8rem !important;
+        padding: 0.35rem 0.65rem !important;
+        min-height: 33px !important;
     }
 
     /* Kenar Çubuğundaki Tüm Butonlar — Minimal Ghost Stil */
@@ -1779,6 +1821,77 @@ if st.session_state.get("aktif_veri_uid") != aktif_kullanici["uid"]:
     st.session_state["aktif_veri_uid"] = aktif_kullanici["uid"]
     st.session_state.pop("sohbetler", None)
     st.session_state.pop("aktif_sohbet_id", None)
+    st.session_state.pop("ayarlar_yuklendi_uid", None)
+
+AYARLAR_DOSYASI = kullanici_yollari["kok"] / "kullanici_ayarlari.json"
+
+
+def kullanici_ayarlarini_yukle() -> dict:
+    uid = aktif_kullanici.get("uid", "")
+    veri = None
+    if uid and uid != "local_owner":
+        try:
+            b = bulut_oku(f"ayarlar_{uid}")
+            if isinstance(b, dict):
+                veri = b
+        except Exception:
+            pass
+    if not isinstance(veri, dict):
+        try:
+            if AYARLAR_DOSYASI.exists():
+                d = json.loads(AYARLAR_DOSYASI.read_text(encoding="utf-8"))
+                if isinstance(d, dict):
+                    veri = d
+        except Exception:
+            pass
+    return veri if isinstance(veri, dict) else {}
+
+
+def kullanici_ayarlarini_kaydet():
+    paket = {
+        "arayuz_dili": st.session_state.get("arayuz_dili", "tr"),
+        "gorsel_stili": st.session_state.get("gorsel_stili", "Sinematik & Gerçekçi"),
+        "sohbet_modu": st.session_state.get("sohbet_modu", "Sohbet"),
+        "secili_model": st.session_state.get("secili_model", ""),
+        "turbo_hiz_modu": bool(st.session_state.get("turbo_hiz_modu", True)),
+        "web_arama_aktif": bool(st.session_state.get("web_arama_aktif", True)),
+        "canli_panel_acik": bool(st.session_state.get("canli_panel_acik", False)),
+        "canli_ses_profili": st.session_state.get("canli_ses_profili", "Aoede"),
+        "canli_hedef_dil": st.session_state.get("canli_hedef_dil", "en"),
+        "ozel_sistem_talimati": str(st.session_state.get("ozel_sistem_talimati", ""))[:1200],
+    }
+    try:
+        AYARLAR_DOSYASI.write_text(json.dumps(paket, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    uid = aktif_kullanici.get("uid", "")
+    if uid and uid != "local_owner":
+        try:
+            bulut_yaz(f"ayarlar_{uid}", paket)
+        except Exception:
+            pass
+
+
+if st.session_state.get("ayarlar_yuklendi_uid") != aktif_kullanici["uid"]:
+    st.session_state["ayarlar_yuklendi_uid"] = aktif_kullanici["uid"]
+    _kayitli_ay = kullanici_ayarlarini_yukle()
+    if _kayitli_ay.get("arayuz_dili") in DIL_SECENEKLERI:
+        st.session_state["arayuz_dili"] = _kayitli_ay["arayuz_dili"]
+    if _kayitli_ay.get("gorsel_stili") in ("Sinematik & Gerçekçi", "Cyberpunk", "Anime & Manga", "3D Render", "Yağlı Boya Tablo"):
+        st.session_state["gorsel_stili"] = _kayitli_ay["gorsel_stili"]
+    if _kayitli_ay.get("sohbet_modu") in ("Sohbet", "Spark", "Öğrenci", "Kodlayıcı"):
+        st.session_state["sohbet_modu"] = _kayitli_ay["sohbet_modu"]
+    if _kayitli_ay.get("secili_model"):
+        st.session_state["secili_model"] = _kayitli_ay["secili_model"]
+    for _bk in ("turbo_hiz_modu", "web_arama_aktif", "canli_panel_acik"):
+        if _bk in _kayitli_ay:
+            st.session_state[_bk] = bool(_kayitli_ay[_bk])
+    if _kayitli_ay.get("canli_ses_profili") in SES_PROFILLERI:
+        st.session_state["canli_ses_profili"] = _kayitli_ay["canli_ses_profili"]
+    if _kayitli_ay.get("canli_hedef_dil") in TERCUME_DILLERI:
+        st.session_state["canli_hedef_dil"] = _kayitli_ay["canli_hedef_dil"]
+    if "ozel_sistem_talimati" in _kayitli_ay:
+        st.session_state["ozel_sistem_talimati"] = str(_kayitli_ay["ozel_sistem_talimati"])
 
 # ==============================================================================
 # 4.5 OTURUM DURUMLARI (SESSION STATE) BAŞLATMA
@@ -1931,121 +2044,15 @@ with st.sidebar:
             st.session_state.aktif_ekran = st.session_state.get("son_kesfet_ekran", "Sablonlar")
             st.rerun()
 
-    # TEK Kompakt Ayarlar & Arama Menüsü (Dil, Mod, Model, Arama, Klasör, Tema, API)
-    _bayrak = aktif_dil_bilgi["etiket"].split(" ")[0]
-    _ayarlar_etiket = {
-        "tr": "Ayarlar & Arama",
-        "en": "Settings & Search",
-        "de": "Einstellungen & Suche",
-        "fr": "Paramètres & Recherche",
-        "es": "Ajustes y Búsqueda",
-        "ru": "Настройки и Поиск",
-        "ar": "الإعدادات والبحث",
-    }.get(aktif_dil, "Ayarlar & Arama")
-    with st.expander(f"{_bayrak} {_ayarlar_etiket}", icon=":material/tune:", expanded=False):
-        arama_metni = st.text_input(t("sohbetlerde_ara", aktif_dil), label_visibility="collapsed", placeholder=t("sohbetlerde_ara", aktif_dil))
-        st.session_state.aktif_klasor_filtre = st.selectbox(
-            t("klasor_filtresi", aktif_dil),
-            options=["Tümü"] + SOHBET_KLASORLERI,
-            index=(["Tümü"] + SOHBET_KLASORLERI).index(st.session_state.aktif_klasor_filtre) if st.session_state.aktif_klasor_filtre in (["Tümü"] + SOHBET_KLASORLERI) else 0,
-            key="sb_klasor_filtre",
-        )
-
-        _dil_kodlari = list(DIL_SECENEKLERI.keys())
-        secilen_dil = st.selectbox(
-            t("dil_secimi", aktif_dil),
-            options=_dil_kodlari,
-            index=_dil_kodlari.index(aktif_dil),
-            format_func=lambda k: DIL_SECENEKLERI[k]["etiket"],
-            key="sb_dil_secici",
-        )
-        if secilen_dil != aktif_dil:
-            st.session_state.arayuz_dili = secilen_dil
-            canli_log_ekle("🌐", f"Dil: {DIL_SECENEKLERI[secilen_dil]['ad']}")
-            st.rerun()
-
-        _mod_listesi = ["Sohbet", "Spark", "Öğrenci", "Kodlayıcı"]
-        _mod_etiketler = {
-            "Sohbet": f"💬 {t('mod_sohbet', aktif_dil)}",
-            "Spark": f"⚡ {t('mod_spark', aktif_dil)}",
-            "Öğrenci": f"🎓 {t('mod_ogrenci', aktif_dil)}",
-            "Kodlayıcı": f"💻 {t('mod_kod', aktif_dil)}",
-        }
-        secilen_mod = st.selectbox(
-            t("calisma_modu", aktif_dil),
-            options=_mod_listesi,
-            index=_mod_listesi.index(st.session_state.sohbet_modu) if st.session_state.sohbet_modu in _mod_listesi else 0,
-            format_func=lambda m: _mod_etiketler.get(m, m),
-            key="sb_mod_secici",
-        )
-        if secilen_mod != st.session_state.sohbet_modu:
-            st.session_state.sohbet_modu = secilen_mod
-            st.session_state.aktif_ekran = "Sohbet"
-            canli_log_ekle("✦", f"Mod: {secilen_mod}")
-            st.rerun()
-
-        secilen_m = st.selectbox(
-            t("dil_modeli", aktif_dil),
-            options=mevcut_modeller,
-            index=mevcut_modeller.index(st.session_state.secili_model) if st.session_state.secili_model in mevcut_modeller else 0,
-            help="Bulut Gemini/Gemma modelleri 7/24 her yerden çalışır; Yerel (RTX) modelleri doğrudan bilgisayarının ekran kartında çevrimdışı çalışır."
-        )
-        if secilen_m != st.session_state.secili_model:
-            st.session_state.secili_model = secilen_m
-            _y_m = yerel_ollama_model_adi(secilen_m)
-            if _y_m:
-                modeli_bellege_isit(_y_m)
-            canli_log_ekle("✦", f"Model: {secilen_m}")
-            st.rerun()
-
-        st.session_state.turbo_hiz_modu = st.toggle(
-            t("turbo_mod", aktif_dil),
-            value=st.session_state.turbo_hiz_modu,
-        )
-        st.session_state.web_arama_aktif = st.toggle(
-            t("canli_web", aktif_dil),
-            value=st.session_state.web_arama_aktif
-        )
-        st.session_state.canli_panel_acik = st.toggle(
-            t("telemetri_cubugu", aktif_dil),
-            value=st.session_state.canli_panel_acik
-        )
-        GORSEL_STILLERI = ["Sinematik & Gerçekçi", "Cyberpunk", "Anime & Manga", "3D Render", "Yağlı Boya Tablo"]
-        mevcut_stil_idx = GORSEL_STILLERI.index(st.session_state.gorsel_stili) if st.session_state.gorsel_stili in GORSEL_STILLERI else 0
-        yeni_secilen_stil = st.selectbox(
-            t("gorsel_tema", aktif_dil),
-            options=GORSEL_STILLERI,
-            index=mevcut_stil_idx,
-        )
-        if yeni_secilen_stil != st.session_state.gorsel_stili:
-            st.session_state.gorsel_stili = yeni_secilen_stil
-            canli_log_ekle("🎨", f"Görsel & Tema Stili değiştirildi: {yeni_secilen_stil}")
-            st.toast(f"🎨 Stil uygulandı: {yeni_secilen_stil}")
-            st.rerun()
-
-        st.markdown("<hr style='border:none;border-top:1px solid rgba(255,255,255,0.08);margin:10px 0;'>", unsafe_allow_html=True)
-        st.caption("**Pro Görsel & Video Anahtarları (Ücretsiz)**")
-        g_key_in = st.text_input(
-            "Gemini API Key (Imagen + Veo + Flash)",
-            value=st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""),
-            type="password",
-            placeholder="AIza... (aistudio.google.com/apikey)",
-            key="inp_gemini_key",
-        )
-        if g_key_in != st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""):
-            st.session_state["kullanici_anahtar_GEMINI_API_KEY"] = g_key_in.strip()
-        hf_key_in = st.text_input(
-            "HuggingFace Token (Z-Image + Qwen + Wan 2.1)",
-            value=st.session_state.get("kullanici_anahtar_HF_TOKEN", ""),
-            type="password",
-            placeholder="hf_... (huggingface.co/settings/tokens)",
-            key="inp_hf_token",
-        )
-        if hf_key_in != st.session_state.get("kullanici_anahtar_HF_TOKEN", ""):
-            st.session_state["kullanici_anahtar_HF_TOKEN"] = hf_key_in.strip()
-
-    # Geçmiş Sohbetler (Sabitlenenler 📌 en üstte + Klasör filtresi!)
+    # Geçmiş Sohbetler (Sabitlenenler 📌 en üstte + Hızlı Arama!)
     st.markdown(f'<div class="sb-section-label">{html.escape(t("son_sohbetler", aktif_dil))}</div>', unsafe_allow_html=True)
+    with st.container(key="sb_arama_kutu"):
+        arama_metni = st.text_input(
+            t("sohbetlerde_ara", aktif_dil),
+            label_visibility="collapsed",
+            placeholder=f"🔍 {t('sohbetlerde_ara', aktif_dil)}",
+            key="sb_hizli_arama",
+        )
 
     _sohbet_ogeleri = list(reversed(list(st.session_state.sohbetler.items())))
     _sohbet_ogeleri.sort(key=lambda kv: 0 if kv[1].get("sabit") else 1)
@@ -2103,59 +2110,78 @@ with st.sidebar:
                 canli_log_ekle("🗑️", "Sohbet silindi")
                 st.rerun()
 
-    # Hata Bildirimi / Admin Fix Paneli (Doğrudan görünür!)
-    st.markdown("<hr style='border:none; border-top:1px solid rgba(255,255,255,0.08); margin:12px 0 8px 0;'>", unsafe_allow_html=True)
-    kullanici_admin = admin_mi(aktif_kullanici)
-    t_hata = "primary" if st.session_state.aktif_ekran == "HataPaneli" else "secondary"
-    if kullanici_admin:
-        if "admin_acik_hata_sayisi" not in st.session_state or st.session_state.aktif_ekran == "HataPaneli":
-            try:
-                _hr = hata_raporlarini_yukle()
-                st.session_state["admin_acik_hata_sayisi"] = sum(1 for r in _hr if r.get("durum", "acik") != "cozuldu")
-            except Exception:
-                st.session_state["admin_acik_hata_sayisi"] = 0
-        acik_n = st.session_state.get("admin_acik_hata_sayisi", 0)
-        hata_btn_etiket = f"{t('admin_paneli', aktif_dil)} ({acik_n})" if acik_n > 0 else t("admin_paneli", aktif_dil)
-    else:
-        hata_btn_etiket = t("hata_bildir", aktif_dil)
-    if st.button(hata_btn_etiket, icon=":material/bug_report:", use_container_width=True, type=t_hata, key="btn_sb_hata_paneli"):
-        st.session_state.aktif_ekran = "HataPaneli"
-        st.rerun()
+    # =========================================================================
+    # ALT SABİT PANEL (Ayarlar + Admin/Hata + Profil Kartı + Çıkış Yap)
+    # =========================================================================
+    with st.container(key="sb_alt_sabit"):
+        st.markdown("<hr style='border:none; border-top:1px solid rgba(255,255,255,0.08); margin:0 0 8px 0;'>", unsafe_allow_html=True)
 
-    # Kullanıcı Hesap Kartı & Çıkış Butonu (Google / E-posta / Local + ADMIN Rozeti)
-    bulut_aktif, bulut_etiket = bulut_db_durumu()
-    saglayici_etiket = (
-        t("google_hesabi", aktif_dil) if aktif_kullanici.get("saglayici") == "google"
-        else (t("yerel_profil", aktif_dil) if aktif_kullanici.get("saglayici") == "local" else t("eposta_hesabi", aktif_dil))
-    )
-    if bulut_aktif and aktif_kullanici.get("uid") != "local_owner":
-        saglayici_etiket += f" • ☁️ {bulut_etiket}"
-    admin_rozet = (
-        "<span style='margin-left:6px;padding:1px 6px;border-radius:6px;background:rgba(217,119,87,0.22);color:#f59e7f;font-size:0.62rem;font-weight:700;letter-spacing:0.04em;'>ADMIN</span>"
-        if kullanici_admin else ""
-    )
-    _foto_url = str(aktif_kullanici.get("foto") or "").strip()
-    _foto_guvenli = _foto_url.startswith(("https://", "http://")) and not any(c in _foto_url for c in ("'", '"', "<", ">", "\n", "\r"))
-    avatar_html = (
-        f"<img src='{html.escape(_foto_url, quote=True)}' style='width:30px;height:30px;border-radius:50%;object-fit:cover;border:1px solid rgba(255,255,255,0.2);' />"
-        if _foto_guvenli
-        else f"<div style='width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#d97757,#a855f7);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:0.82rem;'>{html.escape((aktif_kullanici.get('ad') or 'U')[0].upper())}</div>"
-    )
-    st.markdown(
-        f"""
-        <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);margin:6px 0 8px 0;">
-            {avatar_html}
-            <div style="overflow:hidden;">
-                <div style="color:#f3f2ef;font-size:0.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{html.escape(aktif_kullanici.get('ad', 'Kullanıcı'))}{admin_rozet}</div>
-                <div style="color:#8c8a84;font-size:0.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{saglayici_etiket}</div>
+        _ayarlar_btn_etiket = {
+            "tr": "Ayarlar",
+            "en": "Settings",
+            "de": "Einstellungen",
+            "fr": "Paramètres",
+            "es": "Ajustes",
+            "ru": "Настройки",
+            "ar": "الإعدادات",
+        }.get(aktif_dil, "Ayarlar")
+        _bayrak_sb = aktif_dil_bilgi["etiket"].split(" ")[0]
+        t_ayar = "primary" if st.session_state.aktif_ekran == "Ayarlar" else "secondary"
+        if st.button(f"{_ayarlar_btn_etiket}  ({_bayrak_sb})", icon=":material/settings:", use_container_width=True, type=t_ayar, key="btn_sb_ayarlar"):
+            st.session_state.aktif_ekran = "Ayarlar"
+            st.rerun()
+
+        kullanici_admin = admin_mi(aktif_kullanici)
+        t_hata = "primary" if st.session_state.aktif_ekran == "HataPaneli" else "secondary"
+        if kullanici_admin:
+            if "admin_acik_hata_sayisi" not in st.session_state or st.session_state.aktif_ekran == "HataPaneli":
+                try:
+                    _hr = hata_raporlarini_yukle()
+                    st.session_state["admin_acik_hata_sayisi"] = sum(1 for r in _hr if r.get("durum", "acik") != "cozuldu")
+                except Exception:
+                    st.session_state["admin_acik_hata_sayisi"] = 0
+            acik_n = st.session_state.get("admin_acik_hata_sayisi", 0)
+            hata_btn_etiket = f"{t('admin_paneli', aktif_dil)} ({acik_n})" if acik_n > 0 else t("admin_paneli", aktif_dil)
+        else:
+            hata_btn_etiket = t("hata_bildir", aktif_dil)
+        if st.button(hata_btn_etiket, icon=":material/bug_report:", use_container_width=True, type=t_hata, key="btn_sb_hata_paneli"):
+            st.session_state.aktif_ekran = "HataPaneli"
+            st.rerun()
+
+        # Kullanıcı Hesap Kartı & Çıkış Butonu (Google / E-posta / Local + ADMIN Rozeti)
+        bulut_aktif, bulut_etiket = bulut_db_durumu()
+        saglayici_etiket = (
+            t("google_hesabi", aktif_dil) if aktif_kullanici.get("saglayici") == "google"
+            else (t("yerel_profil", aktif_dil) if aktif_kullanici.get("saglayici") == "local" else t("eposta_hesabi", aktif_dil))
+        )
+        if bulut_aktif and aktif_kullanici.get("uid") != "local_owner":
+            saglayici_etiket += f" • ☁️ {bulut_etiket}"
+        admin_rozet = (
+            "<span style='margin-left:6px;padding:1px 6px;border-radius:6px;background:rgba(217,119,87,0.22);color:#f59e7f;font-size:0.62rem;font-weight:700;letter-spacing:0.04em;'>ADMIN</span>"
+            if kullanici_admin else ""
+        )
+        _foto_url = str(aktif_kullanici.get("foto") or "").strip()
+        _foto_guvenli = _foto_url.startswith(("https://", "http://")) and not any(c in _foto_url for c in ("'", '"', "<", ">", "\n", "\r"))
+        avatar_html = (
+            f"<img src='{html.escape(_foto_url, quote=True)}' style='width:30px;height:30px;border-radius:50%;object-fit:cover;border:1px solid rgba(255,255,255,0.2);' />"
+            if _foto_guvenli
+            else f"<div style='width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#d97757,#a855f7);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:0.82rem;'>{html.escape((aktif_kullanici.get('ad') or 'U')[0].upper())}</div>"
+        )
+        st.markdown(
+            f"""
+            <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);margin:6px 0 6px 0;">
+                {avatar_html}
+                <div style="overflow:hidden;">
+                    <div style="color:#f3f2ef;font-size:0.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{html.escape(aktif_kullanici.get('ad', 'Kullanıcı'))}{admin_rozet}</div>
+                    <div style="color:#8c8a84;font-size:0.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{saglayici_etiket}</div>
+                </div>
             </div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-    if st.button(t("cikis_yap", aktif_dil), icon=":material/logout:", use_container_width=True, key="btn_cikis_yap"):
-        cikis_yap()
-        st.stop()
+            """,
+            unsafe_allow_html=True
+        )
+        if st.button(t("cikis_yap", aktif_dil), icon=":material/logout:", use_container_width=True, key="btn_cikis_yap"):
+            cikis_yap()
+            st.stop()
 
 # ==============================================================================
 # 5.5 DİNAMİK GÖRSEL & TEMA STİLİ MOTORU (SEÇİLEN STİLE GÖRE CANLI TEMA)
@@ -2332,6 +2358,307 @@ elif st.session_state.aktif_ekran in [x[0] for x in _KESFET_LIST]:
     st.markdown("</div>", unsafe_allow_html=True)
 
 # ==============================================================================
+# 6.85 EKRAN 0.85: GELİŞMİŞ AYARLAR MERKEZİ (DİL, TEMA, MODEL, SES, API, HESAP)
+# ==============================================================================
+if st.session_state.aktif_ekran == "Ayarlar":
+    ay_h1, ay_h2 = st.columns([4.5, 1.2])
+    with ay_h1:
+        st.markdown(
+            """
+            <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+                ⚙️ Ayarlar & Tercihler
+            </h2>
+            <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:14px;">
+                Dil, tema, yapay zeka motoru, ses profili, özel talimatlar, API anahtarları ve hesap verilerini tek yerden yönet. Tüm tercihlerin hesabına kalıcı kaydedilir.
+            </p>
+            """,
+            unsafe_allow_html=True,
+        )
+    with ay_h2:
+        st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+        if st.button("← Sohbete Dön", use_container_width=True, key="btn_ayarlar_geri"):
+            st.session_state.aktif_ekran = "Sohbet"
+            st.rerun()
+
+    tab_genel, tab_ai, tab_api, tab_hesap = st.tabs([
+        "🌐 Dil & Görünüm",
+        "🧠 Yapay Zeka & Ses",
+        "🔑 API & Sistem Durumu",
+        "👤 Hesap & Veri Yönetimi",
+    ])
+
+    # ── TAB 1: DİL, TEMA, MOD & KLASÖR ──────────────────────────────────────
+    with tab_genel:
+        with st.container(border=True):
+            st.markdown("#### 🌐 Arayüz & Yapay Zeka Dili")
+            st.caption("Seçtiğin dil tüm arayüzü, yapay zeka yanıtlarını, sesli okumayı ve canlı sesli sohbeti anında günceller.")
+            dil_kodlari = list(DIL_SECENEKLERI.keys())
+            d_cols = st.columns(4)
+            for idx_d, dk in enumerate(dil_kodlari):
+                with d_cols[idx_d % 4]:
+                    secili_mi = (dk == aktif_dil)
+                    if st.button(
+                        DIL_SECENEKLERI[dk]["etiket"],
+                        key=f"ay_dil_btn_{dk}",
+                        use_container_width=True,
+                        type="primary" if secili_mi else "secondary",
+                    ):
+                        st.session_state.arayuz_dili = dk
+                        kullanici_ayarlarini_kaydet()
+                        canli_log_ekle("🌐", f"Dil değiştirildi: {DIL_SECENEKLERI[dk]['ad']}")
+                        st.toast(f"🌐 Dil güncellendi: {DIL_SECENEKLERI[dk]['etiket']}")
+                        st.rerun()
+
+        with st.container(border=True):
+            st.markdown("#### 🎨 Görsel & Uygulama Teması")
+            st.caption("Hem uygulamanın atmosferini hem de ürettiğin görsellerin varsayılan sanat tarzını belirler.")
+            TEMA_ACIKLAMALAR = {
+                "Sinematik & Gerçekçi": ("#d97757", "Sıcak Terracotta & Claude karanlık atmosfer"),
+                "Cyberpunk": ("#06b6d4", "Neon Cyan & gece siber şehir enerjisi"),
+                "Anime & Manga": ("#ec4899", "Canlı pembe & yumuşak mor vurgu"),
+                "3D Render": ("#6366f1", "Modern indigo & stüdyo 3D derinlik"),
+                "Yağlı Boya Tablo": ("#f59e0b", "Altın kehribar & sıcak klasik tonlar"),
+            }
+            GORSEL_STILLERI = list(TEMA_ACIKLAMALAR.keys())
+            t_cols = st.columns(3)
+            for idx_t, stil_ad in enumerate(GORSEL_STILLERI):
+                renk_hex, acik_txt = TEMA_ACIKLAMALAR[stil_ad]
+                with t_cols[idx_t % 3]:
+                    st.markdown(
+                        f"<div style='height:5px;border-radius:6px;background:{renk_hex};margin-bottom:5px;opacity:{'1' if st.session_state.gorsel_stili == stil_ad else '0.35'};'></div>",
+                        unsafe_allow_html=True,
+                    )
+                    if st.button(
+                        stil_ad,
+                        key=f"ay_tema_btn_{idx_t}",
+                        use_container_width=True,
+                        type="primary" if st.session_state.gorsel_stili == stil_ad else "secondary",
+                        help=acik_txt,
+                    ):
+                        st.session_state.gorsel_stili = stil_ad
+                        kullanici_ayarlarini_kaydet()
+                        canli_log_ekle("🎨", f"Tema değiştirildi: {stil_ad}")
+                        st.toast(f"🎨 Tema uygulandı: {stil_ad}")
+                        st.rerun()
+
+        g_c1, g_c2 = st.columns(2)
+        with g_c1:
+            with st.container(border=True):
+                st.markdown("#### ⚡ Varsayılan Çalışma Modu")
+                _mod_listesi = ["Sohbet", "Spark", "Öğrenci", "Kodlayıcı"]
+                _mod_etiketler = {
+                    "Sohbet": f"💬 {t('mod_sohbet', aktif_dil)} — Dengeli günlük asistan",
+                    "Spark": f"⚡ {t('mod_spark', aktif_dil)} — Hızlı & yaratıcı fikirler",
+                    "Öğrenci": f"🎓 {t('mod_ogrenci', aktif_dil)} — Ders & sınav öğretmeni",
+                    "Kodlayıcı": f"💻 {t('mod_kod', aktif_dil)} — Kıdemli yazılım mühendisi",
+                }
+                secilen_mod = st.selectbox(
+                    "Çalışma Modu",
+                    options=_mod_listesi,
+                    index=_mod_listesi.index(st.session_state.sohbet_modu) if st.session_state.sohbet_modu in _mod_listesi else 0,
+                    format_func=lambda m: _mod_etiketler.get(m, m),
+                    label_visibility="collapsed",
+                    key="ay_mod_secici",
+                )
+                if secilen_mod != st.session_state.sohbet_modu:
+                    st.session_state.sohbet_modu = secilen_mod
+                    kullanici_ayarlarini_kaydet()
+                    st.toast(f"Mod güncellendi: {secilen_mod}")
+                    st.rerun()
+        with g_c2:
+            with st.container(border=True):
+                st.markdown("#### 📁 Sol Menü Klasör Filtresi")
+                _kf_sec = st.selectbox(
+                    "Klasör Filtresi",
+                    options=["Tümü"] + SOHBET_KLASORLERI,
+                    index=(["Tümü"] + SOHBET_KLASORLERI).index(st.session_state.aktif_klasor_filtre) if st.session_state.aktif_klasor_filtre in (["Tümü"] + SOHBET_KLASORLERI) else 0,
+                    label_visibility="collapsed",
+                    key="ay_klasor_filtre",
+                )
+                if _kf_sec != st.session_state.aktif_klasor_filtre:
+                    st.session_state.aktif_klasor_filtre = _kf_sec
+                    st.rerun()
+
+    # ── TAB 2: YAPAY ZEKA, MODEL, CANLI SES & ÖZEL TALİMATLAR ───────────────
+    with tab_ai:
+        with st.container(border=True):
+            st.markdown("#### 🧠 Varsayılan Yapay Zeka Modeli")
+            secilen_m = st.selectbox(
+                "Aktif Dil Modeli",
+                options=mevcut_modeller,
+                index=mevcut_modeller.index(st.session_state.secili_model) if st.session_state.secili_model in mevcut_modeller else 0,
+                help="Bulut Gemini/Gemma modelleri 7/24 her yerden çalışır; Yerel (RTX) modelleri doğrudan bilgisayarının ekran kartında çevrimdışı çalışır.",
+                key="ay_model_secici",
+            )
+            if secilen_m != st.session_state.secili_model:
+                st.session_state.secili_model = secilen_m
+                kullanici_ayarlarini_kaydet()
+                _y_m = yerel_ollama_model_adi(secilen_m)
+                if _y_m:
+                    modeli_bellege_isit(_y_m)
+                canli_log_ekle("✦", f"Model: {secilen_m}")
+                st.toast(f"🧠 Model seçildi: {secilen_m}")
+                st.rerun()
+
+            t1, t2, t3 = st.columns(3)
+            with t1:
+                y_turbo = st.toggle(t("turbo_mod", aktif_dil), value=st.session_state.turbo_hiz_modu, key="ay_tog_turbo")
+            with t2:
+                y_web = st.toggle(t("canli_web", aktif_dil), value=st.session_state.web_arama_aktif, key="ay_tog_web")
+            with t3:
+                y_tel = st.toggle(t("telemetri_cubugu", aktif_dil), value=st.session_state.canli_panel_acik, key="ay_tog_tel")
+            if (
+                y_turbo != st.session_state.turbo_hiz_modu
+                or y_web != st.session_state.web_arama_aktif
+                or y_tel != st.session_state.canli_panel_acik
+            ):
+                st.session_state.turbo_hiz_modu = y_turbo
+                st.session_state.web_arama_aktif = y_web
+                st.session_state.canli_panel_acik = y_tel
+                kullanici_ayarlarini_kaydet()
+                st.rerun()
+
+        with st.container(border=True):
+            st.markdown("#### 🎙️ Canlı Ses & Tercüman Varsayılanları")
+            sv1, sv2 = st.columns(2)
+            with sv1:
+                ses_kodlar = list(SES_PROFILLERI.keys())
+                sec_ses = st.selectbox(
+                    "Canlı Sesli Sohbet Sesi",
+                    options=ses_kodlar,
+                    format_func=lambda k: SES_PROFILLERI[k],
+                    index=ses_kodlar.index(st.session_state.get("canli_ses_profili", "Aoede")) if st.session_state.get("canli_ses_profili", "Aoede") in ses_kodlar else 0,
+                    key="ay_canli_ses",
+                )
+                if sec_ses != st.session_state.get("canli_ses_profili", "Aoede"):
+                    st.session_state["canli_ses_profili"] = sec_ses
+                    st.session_state.pop("canli_ses_token", None)
+                    kullanici_ayarlarini_kaydet()
+                    st.toast(f"🎙️ Ses profili kaydedildi: {sec_ses}")
+            with sv2:
+                td_kodlar = list(TERCUME_DILLERI.keys())
+                sec_td = st.selectbox(
+                    "Canlı Tercüman Hedef Dili",
+                    options=td_kodlar,
+                    format_func=lambda k: TERCUME_DILLERI[k],
+                    index=td_kodlar.index(st.session_state.get("canli_hedef_dil", "en")) if st.session_state.get("canli_hedef_dil", "en") in td_kodlar else 0,
+                    key="ay_tercume_dil",
+                )
+                if sec_td != st.session_state.get("canli_hedef_dil", "en"):
+                    st.session_state["canli_hedef_dil"] = sec_td
+                    st.session_state.pop("canli_ses_token", None)
+                    kullanici_ayarlarini_kaydet()
+                    st.toast(f"🌍 Tercüman hedef dili kaydedildi: {TERCUME_DILLERI[sec_td]}")
+
+        with st.container(border=True):
+            st.markdown("#### ✍️ Özel Sistem Talimatı (Custom Instructions)")
+            st.caption("Comolokko'nun her sohbette ve canlı görüşmede mutlaka uymasını istediğin kişisel kurallarını yaz.")
+            ozel_t_in = st.text_area(
+                "Özel Talimatların",
+                value=st.session_state.get("ozel_sistem_talimati", ""),
+                placeholder="Örn: Bana her zaman kısa, net ve somut örneklerle cevap ver. Kod yazarken açıklamaları Türkçe tut.",
+                height=105,
+                label_visibility="collapsed",
+                key="ay_ozel_talimat",
+            )
+            ot_c1, ot_c2 = st.columns([3, 1])
+            with ot_c1:
+                if st.button("💾 Özel Talimatı Kaydet", type="primary", use_container_width=True, key="btn_ay_talimat_kaydet"):
+                    st.session_state["ozel_sistem_talimati"] = ozel_t_in.strip()[:1200]
+                    kullanici_ayarlarini_kaydet()
+                    st.success("Özel talimatların hesabına kalıcı olarak kaydedildi!")
+            with ot_c2:
+                if st.button("Temizle", use_container_width=True, key="btn_ay_talimat_sil"):
+                    st.session_state["ozel_sistem_talimati"] = ""
+                    kullanici_ayarlarini_kaydet()
+                    st.rerun()
+
+    # ── TAB 3: API ANAHTARLARI & SİSTEM DURUMU ──────────────────────────────
+    with tab_api:
+        with st.container(border=True):
+            st.markdown("#### 📡 Canlı Motor & Bağlantı Durumu")
+            b_ok, b_etk = bulut_db_durumu()
+            gem_ok = bool(gizli_anahtar_al("GEMINI_API_KEY"))
+            hf_ok = bool(gizli_anahtar_al("HF_TOKEN"))
+            yerel_mod_say = sum(1 for m in mevcut_modeller if yerel_ollama_model_adi(m))
+            sd1, sd2, sd3, sd4 = st.columns(4)
+            sd1.metric("☁️ Bulut DB", "Aktif" if b_ok else "Yerel", b_etk if b_ok else "Disk")
+            sd2.metric("✨ Gemini API", "Bağlı" if gem_ok else "Eksik", "Live + Flash")
+            sd3.metric("🤗 HuggingFace", "Bağlı" if hf_ok else "Eksik", "Görsel/Müzik")
+            sd4.metric("🖥️ RTX Ollama", f"{yerel_mod_say} Model" if yerel_mod_say else "Kapalı", "Yerel GPU")
+
+        with st.container(border=True):
+            st.markdown("#### 🔑 Kişisel API Anahtarları (İsteğe Bağlı)")
+            st.caption("Kendi ücretsiz Gemini veya HuggingFace anahtarını girerek kişisel kotanla yüksek hızda üretim yapabilirsin. Anahtarlar sadece bu oturumda tutulur.")
+            g_key_in = st.text_input(
+                "Gemini API Key (Flash + Live Vision + Translate)",
+                value=st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""),
+                type="password",
+                placeholder="AIza... (aistudio.google.com/apikey)",
+                key="inp_gemini_key",
+            )
+            if g_key_in != st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""):
+                st.session_state["kullanici_anahtar_GEMINI_API_KEY"] = g_key_in.strip()
+                st.session_state.pop("canli_ses_token", None)
+                st.toast("🔑 Gemini API anahtarı güncellendi")
+
+            hf_key_in = st.text_input(
+                "HuggingFace Token (FLUX + Z-Image + MusicGen + Wan)",
+                value=st.session_state.get("kullanici_anahtar_HF_TOKEN", ""),
+                type="password",
+                placeholder="hf_... (huggingface.co/settings/tokens)",
+                key="inp_hf_token",
+            )
+            if hf_key_in != st.session_state.get("kullanici_anahtar_HF_TOKEN", ""):
+                st.session_state["kullanici_anahtar_HF_TOKEN"] = hf_key_in.strip()
+                st.toast("🔑 HuggingFace token güncellendi")
+
+    # ── TAB 4: HESAP & VERİ YÖNETİMİ ────────────────────────────────────────
+    with tab_hesap:
+        with st.container(border=True):
+            st.markdown("#### 👤 Hesap Özeti")
+            hm1, hm2, hm3, hm4 = st.columns(4)
+            hm1.metric("💬 Sohbetler", len(st.session_state.sohbetler))
+            hm2.metric("🎨 Görseller", len(list(GORSEL_KLASORU.glob("*.png"))))
+            hm3.metric("🎬 Videolar", len(list(VIDEO_KLASORU.glob("*.mp4"))))
+            hm4.metric("🔖 Kitaplık", len(kitaplik_yukle()))
+            st.caption(
+                f"**Kullanıcı:** {aktif_kullanici.get('ad', '-')} • "
+                f"**E-posta:** `{aktif_kullanici.get('eposta', '-')}` • "
+                f"**Sağlayıcı:** `{aktif_kullanici.get('saglayici', '-')}` • "
+                f"**Yetki:** `{'ADMIN' if admin_mi(aktif_kullanici) else 'Üye'}`"
+            )
+
+        with st.container(border=True):
+            st.markdown("#### 📦 Yedekleme & Bakım")
+            yb1, yb2 = st.columns(2)
+            with yb1:
+                yedek_json = json.dumps(st.session_state.sohbetler, ensure_ascii=False, indent=2).encode("utf-8")
+                st.download_button(
+                    "📥 Tüm Sohbetleri JSON İndir",
+                    data=yedek_json,
+                    file_name=f"comolokko_sohbet_yedek_{datetime.now().strftime('%Y%m%d')}.json",
+                    mime="application/json",
+                    type="primary",
+                    use_container_width=True,
+                    key="btn_ay_yedek_indir",
+                )
+            with yb2:
+                if st.button("🧹 Boş Sohbetleri Temizle", use_container_width=True, key="btn_ay_bos_sil"):
+                    dolu = {k: v for k, v in st.session_state.sohbetler.items() if v.get("mesajlar")}
+                    if not dolu:
+                        ilk_k = list(st.session_state.sohbetler.keys())[0]
+                        dolu = {ilk_k: st.session_state.sohbetler[ilk_k]}
+                    silinen = len(st.session_state.sohbetler) - len(dolu)
+                    st.session_state.sohbetler = dolu
+                    if st.session_state.aktif_sohbet_id not in dolu:
+                        st.session_state.aktif_sohbet_id = list(dolu.keys())[-1]
+                    sohbetleri_kaydet()
+                    st.toast(f"🧹 {silinen} boş sohbet temizlendi!")
+                    st.rerun()
+    st.stop()
+
+# ==============================================================================
 # 6.9 EKRAN 0.9: CANLI SES, KAMERA, EKRAN PAYLAŞIMI & ANLIK TERCÜMAN (GEMINI LIVE)
 # ==============================================================================
 if st.session_state.aktif_ekran == "CanliSes":
@@ -2447,6 +2774,9 @@ if st.session_state.aktif_ekran == "CanliSes":
         _hf_canli = hafiza_sistem_eki(aktif_kullanici["uid"], kullanici_yollari["kok"])
         if _hf_canli:
             canli_sistem += _hf_canli
+        _ozel_t_canli = str(st.session_state.get("ozel_sistem_talimati", "")).strip()
+        if _ozel_t_canli:
+            canli_sistem += f"\nKullanıcının özel tercihleri: {_ozel_t_canli}"
 
         canli_html = canli_ses_studyo_html(
             ephemeral_token=st.session_state["canli_ses_token"],
@@ -5451,6 +5781,9 @@ if kullanici_girdisi:
         _hafiza_ek = hafiza_sistem_eki(aktif_kullanici["uid"], kullanici_yollari["kok"])
         if _hafiza_ek:
             aktif_sistem_metni += _hafiza_ek
+        _ozel_t_sohbet = str(st.session_state.get("ozel_sistem_talimati", "")).strip()
+        if _ozel_t_sohbet:
+            aktif_sistem_metni += f"\n\n[KULLANICININ ÖZEL SİSTEM TALİMATI]:\n{_ozel_t_sohbet}"
         if derin_mod_aktif:
             aktif_sistem_metni += (
                 "\n\n[DERİN DÜŞÜNME MODU AKTİF]: Problemi yüzeysel geçme; mantık adımlarını, olası kenar durumları, "
