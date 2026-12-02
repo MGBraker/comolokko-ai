@@ -110,6 +110,9 @@ from canli_ses import (
     TERCUME_DILLERI,
     gemini_live_gecici_token_uret,
     canli_ses_studyo_html,
+    ses_izlerini_yukle,
+    ses_izi_kaydet,
+    ses_izi_sil,
 )
 
 # ==============================================================================
@@ -3177,13 +3180,67 @@ if st.session_state.aktif_ekran == "CanliSes":
             else:
                 st.session_state["canli_ses_hata"] = tok_hata
 
+    kayitli_ses_izleri = []
+    if not tercume_aktif:
+        kayitli_ses_izleri = ses_izlerini_yukle(aktif_kullanici["uid"], kullanici_yollari["kok"])
+        _vp_etk = (
+            f"🧬 Ses İzi & Konuşmacı Tanıma • {len(kayitli_ses_izleri)} Kayıtlı Ses (Aktif)"
+            if kayitli_ses_izleri
+            else "🧬 Ses İzi & Konuşmacı Tanıma (Sesini Tanıt → Yabancı Seslerden Koru)"
+        )
+        with st.expander(_vp_etk, expanded=False):
+            st.caption(
+                "3–5 saniye konuşarak kendi ses izini (ve istersen arkadaşlarını/aileni) kaydet. "
+                "Canlı görüşmede Comolokko konuşan kişinin sesini gerçek zamanlı analiz eder; hesap sahibi dışında biri konuşursa bunu fark edip özel sırlarını korur!"
+            )
+            if kayitli_ses_izleri:
+                for vp in kayitli_ses_izleri:
+                    vc1, vc2 = st.columns([4.5, 1.0])
+                    with vc1:
+                        rol_rozet = "👑 Hesap Sahibi" if vp.get("sahip") else "👤 Tanıdık / Arkadaş"
+                        f0_str = f" • {vp.get('f0')} Hz" if vp.get("f0") else ""
+                        st.markdown(f"**{vp.get('ad', 'Kullanıcı')}** — `{rol_rozet}`{f0_str} _({vp.get('tarih', '')})_")
+                    with vc2:
+                        if st.button("Sil", key=f"del_vp_{vp.get('id')}", use_container_width=True):
+                            ses_izi_sil(aktif_kullanici["uid"], kullanici_yollari["kok"], vp.get("id", ""))
+                            st.session_state.pop("canli_ses_token", None)
+                            st.rerun()
+                st.markdown("---")
+            vp_r1, vp_r2 = st.columns([2.2, 2.0])
+            with vp_r1:
+                vp_ad = st.text_input("Kişinin Adı", value=aktif_kullanici.get("ad", "Kullanıcı"), key="inp_vp_ad")
+            with vp_r2:
+                vp_rol = st.selectbox("Rolü", ["👑 Hesap Sahibi (Ben)", "👤 Tanıdık / Arkadaş / Aile"], key="sel_vp_rol")
+            vp_kayit = st.audio_input("🎙️ 3–5 saniye doğal konuşun (örn: 'Merhaba Comolokko, bu benim sesim')", key="aud_vp_kayit")
+            if st.button("🧬 Ses İzini Kaydet", type="primary", use_container_width=True, key="btn_vp_kaydet"):
+                if vp_kayit is None:
+                    st.warning("Önce yukarıdaki mikrofona basıp 3–5 saniye konuşarak ses örneği kaydedin.")
+                else:
+                    ham_wav = vp_kayit.getvalue() if hasattr(vp_kayit, "getvalue") else vp_kayit.read()
+                    yeni_vp, vp_hata = ses_izi_kaydet(
+                        aktif_kullanici["uid"],
+                        kullanici_yollari["kok"],
+                        vp_ad,
+                        sahip_mi=vp_rol.startswith("👑"),
+                        wav_bytes=ham_wav,
+                    )
+                    if yeni_vp:
+                        st.session_state.pop("canli_ses_token", None)
+                        st.success(f"✅ **{yeni_vp['ad']}** ses izi kaydedildi ({yeni_vp.get('f0', 0)} Hz)! Canlı görüşmede otomatik tanınacak.")
+                        st.rerun()
+                    else:
+                        st.error(vp_hata)
+
     if st.session_state.get("canli_ses_token"):
         canli_sistem = (
             f"Sen Comolokko AI'ın gerçek zamanlı, hızlı ve zeki sesli & görsel asistanısın. "
             f"Kullanıcı kamera veya ekran paylaşımı açarsa gördüklerini net, somut ve doğal konuşma diliyle yorumla, "
             f"ekrandaki hatayı/soruyu/nesneyi doğrudan çöz. Uzun listeler veya markdown sembolleri okuma. "
             f"Hitap şeklini her zaman kullanıcının konuşma tarzına göre ayarla (resmi konuşana 'siz', sade konuşana doğal 'sen', samimi hitap edene onun tonuyla; asla zorlama lakap kullanma). "
-            f"Kullanıcının adı: {aktif_kullanici.get('ad', '')}. "
+            f"Hesap sahibinin adı: {aktif_kullanici.get('ad', '')}. "
+            f"SES İZİ VE GİZLİLİK KURALI: Oturum sırasında '[SİSTEM SES İZİ DOĞRULAMA: ...]' mesajı gelirse veya konuşan kişi hesap sahibi dışında biri olduğunu söylerse/sesi belirgin biçimde değişirse, "
+            f"hesap sahibinin özel hafızasını ve kişisel sırlarını ASLA üçüncü kişilerle paylaşma; farklı bir ses veya misafir olduğunu nazikçe fark ettiğini belirt. "
+            f"Eğer kayıtlı ses izi yoksa ve kişi sesleri ayırt etmeni isterse, üstteki 'Ses İzi & Konuşmacı Tanıma' bölümünden 4 saniyelik sesini tanıtabileceğini söyle. "
             f"DİL KURALI: {aktif_dil_bilgi['ai_talimat']}"
         )
         if aktif_karakter.get("talimat"):
@@ -3202,6 +3259,8 @@ if st.session_state.aktif_ekran == "CanliSes":
             dil_etiketi=aktif_dil_bilgi["etiket"],
             tercume_modu=tercume_aktif,
             hedef_dil_kodu=st.session_state.get("canli_hedef_dil", "en"),
+            ses_izleri=kayitli_ses_izleri,
+            sahip_adi=aktif_kullanici.get("ad", "Hesap Sahibi"),
         )
         components.html(canli_html, height=640, scrolling=False)
     else:
