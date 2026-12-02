@@ -807,9 +807,10 @@ def hata_raporu_gonder(
     sorulan_soru: str = "",
     ai_yaniti: str = "",
     ekran: str = "Sohbet",
+    kullanici_uid: str = "",
 ) -> dict | None:
     """Kullanıcının bildirdiği hatayı anti-spam hız sınırlamasıyla Firebase'e kaydeder."""
-    kimlik_k = (kullanici_eposta or kullanici_ad or "anonim").strip().lower()
+    kimlik_k = (kullanici_eposta or kullanici_uid or kullanici_ad or "anonim").strip().lower()
     simdi = time.time()
     son = _HATA_SON_GONDERIM.get(kimlik_k, 0.0)
     if simdi - son < 15:
@@ -821,6 +822,7 @@ def hata_raporu_gonder(
         "id": uuid.uuid4().hex[:8],
         "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
         "durum": "acik",
+        "uid": (kullanici_uid or "").strip()[:80],
         "kullanici": (kullanici_ad or "Anonim")[:50],
         "eposta": (kullanici_eposta or "")[:100],
         "kategori": (kategori or "Genel Hata")[:60],
@@ -828,20 +830,77 @@ def hata_raporu_gonder(
         "aciklama": (aciklama or "").strip()[:1500],
         "sorulan_soru": (sorulan_soru or "").strip()[:1200],
         "ai_yaniti": (ai_yaniti or "").strip()[:2000],
+        "cozum_notu": "",
+        "cozum_tarihi": "",
+        "kullanici_gordu": False,
     }
     liste.insert(0, rapor)
     _hata_raporlarini_kaydet(liste)
     return rapor
 
 
-def hata_raporu_durum_guncelle(rapor_id: str, yeni_durum: str) -> bool:
+def hata_raporu_durum_guncelle(rapor_id: str, yeni_durum: str, cozum_notu: str = "") -> bool:
     liste = hata_raporlarini_yukle()
     degisti = False
     for r in liste:
         if r.get("id") == rapor_id:
             r["durum"] = yeni_durum
+            if yeni_durum == "cozuldu":
+                if cozum_notu is not None:
+                    r["cozum_notu"] = str(cozum_notu).strip()[:500]
+                r["cozum_tarihi"] = datetime.now().strftime("%d.%m.%Y %H:%M")
+                r["kullanici_gordu"] = False
+            else:
+                r["kullanici_gordu"] = False
             degisti = True
     return _hata_raporlarini_kaydet(liste) if degisti else False
+
+
+def _rapor_kullaniciya_ait_mi(rapor: dict, kullanici: dict | None) -> bool:
+    """Bir hata raporunun yalnızca ilgili kullanıcıya ait olup olmadığını güvenle doğrular."""
+    if not rapor or not kullanici:
+        return False
+    u_uid = str(kullanici.get("uid", "")).strip()
+    u_ep = str(kullanici.get("eposta", "")).strip().lower()
+    r_uid = str(rapor.get("uid", "")).strip()
+    r_ep = str(rapor.get("eposta", "")).strip().lower()
+    if u_uid and r_uid and u_uid == r_uid:
+        return True
+    if u_ep and r_ep and u_ep == r_ep:
+        return True
+    return False
+
+
+def kullanicinin_raporlarini_getir(kullanici: dict | None) -> list[dict]:
+    """Oturum açmış kullanıcının sadece kendi gönderdiği hata/öneri raporlarını döndürür."""
+    if not kullanici:
+        return []
+    return [r for r in hata_raporlarini_yukle() if _rapor_kullaniciya_ait_mi(r, kullanici)]
+
+
+def kullanici_cozum_bildirimlerini_al(kullanici: dict | None) -> list[dict]:
+    """Kullanıcının 'Çözüldü' olarak işaretlenmiş ve henüz görmediği geri bildirimlerini döndürür."""
+    if not kullanici:
+        return []
+    return [
+        r for r in kullanicinin_raporlarini_getir(kullanici)
+        if r.get("durum") == "cozuldu" and not bool(r.get("kullanici_gordu", False))
+    ]
+
+
+def kullanici_bildirimlerini_okundu_yap(kullanici: dict | None, rapor_id: str | None = None) -> bool:
+    """Kullanıcının gördüğü çözüm bildirimlerini Firebase üzerinde okundu olarak işaretler."""
+    if not kullanici:
+        return False
+    liste = hata_raporlarini_yukle()
+    degisti = False
+    for r in liste:
+        if r.get("durum") == "cozuldu" and _rapor_kullaniciya_ait_mi(r, kullanici):
+            if rapor_id is None or r.get("id") == rapor_id:
+                if not r.get("kullanici_gordu", False):
+                    r["kullanici_gordu"] = True
+                    degisti = True
+    return _hata_raporlarini_kaydet(liste) if degisti else True
 
 
 def hata_raporu_sil(rapor_id: str) -> bool:

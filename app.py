@@ -77,6 +77,9 @@ from super_ozellikler import (
     hata_raporu_durum_guncelle,
     hata_raporu_sil,
     antigravity_fix_promptu_olustur,
+    kullanicinin_raporlarini_getir,
+    kullanici_cozum_bildirimlerini_al,
+    kullanici_bildirimlerini_okundu_yap,
 )
 from pc_ajani import (
     pc_istegi_mi,
@@ -3015,7 +3018,15 @@ with st.sidebar:
             acik_n = st.session_state.get("admin_acik_hata_sayisi", 0)
             hata_btn_etiket = f"{t('admin_paneli', aktif_dil)} ({acik_n})" if acik_n > 0 else t("admin_paneli", aktif_dil)
         else:
-            hata_btn_etiket = t("hata_bildir", aktif_dil)
+            if st.session_state.get("_bildirim_kontrol_uid") != aktif_kullanici.get("uid"):
+                try:
+                    st.session_state["okunmamis_cozum_bildirimleri"] = kullanici_cozum_bildirimlerini_al(aktif_kullanici)
+                except Exception:
+                    st.session_state["okunmamis_cozum_bildirimleri"] = []
+                st.session_state["_bildirim_kontrol_uid"] = aktif_kullanici.get("uid")
+                st.session_state["_bildirim_toast_gosterildi"] = False
+            _coz_n = len(st.session_state.get("okunmamis_cozum_bildirimleri") or [])
+            hata_btn_etiket = f"{t('hata_bildir', aktif_dil)} (🎉 {_coz_n})" if _coz_n > 0 else t("hata_bildir", aktif_dil)
         if st.button(hata_btn_etiket, icon=":material/bug_report:", use_container_width=True, type=t_hata, key="btn_sb_hata_paneli"):
             st.session_state.aktif_ekran = "HataPaneli"
             st.session_state["_mobil_sidebar_kapat"] = True
@@ -3366,6 +3377,49 @@ if st.session_state.canli_panel_acik and st.session_state.canli_islemler:
         """,
         unsafe_allow_html=True
     )
+
+# ==============================================================================
+# 6.5 KULLANICIYA OTOMATİK HATA ÇÖZÜM GERİ BİLDİRİMİ (FEEDBACK BANNER)
+# ==============================================================================
+if st.session_state.get("_bildirim_kontrol_uid") != aktif_kullanici.get("uid"):
+    try:
+        st.session_state["okunmamis_cozum_bildirimleri"] = kullanici_cozum_bildirimlerini_al(aktif_kullanici)
+    except Exception:
+        st.session_state["okunmamis_cozum_bildirimleri"] = []
+    st.session_state["_bildirim_kontrol_uid"] = aktif_kullanici.get("uid")
+    st.session_state["_bildirim_toast_gosterildi"] = False
+
+_bekleyen_cozumler = st.session_state.get("okunmamis_cozum_bildirimleri") or []
+if _bekleyen_cozumler:
+    if not st.session_state.get("_bildirim_toast_gosterildi"):
+        st.toast(f"🎉 Bildirdiğin {len(_bekleyen_cozumler)} sorun çözüldü!")
+        st.session_state["_bildirim_toast_gosterildi"] = True
+    with st.container(border=True):
+        fb_h1, fb_h2 = st.columns([4.2, 1.3])
+        with fb_h1:
+            st.markdown(
+                f"<div style='font-size:0.95rem;font-weight:600;color:#86efac;margin-bottom:4px;'>"
+                f"🎉 Geri bildirimin için teşekkürler — bildirdiğin {len(_bekleyen_cozumler)} rapor çözüldü!</div>",
+                unsafe_allow_html=True,
+            )
+            for _cr in _bekleyen_cozumler[:5]:
+                _ozet_r = html.escape(str(_cr.get("aciklama", ""))[:100])
+                _not_r = html.escape(str(_cr.get("cozum_notu", "")).strip() or "Geliştirici ekibi tarafından incelenip düzeltildi ve canlıya alındı.")
+                _ctar = html.escape(str(_cr.get("cozum_tarihi") or _cr.get("tarih") or ""))
+                st.markdown(
+                    f"<div style='font-size:0.84rem;color:#d6d4ce;margin:5px 0;padding:7px 10px;border-radius:9px;"
+                    f"background:rgba(74,222,128,0.07);border:1px solid rgba(74,222,128,0.22);'>"
+                    f"<strong>✅ [{html.escape(str(_cr.get('kategori', 'Rapor')))}]</strong> “{_ozet_r}”"
+                    f"<div style='color:#9ee6b8;margin-top:3px;'>💬 Geliştirici Yanıtı: {_not_r} "
+                    f"<span style='color:#8e8c85;font-size:0.75rem;'>({_ctar})</span></div></div>",
+                    unsafe_allow_html=True,
+                )
+        with fb_h2:
+            st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
+            if st.button("👍 Tamam, Gördüm", type="primary", use_container_width=True, key="btn_cozum_bildirim_okundu"):
+                kullanici_bildirimlerini_okundu_yap(aktif_kullanici)
+                st.session_state["okunmamis_cozum_bildirimleri"] = []
+                st.rerun()
 
 # ==============================================================================
 # 6.8 ÜST HUB GEZİNME ÇUBUĞU (STÜDYO & KEŞFET SADE PILL BAR)
@@ -5337,11 +5391,28 @@ if st.session_state.aktif_ekran == "HataPaneli":
                         sorulan_soru=h_soru,
                         ai_yaniti=h_yanit,
                         ekran="HataPaneli",
+                        kullanici_uid=aktif_kullanici.get("uid", ""),
                     )
                     if rap is None:
                         st.warning("Çok sık rapor gönderdin — lütfen 15 saniye bekleyip tekrar dene.")
                     else:
-                        st.success(f"Raporun kaydedildi (#{rap['id']})! Geliştirici paneline düştü, teşekkürler!")
+                        st.success(f"Raporun kaydedildi (#{rap['id']})! Geliştirici çözdüğünde sana otomatik bildirim gelecek, teşekkürler!")
+
+        # Kullanıcının kendi gönderdiği raporlar ve çözüm geri bildirimleri
+        _kendi_raporlarim = kullanicinin_raporlarini_getir(aktif_kullanici)
+        if _kendi_raporlarim:
+            st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
+            st.markdown(f"##### 📋 Gönderdiğin Raporlar ({len(_kendi_raporlarim)})")
+            for kr in _kendi_raporlarim[:15]:
+                _kd = kr.get("durum", "acik")
+                _krozet = "✅ Çözüldü" if _kd == "cozuldu" else "🟡 İnceleniyor"
+                with st.expander(f"{_krozet} • [{kr.get('kategori')}] {kr.get('aciklama', '')[:55]} ({kr.get('tarih')})", expanded=(_kd == "cozuldu" and not kr.get("kullanici_gordu", False))):
+                    st.markdown(f"**Bildirimin:** {kr.get('aciklama', '')}")
+                    if _kd == "cozuldu":
+                        _knot = str(kr.get("cozum_notu", "")).strip() or "Sorun incelenip düzeltildi ve canlıya alındı. Geri bildirimin için teşekkürler!"
+                        st.success(f"💬 **Geliştirici Geri Bildirimi:** {_knot}" + (f" ({kr.get('cozum_tarihi')})" if kr.get("cozum_tarihi") else ""))
+                    else:
+                        st.caption("Geliştirici ekibine iletildi — çözüldüğünde burada ve ana ekranda bildirim göreceksin.")
 
     if h_tab_admin is not None:
         with h_tab_admin:
@@ -5361,21 +5432,40 @@ if st.session_state.aktif_ekran == "HataPaneli":
                     rid = rap.get("id", "")
                     durum = rap.get("durum", "acik")
                     rozet = "✅ Çözüldü" if durum == "cozuldu" else "🔴 Açık"
+                    gordu_etiket = ""
+                    if durum == "cozuldu":
+                        gordu_etiket = " • 👁️ Kullanıcı gördü" if rap.get("kullanici_gordu") else " • 🔔 Bildirim bekliyor"
                     with st.expander(f"{rozet} • [{rap.get('kategori')}] {rap.get('aciklama', '')[:55]} — {rap.get('kullanici')} ({rap.get('tarih')})", expanded=(durum != "cozuldu")):
-                        st.markdown(f"**Bildiren:** {rap.get('kullanici')} (`{rap.get('eposta', '-')}`) • **Ekran:** `{rap.get('ekran')}`")
+                        st.markdown(f"**Bildiren:** {rap.get('kullanici')} (`{rap.get('eposta', '-')}`) • **Ekran:** `{rap.get('ekran')}`{gordu_etiket}")
                         st.markdown(f"**Açıklama:** {rap.get('aciklama', '')}")
                         if rap.get("sorulan_soru"):
                             st.markdown(f"**Sorulan Soru:** `{rap.get('sorulan_soru')}`")
                         if rap.get("ai_yaniti"):
                             st.code(rap.get("ai_yaniti")[:1200], language="text")
-                        ac1, ac2 = st.columns(2)
+                        cozum_notu_in = st.text_input(
+                            "💬 Kullanıcıya Geri Bildirim / Çözüm Notu (İsteğe bağlı)",
+                            value=str(rap.get("cozum_notu", "")),
+                            placeholder="Örn: Sorun düzeltildi ve yayına alındı, katkın için teşekkürler!",
+                            key=f"fix_not_{rid}",
+                        )
+                        ac1, ac2, ac3 = st.columns([2.2, 1.4, 1.0])
                         with ac1:
-                            yeni_d = "acik" if durum == "cozuldu" else "cozuldu"
-                            btn_yazi = "Tekrar Aç" if durum == "cozuldu" else "✅ Çözüldü İşaretle"
-                            if st.button(btn_yazi, key=f"fix_ok_{rid}", use_container_width=True):
-                                hata_raporu_durum_guncelle(rid, yeni_d)
-                                st.rerun()
+                            if durum == "cozuldu":
+                                if st.button("📨 Geri Bildirimi Güncelle & Gönder", key=f"fix_upd_{rid}", type="primary", use_container_width=True):
+                                    hata_raporu_durum_guncelle(rid, "cozuldu", cozum_notu=cozum_notu_in)
+                                    st.toast(f"📨 {rap.get('kullanici')} için çözüm geri bildirimi gönderildi!")
+                                    st.rerun()
+                            else:
+                                if st.button("✅ Çözüldü İşaretle & Bildir", key=f"fix_ok_{rid}", type="primary", use_container_width=True):
+                                    hata_raporu_durum_guncelle(rid, "cozuldu", cozum_notu=cozum_notu_in)
+                                    st.toast(f"✅ Çözüldü! {rap.get('kullanici')} giriş yaptığında bildirim görecek.")
+                                    st.rerun()
                         with ac2:
+                            if durum == "cozuldu":
+                                if st.button("↩️ Tekrar Aç", key=f"fix_reopen_{rid}", use_container_width=True):
+                                    hata_raporu_durum_guncelle(rid, "acik")
+                                    st.rerun()
+                        with ac3:
                             if st.button("🗑️ Sil", key=f"fix_del_{rid}", use_container_width=True):
                                 hata_raporu_sil(rid)
                                 st.rerun()
