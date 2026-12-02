@@ -71,13 +71,22 @@ def belge_istegi_mi(metin: str) -> str | None:
     """
     Kullanıcı mesajında gerçek indirilebilir belge üretim isteği varsa türünü döndürür:
     'pdf' | 'docx' | 'pptx' | 'xlsx' | None
-    Okuma/özetleme isteklerini ('bu pdf'i özetle', 'anlat', 'oku', 'incele') asla üretim sanmaz!
+    Yüklenen mevcut bir belgeyi okuma/özetleme isteklerini ('bu pdf'i özetle', 'yüklediğim dosyayı oku') üretim sanmaz;
+    ancak 'ÇOMÜ ders planını PDF olarak ayarla/getir/at/hazırla' gibi istekleri %100 yakalar!
     """
-    m = metin.lower()
-    if any(k in m for k in ["özetle", "anlat", "oku", "incele", "ne yazıyor", "analiz et", "çöz", "bu pdf", "yüklediğim"]):
+    m = metin.lower().strip()
+    # Yalnızca mevcut/yüklenen bir dosyayı okuma/inceleme isteğiyse belge üretme
+    if any(k in m for k in ["bu pdf", "yüklediğim", "eklediğim", "dosyada ne yazıyor", "pdf'te ne yazıyor", "pdf te ne yazıyor"]):
         return None
+    if any(k in m for k in ["oku", "incele", "ne yazıyor", "analiz et", "çöz"]) and not any(
+        k in m for k in ["pdf olarak", "pdf şeklinde", "pdf halinde", "word olarak", "excel olarak", "oluştur", "hazırla", "ayarla", "dönüştür", "at", "gönder", "ver"]
+    ):
+        return None
+
     eylem_var = any(k in m for k in [
-        "oluştur", "üret", "yap", "hazırla", "ver", "çıkar", "dönüştür", "kaydet", "indir", "yaz"
+        "oluştur", "üret", "yap", "hazırla", "ver", "çıkar", "dönüştür", "kaydet", "indir", "yaz",
+        "ayarla", "getir", "at", "gönder", "bul", "derle", "topla", "düzenle", "lazım", "istiyorum",
+        "olarak", "şeklinde", "halinde", "formatında",
     ])
     if not eylem_var:
         return None
@@ -85,9 +94,13 @@ def belge_istegi_mi(metin: str) -> str | None:
         return "pptx"
     if any(k in m for k in [".xlsx", "excel", "tablo dosyası", "e-tablo", "çizelge"]):
         return "xlsx"
-    if any(k in m for k in [".docx", "word dosyası", "word belgesi", "word olarak", "doc dosyası"]):
+    if any(k in m for k in [".docx", "word dosyası", "word belgesi", "word olarak", "word şeklinde", "word halinde", "doc dosyası"]):
         return "docx"
-    if any(k in m for k in [".pdf", "pdf ", " pdf", "pdf'i", "pdfi", "pdf olarak", "özgeçmiş", "cv oluştur", "cv yap", "cv hazırla"]):
+    if any(k in m for k in [
+        ".pdf", "pdf ", " pdf", "pdf'i", "pdfi", "pdf'ini", "pdfini",
+        "pdf olarak", "pdf şeklinde", "pdf halinde", "pdf formatında",
+        "özgeçmiş", "cv oluştur", "cv yap", "cv hazırla", "cv ayarla",
+    ]):
         return "pdf"
     return None
 
@@ -457,21 +470,41 @@ def json_to_xlsx_bytes(tablo_verisi: dict) -> bytes:
 # ==============================================================================
 # 5. YAPAY ZEKA İLE OTOMATİK BELGE ÜRETİM ORKESTRATÖRÜ
 # ==============================================================================
-def yapay_zeka_belge_uret(kullanici_istegi: str, belge_turu: str, llm_fn) -> dict | None:
+def yapay_zeka_belge_uret(kullanici_istegi: str, belge_turu: str, llm_fn, web_ara_fn=None) -> dict | None:
     """
-    Kullanıcının Türkçe isteğine göre Gemini ile zengin içerik oluşturur ve
-    gerçek indirilebilir (.pdf / .docx / .pptx / .xlsx) dosyasını bytes olarak döndürür.
+    Kullanıcının Türkçe isteğine göre (gerekirse canlı web aramasıyla güncel bilgileri toplayarak)
+    Gemini ile zengin içerik oluşturur ve gerçek indirilebilir (.pdf / .docx / .pptx / .xlsx) döndürür.
     """
-    zaman_etiket = datetime.now().strftime("%Y%m%d_%H%M")
+    web_baglam = ""
+    if web_ara_fn is not None:
+        try:
+            temiz_sorgu = re.sub(
+                r"\b(pdf|word|docx|pptx|xlsx|excel|olarak|şeklinde|halinde|hazırla|oluştur|ayarla|getir|at|gönder|ver|yap|lütfen|bana)\b",
+                " ",
+                kullanici_istegi,
+                flags=re.IGNORECASE,
+            )
+            temiz_sorgu = re.sub(r"\s+", " ", temiz_sorgu).strip()
+            if len(temiz_sorgu) >= 4:
+                sonuclar = web_ara_fn(temiz_sorgu, max_sonuc=5) or []
+                if sonuclar:
+                    satirlar = [f"- [{s.get('kaynak', 'Kaynak')}]: {s.get('ozet', '')}" for s in sonuclar[:5]]
+                    web_baglam = "\n\nGÜNCEL CANLI WEB KAYNAKLARI (Belgeyi bu gerçek verilerle zenginleştir):\n" + "\n".join(satirlar)
+        except Exception:
+            pass
+
+    istek_tam = f"{kullanici_istegi}{web_baglam}"
     if belge_turu in ("pdf", "docx"):
         sistem = (
-            "Sen profesyonel bir Türkçe belge, CV, rapor ve akademik içerik yazarısın. "
-            "Kullanıcının istediği belgeyi eksiksiz, kullanıma hazır, zengin ve kusursuz Türkçe Markdown formatında yaz. "
+            "Sen profesyonel bir Türkçe belge, akademik müfredat/ders planı, CV ve rapor yazarısın. "
+            "Kullanıcının istediği belgeyi eksiksiz, kullanıma hazır, detaylı ve kusursuz Türkçe Markdown formatında yaz. "
             "İlk satır mutlaka '# Belge Başlığı' olsun, alt bölümler '## Bölüm Adı' ve maddeler '- ...' şeklinde düzenlensin. "
-            "ASLA 'ben PDF oluşturamam' veya 'HTML olarak kaydet' deme — sadece doğrudan belgenin temiz metin içeriğini yaz!"
+            "Üniversite ders planı, mevzuat veya kurum bilgisi istendiyse verilen canlı web kaynaklarını ve bilgi birikimini kullanarak "
+            "dönem dönem / bölüm bölüm eksiksiz içerik derle. "
+            "ASLA 'ben PDF oluşturamam', 'şu linkten indirebilirsin' veya 'web sitesine gidip bakabilirsin' diyerek geçiştirme — doğrudan gerçek belge içeriğini yaz!"
         )
         icerik = llm_fn(
-            [{"role": "system", "content": sistem}, {"role": "user", "content": kullanici_istegi}],
+            [{"role": "system", "content": sistem}, {"role": "user", "content": istek_tam}],
             stream=False,
             max_tokens=8192,
         )
@@ -508,7 +541,7 @@ def yapay_zeka_belge_uret(kullanici_istegi: str, belge_turu: str, llm_fn) -> dic
             "En az 6, en fazla 10 doyurucu Türkçe slayt üret."
         )
         ham = llm_fn(
-            [{"role": "system", "content": sistem}, {"role": "user", "content": kullanici_istegi}],
+            [{"role": "system", "content": sistem}, {"role": "user", "content": istek_tam}],
             stream=False,
             max_tokens=4096,
         )
@@ -539,7 +572,7 @@ def yapay_zeka_belge_uret(kullanici_istegi: str, belge_turu: str, llm_fn) -> dic
             "En az 8 satırlık gerçekçi ve düzenli Türkçe tablo üret."
         )
         ham = llm_fn(
-            [{"role": "system", "content": sistem}, {"role": "user", "content": kullanici_istegi}],
+            [{"role": "system", "content": sistem}, {"role": "user", "content": istek_tam}],
             stream=False,
             max_tokens=4096,
         )

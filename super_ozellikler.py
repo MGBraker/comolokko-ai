@@ -691,18 +691,19 @@ def kisisel_sayfa_onerileri(
         ilgiler.insert(0, hedef)
 
     saat = datetime.now().hour
-    kisa_ad = (kullanici_adi or "kral").split()[0]
-    if kisa_ad.lower() in ("kullanıcı", "local"):
-        kisa_ad = "kral"
+    kisa_ad = (kullanici_adi or "").split()[0] if kullanici_adi else ""
+    if not kisa_ad or kisa_ad.lower() in ("kullanıcı", "local", "user", "misafir"):
+        kisa_ad = ""
+    ad_ek = f" {kisa_ad}" if kisa_ad else ""
 
     if 5 <= saat < 12:
-        selam = f"Günaydın {kisa_ad}, bugün ne üretiyoruz?"
+        selam = f"Günaydın{ad_ek}, bugün ne üretiyoruz?"
     elif 12 <= saat < 18:
-        selam = f"Selam {kisa_ad}, bugün ne üzerine çalışıyoruz?"
+        selam = f"Merhaba{ad_ek}, bugün ne üzerine çalışıyoruz?"
     elif 18 <= saat < 23:
-        selam = f"İyi akşamlar {kisa_ad}, aklında ne var?"
+        selam = f"İyi akşamlar{ad_ek}, aklında ne var?"
     else:
-        selam = f"İyi geceler {kisa_ad}, gece mesaisinde ne yapalım?"
+        selam = f"İyi geceler{ad_ek}, nasıl yardımcı olabilirim?"
 
     etiket_haritasi = {
         "oyun": "Oyun & Canlı Canvas",
