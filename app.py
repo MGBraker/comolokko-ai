@@ -529,6 +529,32 @@ st.markdown("""
         border: none !important;
     }
 
+    /* Mesaj Altı Aksiyon Butonları (Sesli Oku • Kaydet • PDF • Sorun Bildir • Yeniden Üret):
+       Tüm ekranlarda EŞİT 8px aralıklı, metin kesilmeden ('Sorun Bil...' yok!) jilet gibi hizalı! */
+    .stChatMessage div[data-testid="stHorizontalBlock"]:not(:has(div[data-baseweb="select"])) {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: wrap !important;
+        align-items: center !important;
+        gap: 8px !important;
+        margin-top: 6px !important;
+    }
+    .stChatMessage div[data-testid="stHorizontalBlock"]:not(:has(div[data-baseweb="select"])) > div[data-testid="stColumn"],
+    .stChatMessage div[data-testid="stHorizontalBlock"]:not(:has(div[data-baseweb="select"])) > div[data-testid="column"] {
+        flex: 0 0 auto !important;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+    }
+    .stChatMessage div[data-testid="stHorizontalBlock"]:not(:has(div[data-baseweb="select"])) button {
+        width: auto !important;
+        white-space: nowrap !important;
+        min-height: 33px !important;
+        padding: 0.28rem 0.72rem !important;
+        font-size: 0.79rem !important;
+        border-radius: 9px !important;
+    }
+
     /* Kod Blokları */
     pre {
         background-color: #0d0d0c !important;
