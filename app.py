@@ -1208,7 +1208,7 @@ def bulut_turbo_chat(
                     "model": g_model,
                     "messages": api_mesajlar,
                     "temperature": 0.2 if derin_dusunme else 0.35,
-                    "max_tokens": min(max(max_tokens, 16384), 65536),
+                    "max_tokens": min(max(int(max_tokens), 512), 65536),
                     "stream": bool(stream),
                 }
                 if g_model in ("gemini-3.8-flash", "gemini-3-flash-preview"):
@@ -1981,6 +1981,7 @@ def kullanici_ayarlarini_yukle() -> dict:
 
 
 def kullanici_ayarlarini_kaydet():
+    bugun_s = datetime.now().strftime("%Y-%m-%d")
     paket = {
         "arayuz_dili": st.session_state.get("arayuz_dili", "tr"),
         "gorsel_stili": st.session_state.get("gorsel_stili", "Sinematik & Gerçekçi"),
@@ -1992,6 +1993,12 @@ def kullanici_ayarlarini_kaydet():
         "canli_ses_profili": st.session_state.get("canli_ses_profili", "Aoede"),
         "canli_hedef_dil": st.session_state.get("canli_hedef_dil", "en"),
         "ozel_sistem_talimati": str(st.session_state.get("ozel_sistem_talimati", ""))[:1200],
+        "max_yanit_token": int(st.session_state.get("max_yanit_token", 65536)),
+        "gunluk_token_limiti": int(st.session_state.get("gunluk_token_limiti", 0)),
+        "token_sayac_gun": str(st.session_state.get("token_sayac_gun", bugun_s)),
+        "bugun_token": int(st.session_state.get("bugun_token", 0)),
+        "bugun_istek": int(st.session_state.get("bugun_istek", 0)),
+        "toplam_token": int(st.session_state.get("toplam_token", 0)),
     }
     try:
         AYARLAR_DOSYASI.parent.mkdir(parents=True, exist_ok=True)
@@ -2000,6 +2007,41 @@ def kullanici_ayarlarini_kaydet():
         os.replace(_tmp_ay, AYARLAR_DOSYASI)
     except Exception:
         pass
+    uid = aktif_kullanici.get("uid", "")
+    if uid and uid != "local_owner":
+        try:
+            bulut_yaz(f"ayarlar_{uid}", paket)
+        except Exception:
+            pass
+
+
+def _tahmini_token(metin: str) -> int:
+    s = str(metin or "").strip()
+    return max(1, int(len(s) / 3.4)) if s else 0
+
+
+def _token_gun_kontrol():
+    bugun_s = datetime.now().strftime("%Y-%m-%d")
+    if st.session_state.get("token_sayac_gun") != bugun_s:
+        st.session_state["token_sayac_gun"] = bugun_s
+        st.session_state["bugun_token"] = 0
+        st.session_state["bugun_istek"] = 0
+
+
+def _token_kullanimini_isle(girdi_metin: str, cikti_metin: str):
+    _token_gun_kontrol()
+    ek = _tahmini_token(girdi_metin) + _tahmini_token(cikti_metin)
+    st.session_state["bugun_token"] = int(st.session_state.get("bugun_token", 0)) + ek
+    st.session_state["bugun_istek"] = int(st.session_state.get("bugun_istek", 0)) + 1
+    st.session_state["toplam_token"] = int(st.session_state.get("toplam_token", 0)) + ek
+    kullanici_ayarlarini_kaydet()
+
+
+def _gunluk_token_limiti_asildi_mi() -> tuple[bool, int, int]:
+    _token_gun_kontrol()
+    lim = int(st.session_state.get("gunluk_token_limiti", 0))
+    kul = int(st.session_state.get("bugun_token", 0))
+    return (lim > 0 and kul >= lim), kul, lim
 
 
 def _guvenli_kullanici_medya_yolu(yol_s: str) -> bool:
@@ -2028,12 +2070,6 @@ def _guvenli_kullanici_medya_yolu(yol_s: str) -> bool:
         return False
     except Exception:
         return False
-    uid = aktif_kullanici.get("uid", "")
-    if uid and uid != "local_owner":
-        try:
-            bulut_yaz(f"ayarlar_{uid}", paket)
-        except Exception:
-            pass
 
 
 if st.session_state.get("ayarlar_yuklendi_uid") != aktif_kullanici["uid"]:
@@ -2056,6 +2092,15 @@ if st.session_state.get("ayarlar_yuklendi_uid") != aktif_kullanici["uid"]:
         st.session_state["canli_hedef_dil"] = _kayitli_ay["canli_hedef_dil"]
     if "ozel_sistem_talimati" in _kayitli_ay:
         st.session_state["ozel_sistem_talimati"] = str(_kayitli_ay["ozel_sistem_talimati"])
+    if _kayitli_ay.get("max_yanit_token") in (2048, 4096, 8192, 16384, 32768, 65536):
+        st.session_state["max_yanit_token"] = int(_kayitli_ay["max_yanit_token"])
+    if _kayitli_ay.get("gunluk_token_limiti") in (0, 50000, 100000, 250000, 500000, 1000000):
+        st.session_state["gunluk_token_limiti"] = int(_kayitli_ay["gunluk_token_limiti"])
+    st.session_state["token_sayac_gun"] = str(_kayitli_ay.get("token_sayac_gun", datetime.now().strftime("%Y-%m-%d")))
+    st.session_state["bugun_token"] = int(_kayitli_ay.get("bugun_token", 0) or 0)
+    st.session_state["bugun_istek"] = int(_kayitli_ay.get("bugun_istek", 0) or 0)
+    st.session_state["toplam_token"] = int(_kayitli_ay.get("toplam_token", 0) or 0)
+_token_gun_kontrol()
 
 # ==============================================================================
 # 4.5 OTURUM DURUMLARI (SESSION STATE) BAŞLATMA
@@ -2681,6 +2726,81 @@ if st.session_state.aktif_ekran == "Ayarlar":
                 st.session_state.canli_panel_acik = y_tel
                 kullanici_ayarlarini_kaydet()
                 st.rerun()
+
+        with st.container(border=True):
+            st.markdown("#### ⚡ Token & Kullanım Limitleri")
+            _token_gun_kontrol()
+            _b_tok = int(st.session_state.get("bugun_token", 0))
+            _b_ist = int(st.session_state.get("bugun_istek", 0))
+            _t_tok = int(st.session_state.get("toplam_token", 0))
+            _m_tok = int(st.session_state.get("max_yanit_token", 65536))
+            _g_lim = int(st.session_state.get("gunluk_token_limiti", 0))
+
+            tk1, tk2, tk3, tk4 = st.columns(4)
+            tk1.metric("📊 Bugün Token", f"{_b_tok:,}".replace(",", "."))
+            tk2.metric("💬 Bugün Mesaj", _b_ist)
+            tk3.metric("🏆 Toplam Token", f"{_t_tok:,}".replace(",", "."))
+            tk4.metric("🎯 Yanıt Limiti", f"{_m_tok:,}".replace(",", "."))
+
+            if _g_lim > 0:
+                oran_tok = min(1.0, _b_tok / max(1, _g_lim))
+                st.progress(oran_tok, text=f"Günlük Kota: {_b_tok:,} / {_g_lim:,} token (%{oran_tok * 100:.1f})".replace(",", "."))
+            else:
+                st.caption("∞ Günlük kişisel limit: **Sınırsız** • Bulut Gemini kotası dolarsa yedek modellere otomatik geçilir.")
+
+            tl_c1, tl_c2, tl_c3 = st.columns([2.2, 2.2, 1.3])
+            with tl_c1:
+                _YANIT_SECENEKLERI = {
+                    2048: "2.048 — Kısa & Hızlı",
+                    4096: "4.096 — Dengeli",
+                    8192: "8.192 — Detaylı",
+                    16384: "16.384 — Uzun Kod & Oyun",
+                    32768: "32.768 — Mega Yanıt",
+                    65536: "65.536 — Maksimum (Varsayılan)",
+                }
+                _yk = list(_YANIT_SECENEKLERI.keys())
+                sec_mt = st.selectbox(
+                    "Tek Yanıt Maksimum Token",
+                    options=_yk,
+                    index=_yk.index(_m_tok) if _m_tok in _yk else len(_yk) - 1,
+                    format_func=lambda k: _YANIT_SECENEKLERI[k],
+                    key="ay_max_yanit_token",
+                )
+                if sec_mt != _m_tok:
+                    st.session_state["max_yanit_token"] = sec_mt
+                    kullanici_ayarlarini_kaydet()
+                    st.toast(f"🎯 Yanıt token limiti: {sec_mt:,}".replace(",", "."))
+                    st.rerun()
+            with tl_c2:
+                _GUNLUK_SECENEKLERI = {
+                    0: "∞ Sınırsız (Önerilen)",
+                    50000: "50.000 token / gün",
+                    100000: "100.000 token / gün",
+                    250000: "250.000 token / gün",
+                    500000: "500.000 token / gün",
+                    1000000: "1.000.000 token / gün",
+                }
+                _gk = list(_GUNLUK_SECENEKLERI.keys())
+                sec_gl = st.selectbox(
+                    "Günlük Kişisel Token Limiti",
+                    options=_gk,
+                    index=_gk.index(_g_lim) if _g_lim in _gk else 0,
+                    format_func=lambda k: _GUNLUK_SECENEKLERI[k],
+                    key="ay_gunluk_token_lim",
+                )
+                if sec_gl != _g_lim:
+                    st.session_state["gunluk_token_limiti"] = sec_gl
+                    kullanici_ayarlarini_kaydet()
+                    st.toast("⚡ Günlük token limiti güncellendi!")
+                    st.rerun()
+            with tl_c3:
+                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                if st.button("🔄 Sıfırla", use_container_width=True, key="btn_ay_tok_sifirla", help="Bugünkü token sayacını sıfırla"):
+                    st.session_state["bugun_token"] = 0
+                    st.session_state["bugun_istek"] = 0
+                    kullanici_ayarlarini_kaydet()
+                    st.toast("🔄 Bugünkü token sayacı sıfırlandı!")
+                    st.rerun()
 
         with st.container(border=True):
             st.markdown("#### 🎙️ Canlı Ses & Tercüman Varsayılanları")
@@ -5539,6 +5659,13 @@ components.html("""
 # 11. MESAJ GÖNDERİLDİĞİNDE: ANLIK EKRAN GÖSTERİMİ & AKILLI YANIT MOTORU
 # ==============================================================================
 if kullanici_girdisi:
+    _lim_asildi, _kul_t, _lim_t = _gunluk_token_limiti_asildi_mi()
+    if _lim_asildi:
+        st.warning(
+            f"⚡ Günlük kişisel token limitine ulaştın (**{_kul_t:,} / {_lim_t:,} token**). "
+            "Sol menüden **⚙️ Ayarlar → Yapay Zeka & Ses** kısmından limiti yükseltebilir veya bugünkü sayacı sıfırlayabilirsin.".replace(",", ".")
+        )
+        st.stop()
     baslangic_zamani = time.time()
     islem_adimlari = []
 
@@ -6082,6 +6209,7 @@ if kullanici_girdisi:
             adim_kaydet("⚡ Canvas kod/oyun görevi algılandı → Gemini 3 Flash (Derin Kodlama) seçildi.", None)
         yerel_secili_model = yerel_ollama_model_adi(kullanilacak_model)
         baglam_boyutu = 4096 if st.session_state.turbo_hiz_modu else 8192
+        _kullanici_max_tok = int(st.session_state.get("max_yanit_token", 65536))
         ortak_opsiyonlar = {
             "temperature": 0.2 if derin_mod_aktif else 0.3,
             "top_p": 0.85,
@@ -6089,7 +6217,7 @@ if kullanici_girdisi:
             "repeat_penalty": 1.08,
             "num_ctx": baglam_boyutu,
             "num_batch": 512,
-            "num_predict": 4096
+            "num_predict": min(_kullanici_max_tok, 16384),
         }
 
         yerel_kurulu = [yerel_ollama_model_adi(m) for m in yuklu_ollama_modelleri() if yerel_ollama_model_adi(m)]
@@ -6157,6 +6285,7 @@ if kullanici_girdisi:
                     ollama_mesajlar,
                     ollama_gorsel_base64,
                     stream=True,
+                    max_tokens=_kullanici_max_tok,
                     tercih_model=kullanilacak_model,
                     derin_dusunme=derin_mod_aktif,
                 ):
@@ -6260,6 +6389,7 @@ if kullanici_girdisi:
         "sure": sure_etiketi,
         "adimlar": islem_adimlari
     })
+    _token_kullanimini_isle(kullanici_girdisi, tam_yanit)
     analitik_kaydet("toplam_mesaj", st.session_state.secili_model)
     sohbetleri_kaydet()
     st.rerun()
