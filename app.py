@@ -97,6 +97,11 @@ from mega_ozellikler import (
     derin_arastirma_raporu_uret,
     gorsel_duzenle_gelismis,
 )
+from canli_ses import (
+    SES_PROFILLERI,
+    gemini_live_gecici_token_uret,
+    canli_ses_studyo_html,
+)
 
 # ==============================================================================
 # 0. SAYFA VE KLASÖR YAPILANDIRMASI
@@ -1799,7 +1804,7 @@ with st.sidebar:
         unsafe_allow_html=True
     )
 
-    # Yeni Sohbet Butonu (En Üstte, Claude tarzı)
+    # Yeni Sohbet + Tek Tık Canlı Sesli Sohbet (Gemini 3.8 Live!)
     if st.button(t("yeni_sohbet", aktif_dil), icon=":material/add:", use_container_width=True, type="primary"):
         yeni_id = str(uuid.uuid4())
         st.session_state.sohbetler[yeni_id] = {
@@ -1812,6 +1817,21 @@ with st.sidebar:
         st.session_state.oneri_tohumu = st.session_state.get("oneri_tohumu", 0) + 1
         sohbetleri_kaydet()
         canli_log_ekle("✦", "Yeni sohbet oturumu açıldı")
+        st.rerun()
+
+    _canli_ses_etiket = {
+        "tr": "Canlı Sesli Sohbet",
+        "en": "Live Voice Chat",
+        "de": "Live-Sprachchat",
+        "fr": "Chat Vocal Live",
+        "es": "Voz en Vivo",
+        "ru": "Живой голос",
+        "ar": "محادثة صوتية حية",
+    }.get(aktif_dil, "Canlı Sesli Sohbet")
+    t_canli_ses = "primary" if st.session_state.aktif_ekran == "CanliSes" else "secondary"
+    if st.button(_canli_ses_etiket, icon=":material/graphic_eq:", use_container_width=True, type=t_canli_ses, key="btn_sb_canli_ses"):
+        st.session_state.aktif_ekran = "CanliSes"
+        st.session_state.pop("canli_ses_token", None)
         st.rerun()
 
     # Çalışma Modları (2x2 Tam Hizalı Modern Grid — Boş div yok!)
@@ -2228,6 +2248,72 @@ if st.session_state.canli_panel_acik and st.session_state.canli_islemler:
         """,
         unsafe_allow_html=True
     )
+
+# ==============================================================================
+# 6.9 EKRAN 0.9: GERÇEK ZAMANLI KARŞILIKLI SESLİ SOHBET (GEMINI 3.8 LIVE)
+# ==============================================================================
+if st.session_state.aktif_ekran == "CanliSes":
+    cs_h1, cs_h2, cs_h3 = st.columns([3.2, 2.0, 1.5])
+    with cs_h1:
+        st.markdown(
+            """
+            <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:1.9rem; margin-bottom:2px;">
+                🎙️ Canlı Sesli Sohbet <span style="font-size:0.78rem;color:#d97757;font-family:sans-serif;font-weight:600;vertical-align:middle;">GEMINI 3.8 LIVE</span>
+            </h2>
+            """,
+            unsafe_allow_html=True,
+        )
+    with cs_h2:
+        ses_sec = st.selectbox(
+            "Ses Profili",
+            options=list(SES_PROFILLERI.keys()),
+            format_func=lambda k: SES_PROFILLERI[k],
+            index=list(SES_PROFILLERI.keys()).index(st.session_state.get("canli_ses_profili", "Aoede")),
+            label_visibility="collapsed",
+            key="sel_canli_ses_profili",
+        )
+        if ses_sec != st.session_state.get("canli_ses_profili", "Aoede"):
+            st.session_state["canli_ses_profili"] = ses_sec
+            st.session_state.pop("canli_ses_token", None)
+    with cs_h3:
+        if st.button("🔄 Yeni Oturum", use_container_width=True, key="btn_yeni_canli_ses_tok"):
+            st.session_state.pop("canli_ses_token", None)
+            st.rerun()
+
+    # Tek kullanımlık güvenli Ephemeral Token üret (kalıcı API anahtarı tarayıcıya ASLA gitmez!)
+    if not st.session_state.get("canli_ses_token"):
+        with st.spinner("Güvenli canlı ses kanalı hazırlanıyor..."):
+            tok_yeni, tok_hata = gemini_live_gecici_token_uret()
+            if tok_yeni:
+                st.session_state["canli_ses_token"] = tok_yeni
+                st.session_state["canli_ses_hata"] = ""
+            else:
+                st.session_state["canli_ses_hata"] = tok_hata
+
+    if st.session_state.get("canli_ses_token"):
+        canli_sistem = (
+            f"Sen Comolokko AI'ın gerçek zamanlı, sıcakkanlı, hızlı ve zeki sesli asistanısın. "
+            f"Konuşma dilinde, doğal, kısa ve akıcı cümlelerle cevap ver (uzun listeler veya markdown sembolleri okuma). "
+            f"Kullanıcının adı: {aktif_kullanici.get('ad', 'dostum')}. "
+            f"DİL KURALI: {aktif_dil_bilgi['ai_talimat']}"
+        )
+        if aktif_karakter.get("talimat"):
+            canli_sistem += f"\nAktif karakterin ({aktif_karakter['ad']}): {aktif_karakter['talimat']}"
+        _hf_canli = hafiza_sistem_eki(aktif_kullanici["uid"], kullanici_yollari["kok"])
+        if _hf_canli:
+            canli_sistem += _hf_canli
+
+        canli_html = canli_ses_studyo_html(
+            ephemeral_token=st.session_state["canli_ses_token"],
+            sistem_talimati=canli_sistem,
+            ses_adi=st.session_state.get("canli_ses_profili", "Aoede"),
+            dil_etiketi=aktif_dil_bilgi["etiket"],
+        )
+        components.html(canli_html, height=625, scrolling=False)
+    else:
+        st.error(f"Canlı ses bağlantısı kurulamadı: {st.session_state.get('canli_ses_hata', 'Bilinmeyen hata')}")
+        st.info("Alternatif olarak **Pro Hub → Canlı Sesli Sohbet** sekmesindeki kayıtlı sesli sohbet modunu kullanabilirsin.")
+    st.stop()
 
 # ==============================================================================
 # 7. EKRAN 1: GÖRSEL STÜDYOSU & GALERİ
@@ -2680,7 +2766,11 @@ if st.session_state.aktif_ekran == "ProHub":
     # --- SEKME 3: CANLI SESLİ SOHBET (HANDS-FREE) ---
     with tab_sesli:
         with st.container(border=True):
-            st.caption(f"Konuş, Comolokko anında anlayıp **{aktif_dil_bilgi['etiket']}** dilinde sesli cevap versin! (Yabancı dil pratik için de harika!)")
+            if st.button("⚡ Gerçek Zamanlı Anlık Sesli Görüşmeyi Aç (Gemini 3.8 Live)", type="primary", use_container_width=True, key="btn_pro_to_live_ses"):
+                st.session_state.aktif_ekran = "CanliSes"
+                st.session_state.pop("canli_ses_token", None)
+                st.rerun()
+            st.caption(f"Veya aşağıdan bas-konuş kayıtlı modda **{aktif_dil_bilgi['etiket']}** sesli sohbet et:")
             sesli_kayit = st.audio_input("🎙️ Mikrofona basıp konuş", key="canli_sesli_sohbet_input")
             if sesli_kayit is not None:
                 ses_bayt = sesli_kayit.getvalue()
