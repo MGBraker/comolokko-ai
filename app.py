@@ -714,12 +714,63 @@ st.markdown("""
             padding: 0.5rem 0.75rem !important;
         }
     }
+    /* Tüm Açılır Seçim Kutuları (Selectbox): Sadece Seçilebilir, Yazma/Silme İmleci Yok! */
+    div[data-baseweb="select"],
+    div[data-baseweb="select"] > div {
+        cursor: pointer !important;
+        user-select: none !important;
+    }
+    div[data-baseweb="select"] input {
+        caret-color: transparent !important;
+        pointer-events: none !important;
+        user-select: none !important;
+        cursor: pointer !important;
+    }
+    .stElementContainer:has(iframe[height="0"]) {
+        position: absolute !important;
+        height: 0 !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        pointer-events: none !important;
+    }
 </style>
 <meta name="theme-color" content="#131312" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="Comolokko AI" />
 """, unsafe_allow_html=True)
+
+# Tüm selectbox girişlerini salt-okunur (readonly + inputmode="none") yap:
+# Ne masaüstünde yazıp silme imleci çıkar ne de mobilde klavye açılır!
+components.html(
+    """
+    <script>
+    (function() {
+        try {
+            const win = window.parent;
+            const doc = win.document;
+            if (win.__comolokkoSelectLock) {
+                win.__comolokkoSelectLock();
+                return;
+            }
+            const kilitle = () => {
+                doc.querySelectorAll('div[data-baseweb="select"] input').forEach((inp) => {
+                    if (!inp.hasAttribute('readonly')) inp.setAttribute('readonly', 'readonly');
+                    if (inp.getAttribute('inputmode') !== 'none') inp.setAttribute('inputmode', 'none');
+                });
+            };
+            win.__comolokkoSelectLock = kilitle;
+            kilitle();
+            const obs = new MutationObserver(kilitle);
+            obs.observe(doc.body, { childList: true, subtree: true });
+        } catch (e) {}
+    })();
+    </script>
+    """,
+    height=0,
+)
 
 # ==============================================================================
 # 2. YARDIMCI FONKSİYONLAR: DİL DÜZELTİCİ, KALICI HAFIZA, WEB ARAMA, GÖRSEL
