@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import urllib.parse
 import requests
@@ -36,7 +37,9 @@ def bulut_db_durumu() -> tuple[bool, str]:
 
 def _firebase_url(anahtar: str) -> str:
     base = _secret_al("FIREBASE_DB_URL").rstrip("/")
-    guvenli_k = urllib.parse.quote(anahtar.replace("/", "_").replace(".", "_"), safe="_-")
+    # Firebase Realtime DB anahtar güvenliği: yol kaçışı (.. / . $ # [ ]) tamamen engellenir
+    temiz_k = re.sub(r"[^a-zA-Z0-9_-]", "_", str(anahtar or "bos"))[:96] or "bos"
+    guvenli_k = urllib.parse.quote(temiz_k, safe="_-")
     auth = _secret_al("FIREBASE_DB_SECRET")
     url = f"{base}/comolokko_kv/{guvenli_k}.json"
     if auth:

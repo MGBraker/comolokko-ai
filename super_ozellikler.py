@@ -217,6 +217,7 @@ def gemini_youtube_video_analiz(youtube_url: str, kullanici_sorusu: str = "") ->
         "kusursuz, akıcı ve maddeli Türkçe ile açıkla (önemli anları mümkünse [dk:sn] şeklinde belirt).\n\n"
         f"Kullanıcının isteği: {soru_metni}"
     )
+    g_headers = {"x-goog-api-key": api_key}
     for g_model in [
         "gemini-3.1-flash-lite",
         "gemini-3.5-flash-lite",
@@ -225,7 +226,7 @@ def gemini_youtube_video_analiz(youtube_url: str, kullanici_sorusu: str = "") ->
         "gemini-flash-latest",
     ]:
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{g_model}:generateContent?key={api_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{g_model}:generateContent"
             body = {
                 "contents": [{
                     "parts": [
@@ -235,7 +236,7 @@ def gemini_youtube_video_analiz(youtube_url: str, kullanici_sorusu: str = "") ->
                 }],
                 "generationConfig": {"temperature": 0.35, "maxOutputTokens": 8192},
             }
-            r = requests.post(url, json=body, timeout=65)
+            r = requests.post(url, json=body, headers=g_headers, timeout=65)
             if r.status_code == 200:
                 parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
                 metin = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
@@ -363,7 +364,7 @@ def gemini_dogal_ses_uret(metin: str, ses_adi: str = "Aoede", dil: str = "tr") -
         return None
     try:
         tts_on_yazi = dil_bilgisi(dil).get("tts_talimat", "Aşağıdaki metni doğal, akıcı ve sıcak bir tonla seslendir:")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent"
         body = {
             "contents": [{"parts": [{"text": f"{tts_on_yazi}\n{temiz}"}]}],
             "generationConfig": {
@@ -371,7 +372,7 @@ def gemini_dogal_ses_uret(metin: str, ses_adi: str = "Aoede", dil: str = "tr") -
                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": ses_adi}}},
             },
         }
-        r = requests.post(url, json=body, timeout=30)
+        r = requests.post(url, json=body, headers={"x-goog-api-key": api_key}, timeout=30)
         if r.status_code == 200:
             parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
             for p in parts:

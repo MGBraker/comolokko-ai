@@ -1,5 +1,6 @@
 import os
 import re
+import sys
 import json
 import time
 import hmac
@@ -51,13 +52,21 @@ def google_oauth_hazir_mi() -> bool:
         return False
 
 
+def _atomik_json_yaz(yol: Path, veri):
+    """JSON dosyasını geçici dosyaya yazıp atomik olarak değiştirir (Windows/macOS/Linux çökme koruması)."""
+    try:
+        yol.parent.mkdir(parents=True, exist_ok=True)
+        tmp = yol.with_suffix(yol.suffix + ".tmp")
+        tmp.write_text(json.dumps(veri, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, yol)
+    except Exception:
+        pass
+
+
 def _kullanicilari_oku() -> dict:
     bulut_veri = bulut_oku("kullanicilar_db")
     if isinstance(bulut_veri, dict) and bulut_veri:
-        try:
-            KULLANICILAR_DB.write_text(json.dumps(bulut_veri, ensure_ascii=False, indent=2), encoding="utf-8")
-        except Exception:
-            pass
+        _atomik_json_yaz(KULLANICILAR_DB, bulut_veri)
         return bulut_veri
     if KULLANICILAR_DB.exists():
         try:
@@ -68,10 +77,7 @@ def _kullanicilari_oku() -> dict:
 
 
 def _kullanicilari_kaydet(veri: dict):
-    try:
-        KULLANICILAR_DB.write_text(json.dumps(veri, ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+    _atomik_json_yaz(KULLANICILAR_DB, veri)
     try:
         bulut_yaz("kullanicilar_db", veri)
     except Exception:
@@ -176,6 +182,11 @@ def _oturum_anahtari_al() -> bytes:
                 return mevcut
         yeni = secrets.token_hex(32).encode("utf-8")
         YEREL_OTURUM_ANAHTAR_DOSYASI.write_bytes(yeni)
+        if os.name != "nt":
+            try:
+                os.chmod(YEREL_OTURUM_ANAHTAR_DOSYASI, 0o600)
+            except Exception:
+                pass
         return yeni
     except Exception:
         return secrets.token_bytes(32)
@@ -378,7 +389,7 @@ def yerel_ortamda_mi() -> bool:
                 return False
     except Exception:
         pass
-    return os.name == "nt" and not os.environ.get("STREAMLIT_SHARING_MODE")
+    return (os.name == "nt" or sys.platform == "darwin") and not os.environ.get("STREAMLIT_SHARING_MODE")
 
 
 def giris_ekranini_goster():
@@ -432,6 +443,11 @@ def giris_ekranini_goster():
                 content: '';
                 flex: 1;
                 border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            }}
+            @media (max-width: 768px) {{
+                .login-hero-box {{ margin: 12px auto 12px auto !important; }}
+                .login-title {{ font-size: 1.65rem !important; }}
+                .login-sub {{ font-size: 0.82rem !important; }}
             }}
             .login-divider:not(:empty)::before {{ margin-right: 10px; }}
             .login-divider:not(:empty)::after {{ margin-left: 10px; }}

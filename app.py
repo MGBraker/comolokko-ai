@@ -142,14 +142,17 @@ st.markdown("""
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap');
 
-    /* Genel Uygulama Arka Planı ve Tipografi */
+    /* Genel Uygulama Arka Planı ve Tipografi (Windows • macOS Retina • Mobil) */
     html, body, [data-testid="stAppViewContainer"], .stApp {
         background-color: #131312 !important;
         background-image:
             radial-gradient(ellipse 80% 45% at 50% -15%, rgba(217, 119, 87, 0.08), transparent),
             radial-gradient(ellipse 60% 35% at 85% 0%, rgba(99, 102, 241, 0.05), transparent) !important;
         color: #ececec !important;
-        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif !important;
+        -webkit-font-smoothing: antialiased !important;
+        -moz-osx-font-smoothing: grayscale !important;
+        text-rendering: optimizeLegibility !important;
     }
 
     /* Streamlit Üst Bar, Deploy Butonu ve Fazlalıkları Gizle */
@@ -188,6 +191,7 @@ st.markdown("""
         display: flex !important;
         flex-direction: column !important;
         height: 100vh !important;
+        height: 100dvh !important;
     }
     section[data-testid="stSidebar"] div[data-testid="stSidebarContent"] {
         display: flex !important;
@@ -199,7 +203,8 @@ st.markdown("""
         display: flex !important;
         flex-direction: column !important;
         min-height: calc(100vh - 3.6rem) !important;
-        padding-bottom: 0.45rem !important;
+        min-height: calc(100dvh - 3.6rem) !important;
+        padding-bottom: calc(0.45rem + env(safe-area-inset-bottom, 0px)) !important;
     }
     section[data-testid="stSidebar"] div[data-testid="stSidebarUserContent"] > div,
     section[data-testid="stSidebar"] div[data-testid="stSidebarUserContent"] > div > div[data-testid="stVerticalBlock"],
@@ -657,14 +662,14 @@ st.markdown("""
             margin-bottom: 16px !important;
             line-height: 1.45 !important;
         }
-        /* Alt mesaj kutusu — sağa kaymadan tam ortalanmış ve alt kenara şık yakın */
+        /* Alt mesaj kutusu — sağa kaymadan tam ortalanmış ve alt kenara şık yakın (iPhone Safe-Area dahil) */
         div[data-testid="stBottom"] {
             left: 0 !important;
             right: 0 !important;
             width: 100% !important;
             padding-left: 0.65rem !important;
             padding-right: 0.65rem !important;
-            padding-bottom: 18px !important;
+            padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)) !important;
             padding-top: 6px !important;
         }
         div[data-testid="stBottom"] > div,
@@ -716,6 +721,16 @@ st.markdown("""
             padding: 0.5rem 0.75rem !important;
         }
     }
+    /* iOS Safari: Mesaj kutusuna dokunulduğunda istenmeyen ekran yakınlaştırmasını (auto-zoom) önler */
+    @supports (-webkit-touch-callout: none) {
+        @media (max-width: 768px) {
+            div[data-testid="stChatInput"] textarea,
+            input[type="text"],
+            textarea {
+                font-size: 16px !important;
+            }
+        }
+    }
     /* Tüm Açılır Seçim Kutuları (Selectbox): Sadece Seçilebilir, Yazma/Silme İmleci Yok! */
     div[data-baseweb="select"],
     div[data-baseweb="select"] > div {
@@ -762,6 +777,14 @@ components.html(
                     if (!inp.hasAttribute('readonly')) inp.setAttribute('readonly', 'readonly');
                     if (inp.getAttribute('inputmode') !== 'none') inp.setAttribute('inputmode', 'none');
                 });
+                // macOS kullanıcıları için Ctrl+V ipucunu otomatik ⌘V olarak uyarla
+                if (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '')) {
+                    doc.querySelectorAll('div[data-testid="stChatInput"] textarea').forEach((ta) => {
+                        if (ta.placeholder && ta.placeholder.includes('Ctrl+V')) {
+                            ta.placeholder = ta.placeholder.replace('Ctrl+V', '⌘V');
+                        }
+                    });
+                }
             };
             win.__comolokkoSelectLock = kilitle;
             kilitle();
@@ -933,10 +956,13 @@ def sohbetleri_kaydet():
         "sohbetler": serilestirilmis
     }
     try:
-        SOHBET_DOSYASI.write_text(
+        SOHBET_DOSYASI.parent.mkdir(parents=True, exist_ok=True)
+        _tmp_s = SOHBET_DOSYASI.with_suffix(".json.tmp")
+        _tmp_s.write_text(
             json.dumps(kayit_paketi, ensure_ascii=False, indent=2),
             encoding="utf-8"
         )
+        os.replace(_tmp_s, SOHBET_DOSYASI)
     except Exception:
         pass
     try:
@@ -1966,9 +1992,40 @@ def kullanici_ayarlarini_kaydet():
         "ozel_sistem_talimati": str(st.session_state.get("ozel_sistem_talimati", ""))[:1200],
     }
     try:
-        AYARLAR_DOSYASI.write_text(json.dumps(paket, ensure_ascii=False, indent=2), encoding="utf-8")
+        AYARLAR_DOSYASI.parent.mkdir(parents=True, exist_ok=True)
+        _tmp_ay = AYARLAR_DOSYASI.with_suffix(".json.tmp")
+        _tmp_ay.write_text(json.dumps(paket, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(_tmp_ay, AYARLAR_DOSYASI)
     except Exception:
         pass
+
+
+def _guvenli_kullanici_medya_yolu(yol_s: str) -> bool:
+    """
+    Sohbet geçmişinden okunan image/audio/video/file yollarının yalnızca aktif kullanıcının
+    kendi veri klasörü içinde kalmasını garanti eder (Path Traversal & Arbitrary File Read kalkanı).
+    """
+    if not yol_s or not isinstance(yol_s, str):
+        return False
+    try:
+        hedef = Path(yol_s).resolve()
+        if not hedef.is_file():
+            return False
+        hedef_str = str(hedef).lower().replace("\\", "/")
+        if any(y in hedef_str for y in ("secrets.toml", "/.streamlit/", "kullanicilar_db.json", ".oturum_gizli_anahtar")):
+            return False
+        izinli_kokler = [kullanici_yollari["kok"].resolve()]
+        if aktif_kullanici.get("uid") == "local_owner":
+            izinli_kokler.append(VERI_KLASORU.resolve())
+        for kok in izinli_kokler:
+            try:
+                hedef.relative_to(kok)
+                return True
+            except ValueError:
+                continue
+        return False
+    except Exception:
+        return False
     uid = aktif_kullanici.get("uid", "")
     if uid and uid != "local_owner":
         try:
@@ -4728,29 +4785,29 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                 elif item.get("type") == "image":
                     img_verisi = item.get("image") or item.get("image_path")
                     if img_verisi:
-                        if isinstance(img_verisi, str) and os.path.exists(img_verisi):
+                        if isinstance(img_verisi, str) and _guvenli_kullanici_medya_yolu(img_verisi):
                             st.image(img_verisi, width=480)
                         elif not isinstance(img_verisi, str):
                             st.image(img_verisi, width=480)
                 elif item.get("type") == "audio":
                     aud_verisi = item.get("audio_path") or item.get("audio")
                     if aud_verisi:
-                        if isinstance(aud_verisi, str) and os.path.exists(aud_verisi):
+                        if isinstance(aud_verisi, str) and _guvenli_kullanici_medya_yolu(aud_verisi):
                             st.audio(aud_verisi)
                         elif not isinstance(aud_verisi, str):
                             st.audio(aud_verisi)
                 elif item.get("type") == "video":
                     vid_verisi = item.get("video_path") or item.get("video")
                     if vid_verisi:
-                        if isinstance(vid_verisi, str) and os.path.exists(vid_verisi):
+                        if isinstance(vid_verisi, str) and _guvenli_kullanici_medya_yolu(vid_verisi):
                             st.video(vid_verisi)
                         elif not isinstance(vid_verisi, str):
                             st.video(vid_verisi)
                 elif item.get("type") == "file":
                     f_yol = item.get("file_path", "")
-                    f_ad = item.get("file_name", "comolokko_belge.pdf")
+                    f_ad = Path(str(item.get("file_name", "comolokko_belge.pdf"))).name[:120]
                     f_mime = item.get("mime", "application/pdf")
-                    if f_yol and os.path.exists(f_yol):
+                    if f_yol and _guvenli_kullanici_medya_yolu(f_yol):
                         st.download_button(
                             f"Belgeyi İndir ({f_ad})",
                             icon=":material/download:",
@@ -5466,11 +5523,14 @@ if kullanici_girdisi:
             if kullanici_girdisi == "__SESLI_MESAJ__":
                 kullanici_girdisi = "Merhaba Comolokko! (Sesli mesaj gönderildi)"
 
-    for f_obj in yuklenen_dosya_objeleri:
-        d_adi_orijinal = getattr(f_obj, "name", "yuklenen_dosya.png")
+    for f_obj in yuklenen_dosya_objeleri[:8]:
+        d_adi_orijinal = Path(str(getattr(f_obj, "name", "yuklenen_dosya.png"))).name[:120]
         d_adi = d_adi_orijinal.lower()
         d_tip = (getattr(f_obj, "type", "") or "").lower()
         raw = f_obj.getvalue() if hasattr(f_obj, "getvalue") else f_obj.read()
+        if len(raw) > 25 * 1024 * 1024:
+            st.warning(f"'{d_adi_orijinal}' 25 MB güvenlik sınırını aştığı için atlandı.")
+            continue
 
         if d_adi.endswith((".png", ".jpg", ".jpeg", ".webp")) or d_tip.startswith("image/"):
             resim = Image.open(io.BytesIO(raw)).convert("RGB")

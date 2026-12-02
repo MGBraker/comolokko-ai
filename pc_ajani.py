@@ -34,19 +34,25 @@ YASAKLI_DESENLER = [
     r"\b(?:set-mppreference|add-mppreference)\b",
     r"\bschtasks\s+/create\b",
     r"secrets\.toml",
+    r"\b(?:cmdkey|mimikatz|procdump|lsass)\b",
+    r"\b(?:curl|wget)\b.*\|\s*(?:sh|bash|zsh|powershell|iex)\b",
+    r"\bsudo\s+",
+    r"\brm\s+-rf\s+(?:~|\$home|\*|/etc|/usr|/system)(?:\s|/|$)",
 ]
 
 
 def _dosya_yazma_guvenli_mi(yol_s: str) -> tuple[bool, str]:
-    """Sistem klasörlerine, Windows başlangıç klasörüne ve secrets.toml'a yazmayı engeller."""
+    """Sistem klasörlerine, Windows/macOS başlangıç veya gizli kimlik klasörlerine yazmayı engeller."""
     try:
-        cozulen = str(Path(yol_s).resolve()).lower()
+        cozulen = str(Path(yol_s).resolve()).lower().replace("\\", "/")
     except Exception:
         return False, "Geçersiz dosya yolu."
     yasakli_yollar = [
-        "\\windows\\", "/windows/", "system32", "syswow64",
-        "\\program files", "\\programdata\\",
-        "\\start menu\\programs\\startup", "\\.streamlit\\", "secrets.toml",
+        "/windows/", "system32", "syswow64",
+        "/program files", "/programdata/",
+        "/start menu/programs/startup", "/.streamlit/", "secrets.toml",
+        "/.ssh/", "/.aws/", "/.gnupg/", "/.env",
+        "/system/", "/library/launch", "/etc/", "/usr/",
     ]
     if any(y in cozulen for y in yasakli_yollar):
         return False, "Güvenlik Kalkanı: Sistem, başlangıç veya gizli yapılandırma klasörüne yazma engellendi."
@@ -190,6 +196,7 @@ def pc_eylemi_calistir(komut: str, timeout_sn: int = 30) -> dict:
 
     try:
         tam_komut = f"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {komut}"
+        cf = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         res = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", tam_komut],
             capture_output=True,
@@ -197,6 +204,7 @@ def pc_eylemi_calistir(komut: str, timeout_sn: int = 30) -> dict:
             encoding="utf-8",
             errors="replace",
             timeout=timeout_sn,
+            creationflags=cf,
         )
         return {
             "basarili": res.returncode == 0,

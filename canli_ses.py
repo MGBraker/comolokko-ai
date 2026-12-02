@@ -1,3 +1,4 @@
+import html
 import json
 import requests
 from medya_motoru import gizli_anahtar_al
@@ -33,7 +34,8 @@ def gemini_live_gecici_token_uret() -> tuple[str | None, str]:
         return None, "GEMINI_API_KEY tanımlı değil."
     try:
         r = requests.post(
-            f"https://generativelanguage.googleapis.com/v1alpha/auth_tokens?key={api_key}",
+            "https://generativelanguage.googleapis.com/v1alpha/auth_tokens",
+            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
             json={"uses": 4},
             timeout=12,
         )
@@ -42,8 +44,8 @@ def gemini_live_gecici_token_uret() -> tuple[str | None, str]:
             if tok:
                 return tok, ""
         return None, f"Geçici ses oturumu başlatılamadı (HTTP {r.status_code})."
-    except Exception as e:
-        return None, f"Bağlantı hatası: {e}"
+    except Exception:
+        return None, "Canlı ses sunucusuna bağlanılamadı. İnternet bağlantını kontrol edip tekrar dene."
 
 
 def canli_ses_studyo_html(
@@ -59,17 +61,22 @@ def canli_ses_studyo_html(
     Gemini 3.5 Live Translate (Anlık Sesli Tercüman) destekli mobil uyumlu canlı görüşme stüdyosu.
     """
     secili_model = "models/gemini-3.5-live-translate-preview" if tercume_modu else "models/gemini-3.8-live"
-    cfg_json = json.dumps(
-        {
-            "token": ephemeral_token,
-            "model": secili_model,
-            "voice": ses_adi if ses_adi in SES_PROFILLERI else "Aoede",
-            "system": sistem_talimati,
-            "langLabel": dil_etiketi,
-            "translateMode": bool(tercume_modu),
-            "targetLang": hedef_dil_kodu,
-        },
-        ensure_ascii=False,
+    cfg_json = (
+        json.dumps(
+            {
+                "token": ephemeral_token,
+                "model": secili_model,
+                "voice": ses_adi if ses_adi in SES_PROFILLERI else "Aoede",
+                "system": sistem_talimati,
+                "langLabel": dil_etiketi,
+                "translateMode": bool(tercume_modu),
+                "targetLang": hedef_dil_kodu,
+            },
+            ensure_ascii=False,
+        )
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
     )
     baslik_badge = (
         f"🌍 Tercüman → {TERCUME_DILLERI.get(hedef_dil_kodu, hedef_dil_kodu)}"
@@ -294,7 +301,7 @@ def canli_ses_studyo_html(
       <div id="orb" class="orb" title="Konuşmayı Başlat / Bitir">✦</div>
     </div>
     <div id="videoWrap" class="video-wrap">
-      <video id="liveVideo" autoplay playsinline muted></video>
+      <video id="liveVideo" autoplay playsinline webkit-playsinline muted></video>
       <span id="videoTag" class="video-tag">CANLI GÖRÜNTÜ</span>
     </div>
   </div>
@@ -312,6 +319,7 @@ def canli_ses_studyo_html(
     <button id="btnToggle" class="btn btn-start">📞 Başlat</button>
     <button id="btnMute" class="btn btn-sec" disabled>🔇 Sustur</button>
     <button id="btnCam" class="btn btn-sec" disabled>📷 Kamera</button>
+    <button id="btnFlip" class="btn btn-sec" style="display:none;" disabled>🔄 Çevir</button>
     <button id="btnScreen" class="btn btn-sec" disabled>🖥️ Ekran Paylaş</button>
   </div>
 
@@ -336,6 +344,7 @@ const transcript = document.getElementById('transcript');
 const btnToggle = document.getElementById('btnToggle');
 const btnMute = document.getElementById('btnMute');
 const btnCam = document.getElementById('btnCam');
+const btnFlip = document.getElementById('btnFlip');
 const btnScreen = document.getElementById('btnScreen');
 const liveTextInput = document.getElementById('liveTextInput');
 const btnSendText = document.getElementById('btnSendText');
@@ -345,8 +354,16 @@ const videoTag = document.getElementById('videoTag');
 const frameCanvas = document.getElementById('frameCanvas');
 const frameCtx = frameCanvas.getContext('2d');
 
+const hasDisplayMedia = !!(
+  (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) ||
+  (window.parent && window.parent.navigator && window.parent.navigator.mediaDevices && window.parent.navigator.mediaDevices.getDisplayMedia)
+);
+const isMobileUA = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
 if (CFG.translateMode) {
   btnCam.style.display = 'none';
+  btnScreen.style.display = 'none';
+} else if (!hasDisplayMedia || isMobileUA) {
   btnScreen.style.display = 'none';
 }
 
@@ -354,6 +371,7 @@ let ws = null;
 let micStream = null;
 let videoStream = null;
 let videoMode = ''; // '' | 'cam' | 'screen'
+let camFacing = 'user'; // 'user' | 'environment'
 let videoTimer = null;
 let inCtx = null;
 let outCtx = null;
@@ -530,6 +548,8 @@ function stopVideoShare() {
   btnScreen.className = 'btn btn-sec';
   btnCam.textContent = '📷 Kamera';
   btnScreen.textContent = '🖥️ Ekran Paylaş';
+  btnFlip.style.display = 'none';
+  btnFlip.disabled = true;
 }
 
 async function toggleVideoMode(targetMode) {
@@ -542,18 +562,22 @@ async function toggleVideoMode(targetMode) {
   stopVideoShare();
   try {
     if (targetMode === 'cam') {
-      videoStream = await getMediaDevice('getUserMedia', { video: { width: 640, height: 360, facingMode: 'user' }, audio: false });
-      videoTag.textContent = '📷 CANLI KAMERA';
+      videoStream = await getMediaDevice('getUserMedia', { video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: camFacing }, audio: false });
+      videoTag.textContent = camFacing === 'environment' ? '📷 ARKA KAMERA' : '📷 ÖN KAMERA';
       btnCam.className = 'btn btn-active';
       btnCam.textContent = '📷 Kamerayı Kapat';
+      btnFlip.style.display = 'inline-flex';
+      btnFlip.disabled = false;
     } else {
       videoStream = await getMediaDevice('getDisplayMedia', { video: { frameRate: 5 }, audio: false });
       videoTag.textContent = '🖥️ CANLI EKRAN';
       btnScreen.className = 'btn btn-active';
       btnScreen.textContent = '🖥️ Paylaşımı Durdur';
+      btnFlip.style.display = 'none';
     }
     videoMode = targetMode;
     liveVideo.srcObject = videoStream;
+    try { await liveVideo.play(); } catch (ep) {}
     videoWrap.classList.add('on');
     const vTrack = videoStream.getVideoTracks()[0];
     if (vTrack) vTrack.onended = () => stopVideoShare();
@@ -592,7 +616,11 @@ async function startLive() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     inCtx = new AudioCtx();
     if (inCtx.state === 'suspended') await inCtx.resume();
-    outCtx = new AudioCtx({ sampleRate: 24000 });
+    try {
+      outCtx = new AudioCtx({ sampleRate: 24000 });
+    } catch (eCtx) {
+      outCtx = new AudioCtx();
+    }
     if (outCtx.state === 'suspended') await outCtx.resume();
     nextPlayTime = outCtx.currentTime;
 
@@ -741,6 +769,12 @@ function sendLiveText() {
 btnToggle.onclick = () => { if (isLive) stopLive(true); else startLive(); };
 orb.onclick = () => { if (isLive) stopLive(true); else startLive(); };
 btnCam.onclick = () => toggleVideoMode('cam');
+btnFlip.onclick = async () => {
+  if (!isLive || videoMode !== 'cam') return;
+  camFacing = (camFacing === 'user') ? 'environment' : 'user';
+  stopVideoShare();
+  await toggleVideoMode('cam');
+};
 btnScreen.onclick = () => toggleVideoMode('screen');
 btnMute.onclick = () => {
   if (!isLive) return;
@@ -753,10 +787,12 @@ btnMute.onclick = () => {
 };
 btnSendText.onclick = sendLiveText;
 liveTextInput.onkeydown = (e) => { if (e.key === 'Enter') sendLiveText(); };
+window.addEventListener('beforeunload', () => stopLive(true));
+window.addEventListener('pagehide', () => stopLive(true));
 </script>
 </body>
 </html>""" \
         .replace("__CFG_JSON__", cfg_json) \
-        .replace("__META_BADGE__", baslik_badge) \
-        .replace("__HAZIR_BASLIK__", hazir_baslik) \
-        .replace("__HAZIR_ALT__", hazir_alt)
+        .replace("__META_BADGE__", html.escape(baslik_badge)) \
+        .replace("__HAZIR_BASLIK__", html.escape(hazir_baslik)) \
+        .replace("__HAZIR_ALT__", html.escape(hazir_alt))

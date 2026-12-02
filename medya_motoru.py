@@ -146,14 +146,15 @@ def _gemini_gorsel_uret(ingilizce_prompt: str, oran: str = "1:1") -> tuple[Image
         return None, ""
 
     # A) Gemini 3.1 Flash Image / 3 Pro Image (Native Multimodal Generation)
+    g_headers = {"x-goog-api-key": api_key}
     for model_ad in ["gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "gemini-3-pro-image"]:
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_ad}:generateContent?key={api_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_ad}:generateContent"
             body = {
                 "contents": [{"parts": [{"text": f"Generate a high-resolution photorealistic image ({oran} aspect ratio): {ingilizce_prompt}"}]}],
                 "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
             }
-            r = requests.post(url, json=body, timeout=45)
+            r = requests.post(url, json=body, headers=g_headers, timeout=45)
             if r.status_code == 200:
                 cands = r.json().get("candidates", [])
                 for c in cands:
@@ -167,12 +168,12 @@ def _gemini_gorsel_uret(ingilizce_prompt: str, oran: str = "1:1") -> tuple[Image
 
     # B) Imagen 3 (REST predict)
     try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key={api_key}"
+        url = "https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict"
         body = {
             "instances": [{"prompt": ingilizce_prompt}],
             "parameters": {"sampleCount": 1, "aspectRatio": oran},
         }
-        r = requests.post(url, json=body, timeout=45)
+        r = requests.post(url, json=body, headers=g_headers, timeout=45)
         if r.status_code == 200:
             preds = r.json().get("predictions", [])
             if preds and preds[0].get("bytesBase64Encoded"):
@@ -384,20 +385,21 @@ def _veo_video_uret(ingilizce_prompt: str) -> tuple[bytes | None, str]:
     if not api_key:
         return None, ""
     try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/veo-2.0-generate-001:predictLongRunning?key={api_key}"
+        g_headers = {"x-goog-api-key": api_key}
+        url = "https://generativelanguage.googleapis.com/v1beta/models/veo-2.0-generate-001:predictLongRunning"
         body = {
             "instances": [{"prompt": ingilizce_prompt}],
             "parameters": {"aspectRatio": "16:9", "durationSeconds": 5},
         }
-        r = requests.post(url, json=body, timeout=20)
+        r = requests.post(url, json=body, headers=g_headers, timeout=20)
         if r.status_code != 200:
             return None, ""
         op_name = r.json().get("name")
-        if not op_name:
+        if not op_name or ".." in str(op_name):
             return None, ""
         for _ in range(30):
             time.sleep(3)
-            poll = requests.get(f"https://generativelanguage.googleapis.com/v1beta/{op_name}?key={api_key}", timeout=15)
+            poll = requests.get(f"https://generativelanguage.googleapis.com/v1beta/{op_name}", headers=g_headers, timeout=15)
             if poll.status_code != 200:
                 break
             pj = poll.json()
@@ -409,9 +411,8 @@ def _veo_video_uret(ingilizce_prompt: str) -> tuple[bytes | None, str]:
                 )
                 if samples:
                     v_uri = samples[0].get("video", {}).get("uri")
-                    if v_uri:
-                        sep = "&" if "?" in v_uri else "?"
-                        vr = requests.get(f"{v_uri}{sep}key={api_key}", timeout=45)
+                    if v_uri and str(v_uri).startswith("https://"):
+                        vr = requests.get(v_uri, headers=g_headers, timeout=45)
                         if vr.status_code == 200 and len(vr.content) > 20000:
                             return vr.content, "Google Veo 2"
                 break

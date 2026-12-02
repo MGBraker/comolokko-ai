@@ -251,7 +251,8 @@ def muzik_uret(kullanici_tarifi: str, tur_adi: str = "Lo-Fi Ders & Chill", sure_
         for lm in ("lyria-3-clip-preview", "lyria-3.5"):
             try:
                 r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{lm}:generateContent?key={gemini_key}",
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{lm}:generateContent",
+                    headers={"x-goog-api-key": gemini_key},
                     json={
                         "contents": [{"parts": [{"text": ing_tarif}]}],
                         "generationConfig": {"responseModalities": ["AUDIO"]},
@@ -616,8 +617,8 @@ def veri_ai_yorumla(df: pd.DataFrame, kullanici_sorusu: str, llm_fn) -> str:
                 max_tokens=4096,
             )
         )
-    except Exception as e:
-        return f"Veri yorumlanırken geçici bir bağlantı hatası oluştu, birkaç saniye sonra tekrar dene. (`{e}`)"
+    except Exception:
+        return "Veri yorumlanırken geçici bir bağlantı hatası oluştu, birkaç saniye sonra tekrar dene."
 
 
 # ==============================================================================
@@ -841,7 +842,8 @@ def gorsel_duzenle_gelismis(
         for im in ("gemini-3.1-flash-image", "gemini-2.5-flash-image"):
             try:
                 r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{im}:generateContent?key={gemini_key}",
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{im}:generateContent",
+                    headers={"x-goog-api-key": gemini_key},
                     json={
                         "contents": [{"parts": [{"inline_data": {"mime_type": "image/png", "data": b64}}, {"text": ing_edit}]}],
                         "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
@@ -885,6 +887,17 @@ def gorsel_duzenle_gelismis(
 # 11. ARKADAŞLARLA ORTAK SOHBET ODASI (CANLI GRUP ODASI — FIREBASE)
 # ==============================================================================
 _ODA_LOCAL_DOSYA = Path(__file__).resolve().parent / "veriler" / "grup_odalari.json"
+_ODA_SON_GONDERIM: dict[str, float] = {}
+
+
+def _atomik_json_yaz(yol: Path, veri):
+    try:
+        yol.parent.mkdir(parents=True, exist_ok=True)
+        tmp = yol.with_suffix(yol.suffix + ".tmp")
+        tmp.write_text(json.dumps(veri, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, yol)
+    except Exception:
+        pass
 
 
 def _oda_id_temizle(oda_id: str) -> str:
@@ -904,13 +917,9 @@ def _yerel_odalari_oku() -> dict:
 
 
 def _yerel_oda_yaz(oda_id: str, veri: dict):
-    try:
-        _ODA_LOCAL_DOSYA.parent.mkdir(exist_ok=True)
-        tum = _yerel_odalari_oku()
-        tum[oda_id] = veri
-        _ODA_LOCAL_DOSYA.write_text(json.dumps(tum, ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+    tum = _yerel_odalari_oku()
+    tum[oda_id] = veri
+    _atomik_json_yaz(_ODA_LOCAL_DOSYA, tum)
 
 
 def oda_olustur(baslik: str, kurucu_ad: str) -> dict | None:
@@ -957,6 +966,13 @@ def oda_mesaj_ekle(oda_id: str, yazar: str, metin: str, rol: str = "user") -> di
     temiz_metin = str(metin or "").strip()
     if not temiz_id or not temiz_metin:
         return None
+    # Spam / flood koruması (kullanıcı mesajları arasında min 1.2 sn)
+    if rol != "assistant":
+        anahtar_rate = f"{temiz_id}:{(yazar or '').strip().lower()[:32]}"
+        simdi = time.time()
+        if simdi - _ODA_SON_GONDERIM.get(anahtar_rate, 0.0) < 1.2:
+            return oda_yukle(temiz_id)
+        _ODA_SON_GONDERIM[anahtar_rate] = simdi
     oda = oda_yukle(temiz_id)
     if not oda:
         return None
@@ -964,7 +980,7 @@ def oda_mesaj_ekle(oda_id: str, yazar: str, metin: str, rol: str = "user") -> di
     mesajlar.append(
         {
             "id": uuid.uuid4().hex[:6],
-            "yazar": (yazar or "Üye").strip()[:40],
+            "yazar": re.sub(r"[<>\"'`]", "", (yazar or "Üye").strip())[:40] or "Üye",
             "rol": "assistant" if rol == "assistant" else "user",
             "metin": temiz_metin[:4000],
             "saat": datetime.now().strftime("%H:%M"),

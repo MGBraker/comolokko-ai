@@ -96,10 +96,17 @@ def xlsx_metin_cikar(raw_bytes: bytes) -> str:
 
 
 def _turkce_font_bul() -> tuple[str | None, str | None]:
-    """Windows ve Linux (Streamlit Cloud) üzerinde tam Türkçe (çğıİöşü) destekli TrueType font yolunu bulur."""
+    """Windows, macOS ve Linux (Streamlit Cloud) üzerinde tam Türkçe (çğıİöşü) destekli TrueType font yolunu bulur."""
     adaylar = [
+        # Linux / Streamlit Cloud
         ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
         ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+        # macOS (Apple Silicon & Intel)
+        ("/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
+        ("/Library/Fonts/Arial.ttf", "/Library/Fonts/Arial Bold.ttf"),
+        ("/System/Library/Fonts/Supplemental/Verdana.ttf", "/System/Library/Fonts/Supplemental/Verdana Bold.ttf"),
+        ("/System/Library/Fonts/Supplemental/DejaVuSans.ttf", "/System/Library/Fonts/Supplemental/DejaVuSans-Bold.ttf"),
+        # Windows
         ("C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/segoeuib.ttf"),
         ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
         ("C:/Windows/Fonts/calibri.ttf", "C:/Windows/Fonts/calibrib.ttf"),
