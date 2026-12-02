@@ -14,13 +14,10 @@ import urllib.parse
 import requests
 import re
 import html
-import importlib
 try:
     import ollama
 except ImportError:
     ollama = None
-import bilissel_zeka
-importlib.reload(bilissel_zeka)
 from bilissel_zeka import (
     bilissel_motor_coz,
     turkce_dilbilgisi_ve_tekrar_temizle,
@@ -32,8 +29,6 @@ from bilissel_zeka import (
     sorulan_sorulari_sifirla,
     OTO_EGITIM_TEST_SETI
 )
-import kimlik_yonetimi
-importlib.reload(kimlik_yonetimi)
 from kimlik_yonetimi import (
     aktif_kullaniciyi_al,
     kullanici_veri_yollarini_al,
@@ -42,18 +37,12 @@ from kimlik_yonetimi import (
     google_oauth_hazir_mi,
     yerel_ortamda_mi
 )
-import medya_motoru
-importlib.reload(medya_motoru)
 from medya_motoru import (
     gorsel_uret_gelismis,
     video_uret_gelismis,
     gizli_anahtar_al
 )
-import bulut_db
-importlib.reload(bulut_db)
 from bulut_db import bulut_oku, bulut_yaz, bulut_db_durumu
-import super_ozellikler
-importlib.reload(super_ozellikler)
 from super_ozellikler import (
     canli_html_bloklarini_bul,
     youtube_ve_link_baglami_cek,
@@ -72,8 +61,6 @@ from super_ozellikler import (
     hata_raporu_sil,
     antigravity_fix_promptu_olustur,
 )
-import pc_ajani
-importlib.reload(pc_ajani)
 from pc_ajani import (
     pc_istegi_mi,
     pc_eylem_planla,
@@ -81,8 +68,6 @@ from pc_ajani import (
     pc_plani_calistir,
     hizli_sistem_ozeti,
 )
-import belge_motoru
-importlib.reload(belge_motoru)
 from belge_motoru import (
     belge_istegi_mi,
     markdown_to_pdf_bytes,
