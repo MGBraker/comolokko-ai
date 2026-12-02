@@ -10,8 +10,11 @@ def belge_istegi_mi(metin: str) -> str | None:
     """
     Kullanıcı mesajında gerçek indirilebilir belge üretim isteği varsa türünü döndürür:
     'pdf' | 'docx' | 'pptx' | 'xlsx' | None
+    Okuma/özetleme isteklerini ('bu pdf'i özetle', 'anlat', 'oku', 'incele') asla üretim sanmaz!
     """
     m = metin.lower()
+    if any(k in m for k in ["özetle", "anlat", "oku", "incele", "ne yazıyor", "analiz et", "çöz", "bu pdf", "yüklediğim"]):
+        return None
     eylem_var = any(k in m for k in [
         "oluştur", "üret", "yap", "hazırla", "ver", "çıkar", "dönüştür", "kaydet", "indir", "yaz"
     ])
@@ -26,6 +29,70 @@ def belge_istegi_mi(metin: str) -> str | None:
     if any(k in m for k in [".pdf", "pdf ", " pdf", "pdf'i", "pdfi", "pdf olarak", "özgeçmiş", "cv oluştur", "cv yap", "cv hazırla"]):
         return "pdf"
     return None
+
+
+def docx_metin_cikar(raw_bytes: bytes) -> str:
+    """Word (.docx) dosyasındaki tüm paragraf ve tabloları temiz Türkçe metin olarak çıkarır."""
+    try:
+        from docx import Document
+        doc = Document(io.BytesIO(raw_bytes))
+        parcalar = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
+        for tbl in doc.tables:
+            for row in tbl.rows:
+                hucreler = [c.text.strip().replace("\n", " ") for c in row.cells]
+                if any(hucreler):
+                    parcalar.append(" | ".join(hucreler))
+        return "\n".join(parcalar)[:36000]
+    except Exception as e:
+        return f"[Word dosyası okunurken hata oluştu: {e}]"
+
+
+def pptx_metin_cikar(raw_bytes: bytes) -> str:
+    """PowerPoint (.pptx) sunumundaki tüm slaytları sırayla okur."""
+    try:
+        from pptx import Presentation
+        prs = Presentation(io.BytesIO(raw_bytes))
+        slayt_metinleri = []
+        for idx, slide in enumerate(prs.slides, 1):
+            satirlar = []
+            for shape in slide.shapes:
+                if shape.has_text_frame:
+                    t = shape.text_frame.text.strip()
+                    if t:
+                        satirlar.append(t)
+                if shape.has_table:
+                    for row in shape.table.rows:
+                        hucreler = [c.text.strip() for c in row.cells]
+                        if any(hucreler):
+                            satirlar.append(" | ".join(hucreler))
+            if satirlar:
+                slayt_metinleri.append(f"--- Slayt {idx} ---\n" + "\n".join(satirlar))
+        return "\n\n".join(slayt_metinleri)[:36000]
+    except Exception as e:
+        return f"[PowerPoint sunumu okunurken hata oluştu: {e}]"
+
+
+def xlsx_metin_cikar(raw_bytes: bytes) -> str:
+    """Excel (.xlsx) çalışma kitabındaki tüm sayfaları ve tabloları okur."""
+    try:
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(raw_bytes), data_only=True, read_only=True)
+        sayfalar = []
+        for s_ad in wb.sheetnames[:10]:
+            ws = wb[s_ad]
+            satirlar = []
+            for r_i, row in enumerate(ws.iter_rows(values_only=True)):
+                if r_i >= 250:
+                    satirlar.append("... (devamı kısaltıldı)")
+                    break
+                vals = [str(v).strip() if v is not None else "" for v in row]
+                if any(vals):
+                    satirlar.append(" | ".join(vals))
+            if satirlar:
+                sayfalar.append(f"--- Excel Sayfası: {s_ad} ---\n" + "\n".join(satirlar))
+        return "\n\n".join(sayfalar)[:36000]
+    except Exception as e:
+        return f"[Excel dosyası okunurken hata oluştu: {e}]"
 
 
 def _turkce_font_bul() -> tuple[str | None, str | None]:

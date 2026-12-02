@@ -122,25 +122,88 @@ def youtube_transkript_cek(video_id: str) -> dict:
     return {"video_id": video_id, "baslik": baslik or f"YouTube ({video_id})", "icerik": metin, "transkript_var": bool(satirlar)}
 
 
+def gemini_youtube_video_analiz(youtube_url: str, kullanici_sorusu: str = "") -> str | None:
+    """
+    Google Gemini'nin yerleşik çok-modlu video anlama motoruyla (file_data.file_uri)
+    herhangi bir YouTube videosunu ALTYAZISI OLMASA BİLE doğrudan izleyip (görüntü + ses) Türkçe anlatır!
+    """
+    api_key = gizli_anahtar_al("GEMINI_API_KEY")
+    if not api_key:
+        return None
+    soru_metni = kullanici_sorusu.strip() or "Bu YouTube videosunu detaylı, akıcı ve anlaşılır Türkçe maddeler halinde anlat ve özetle."
+    istem = (
+        "Sen Comolokko AI'sın. Verilen YouTube videosunu hem görüntüsü hem sesiyle analiz ederek "
+        "kusursuz, akıcı ve maddeli Türkçe ile açıkla (önemli anları mümkünse [dk:sn] şeklinde belirt).\n\n"
+        f"Kullanıcının isteği: {soru_metni}"
+    )
+    for g_model in [
+        "gemini-3.8-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-flash-latest",
+        "gemini-2.5-flash-lite",
+    ]:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{g_model}:generateContent?key={api_key}"
+            body = {
+                "contents": [{
+                    "parts": [
+                        {"file_data": {"file_uri": youtube_url}},
+                        {"text": istem},
+                    ]
+                }],
+                "generationConfig": {"temperature": 0.35, "maxOutputTokens": 8192},
+            }
+            r = requests.post(url, json=body, timeout=65)
+            if r.status_code == 200:
+                parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                metin = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+                if metin:
+                    return metin
+        except Exception:
+            pass
+    return None
+
+
 def web_sayfasi_metin_cek(url: str) -> dict:
-    """Herhangi bir web makalesinin temiz metnini çıkarır."""
+    """Herhangi bir web makalesinin veya doğrudan .pdf linkinin temiz metnini çıkarır."""
     try:
         r = requests.get(
             url,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ComolokkoAI/5.0"},
-            timeout=10,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ComolokkoAI/6.0"},
+            timeout=14,
         )
         if r.status_code != 200:
             return {"url": url, "baslik": url, "icerik": ""}
+        ct = (r.headers.get("content-type") or "").lower()
+        if "application/pdf" in ct or url.lower().split("?")[0].endswith(".pdf"):
+            try:
+                import pypdf
+                rd = pypdf.PdfReader(io.BytesIO(r.content))
+                sayfalar = [p.extract_text() or "" for p in rd.pages[:50]]
+                pdf_txt = "\n".join(sayfalar).strip()
+                return {"url": url, "baslik": f"PDF Belgesi ({len(rd.pages)} sayfa)", "icerik": pdf_txt[:32000]}
+            except Exception:
+                return {"url": url, "baslik": url, "icerik": ""}
+        r.encoding = r.apparent_encoding or "utf-8"
         ham = r.text
         m_t = re.search(r"<title[^>]*>(.*?)</title>", ham, flags=re.IGNORECASE | re.DOTALL)
         baslik = html.unescape(m_t.group(1)).strip() if m_t else url
         temiz = re.sub(r"<(script|style|noscript|nav|footer|header|svg)[^>]*>.*?</\1>", " ", ham, flags=re.IGNORECASE | re.DOTALL)
         temiz = re.sub(r"<[^>]+>", " ", temiz)
         temiz = html.unescape(re.sub(r"\s+", " ", temiz)).strip()
-        return {"url": url, "baslik": baslik[:120], "icerik": temiz[:9000]}
+        return {"url": url, "baslik": baslik[:120], "icerik": temiz[:18000]}
     except Exception:
         return {"url": url, "baslik": url, "icerik": ""}
+
+
+def youtube_linki_bul(metin: str) -> str | None:
+    """Metindeki ilk geçerli YouTube linkini temiz watch URL olarak döndürür."""
+    for url in re.findall(r"https?://[^\s<>\"'\)\]]+", metin or ""):
+        vid = _youtube_video_id_bul(url)
+        if vid:
+            return f"https://www.youtube.com/watch?v={vid}"
+    return None
 
 
 def youtube_ve_link_baglami_cek(metin: str) -> tuple[str, list[str]]:

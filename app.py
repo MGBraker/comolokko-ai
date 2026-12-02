@@ -57,6 +57,8 @@ importlib.reload(super_ozellikler)
 from super_ozellikler import (
     canli_html_bloklarini_bul,
     youtube_ve_link_baglami_cek,
+    gemini_youtube_video_analiz,
+    youtube_linki_bul,
     gemini_dogal_ses_uret,
     sinav_paketi_uret,
     fotograf_donustur_promptu_uret,
@@ -85,6 +87,9 @@ from belge_motoru import (
     belge_istegi_mi,
     markdown_to_pdf_bytes,
     yapay_zeka_belge_uret,
+    docx_metin_cikar,
+    pptx_metin_cikar,
+    xlsx_metin_cikar,
 )
 
 # ==============================================================================
@@ -1460,12 +1465,16 @@ def gorsel_uret(ingilizce_prompt: str, genislik: int = 1024, yukseklik: int = 10
     return gorsel_uret_gelismis(ingilizce_prompt, genislik=genislik, yukseklik=yukseklik, oran=oran)
 
 def pdf_metin_cikar(raw_bytes: bytes) -> str:
-    """Yüklenen PDF dosyasından metin çıkarır."""
+    """Yüklenen PDF dosyasından (60 sayfaya kadar) tam Türkçe metin çıkarır."""
     try:
         import pypdf
         reader = pypdf.PdfReader(io.BytesIO(raw_bytes))
-        sayfalar = [page.extract_text() or "" for page in reader.pages[:15]]
-        return "\n".join(sayfalar).strip()
+        sayfalar = []
+        for idx_p, page in enumerate(reader.pages[:60], 1):
+            t = (page.extract_text() or "").strip()
+            if t:
+                sayfalar.append(f"[Sayfa {idx_p}]\n{t}")
+        return "\n\n".join(sayfalar)[:36000] if sayfalar else "[PDF dosyasından metin okunamadı — taranmış görsel PDF olabilir.]"
     except Exception:
         return "[PDF dosyası yüklendi.]"
 
@@ -3342,7 +3351,7 @@ placeholder_metni = (
 chat_input_degeri = st.chat_input(
     placeholder_metni,
     accept_file="multiple",
-    file_type=["png", "jpg", "jpeg", "webp", "txt", "py", "c", "cpp", "js", "html", "css", "json", "csv", "md", "pdf", "mp3", "wav", "ogg"],
+    file_type=["png", "jpg", "jpeg", "webp", "pdf", "docx", "pptx", "xlsx", "txt", "py", "c", "cpp", "js", "html", "css", "json", "csv", "md", "mp3", "wav", "ogg"],
     accept_audio=True
 )
 
@@ -3726,20 +3735,37 @@ if kullanici_girdisi:
                 dosya_metinleri.append(f"[Kullanıcı bir ses kaydı ekledi: {d_adi_orijinal}]")
         elif d_adi.endswith(".pdf") or "pdf" in d_tip:
             pdf_txt = pdf_metin_cikar(raw)
-            dosya_metinleri.append(f"--- PDF: {d_adi_orijinal} ---\n{pdf_txt[:6000]}")
+            dosya_metinleri.append(f"--- PDF: {d_adi_orijinal} ---\n{pdf_txt[:36000]}")
+        elif d_adi.endswith(".docx"):
+            docx_txt = docx_metin_cikar(raw)
+            dosya_metinleri.append(f"--- WORD (.docx): {d_adi_orijinal} ---\n{docx_txt[:36000]}")
+        elif d_adi.endswith(".pptx"):
+            pptx_txt = pptx_metin_cikar(raw)
+            dosya_metinleri.append(f"--- POWERPOINT (.pptx): {d_adi_orijinal} ---\n{pptx_txt[:36000]}")
+        elif d_adi.endswith(".xlsx"):
+            xlsx_txt = xlsx_metin_cikar(raw)
+            dosya_metinleri.append(f"--- EXCEL (.xlsx): {d_adi_orijinal} ---\n{xlsx_txt[:36000]}")
         else:
             try:
-                metin = raw.decode("utf-8")
-                dosya_metinleri.append(f"--- {d_adi_orijinal} ---\n{metin[:6000]}")
+                metin = raw.decode("utf-8", errors="replace")
+                dosya_metinleri.append(f"--- {d_adi_orijinal} ---\n{metin[:36000]}")
             except Exception:
                 dosya_metinleri.append(f"--- {d_adi_orijinal} ---\n[İkili dosya yüklendi]")
 
-    tam_kullanici_metni = kullanici_girdisi
+    # Kullanıcının sohbet balonunu temiz tut (dev PDF metnini ekrana yığma), tam içeriği modele ver!
+    yuklenen_isimler = [getattr(f_o, "name", "dosya") for f_o in yuklenen_dosya_objeleri]
     if dosya_metinleri:
+        dosya_etiketi = ", ".join(f"`{ad}`" for ad in yuklenen_isimler)
+        tam_kullanici_metni = f"📎 **Eklenen Dosya(lar):** {dosya_etiketi}\n\n{kullanici_girdisi}"
         birlestirilmis = "\n\n".join(dosya_metinleri)
-        tam_kullanici_metni = f"Eklenen Dosyalar:\n```\n{birlestirilmis}\n```\n\nKullanıcı İsteği: {kullanici_girdisi}"
-
-    model_icin_kullanici_metni = tam_kullanici_metni
+        model_icin_kullanici_metni = (
+            f"KULLANICININ YÜKLEDİĞİ BELGE / DOSYA İÇERİĞİ:\n```\n{birlestirilmis}\n```\n\n"
+            f"Kullanıcı İsteği: {kullanici_girdisi}\n"
+            "(Lütfen yukarıdaki yüklenen dosyanın içeriğini eksiksiz okuyarak kullanıcının isteğini detaylı, düzenli ve anlaşılır Türkçe ile yanıtla.)"
+        )
+    else:
+        tam_kullanici_metni = kullanici_girdisi
+        model_icin_kullanici_metni = tam_kullanici_metni
     if gorsel_ocr_metinleri:
         ocr_birlesik = "\n\n".join(gorsel_ocr_metinleri)
         model_icin_kullanici_metni = (
@@ -3843,7 +3869,7 @@ if kullanici_girdisi:
     # --------------------------------------------------------------------------
     # SENARYO 0.5: GERÇEK BELGE ÜRETİMİ (.PDF / .DOCX / .PPTX / .XLSX)
     # --------------------------------------------------------------------------
-    istenen_belge_turu = belge_istegi_mi(kullanici_girdisi)
+    istenen_belge_turu = belge_istegi_mi(kullanici_girdisi) if len(yuklenen_dosya_objeleri) == 0 else None
     if istenen_belge_turu and not video_istegi_mi(kullanici_girdisi) and not gorsel_istegi_mi(kullanici_girdisi):
         with st.chat_message("assistant"):
             with st.status(f"Gerçek .{istenen_belge_turu.upper()} belgesi hazırlanıyor...", expanded=True) as b_st:
@@ -4009,13 +4035,22 @@ if kullanici_girdisi:
             adim_kaydet(f"Sesli mesaj Türkçe metne çevrildi: '{kullanici_girdisi}'", None)
 
         web_baglami = ""
-        # YouTube Video & Web Link Özetleyici (URL algılanırsa otomatik altyazı/içerik çeker!)
-        link_baglami, link_bilgileri = youtube_ve_link_baglami_cek(kullanici_girdisi)
-        if link_baglami:
-            _saydam_dusunme_goster("Bağlantı içeriği okunuyor…")
-            for lb in link_bilgileri:
-                adim_kaydet(f"Bağlantı içeriği çekildi: {lb}", None)
-            web_baglami += "\n\n" + link_baglami
+        # 1) YouTube Video Linki varsa Gemini'nin yerleşik Video İzleme motoruyla DOĞRUDAN izle (altyazısız videolarda bile %100 çalışır!)
+        yt_dogrudan_url = youtube_linki_bul(kullanici_girdisi)
+        yt_dogrudan_yanit = None
+        if yt_dogrudan_url:
+            _saydam_dusunme_goster("YouTube videosu izleniyor ve analiz ediliyor…")
+            adim_kaydet(f"YouTube videosu doğrudan Gemini Vision/Audio ile izleniyor: {yt_dogrudan_url}", None)
+            yt_dogrudan_yanit = gemini_youtube_video_analiz(yt_dogrudan_url, kullanici_girdisi)
+
+        # 2) Web Sayfası / PDF Linki / Yedek YouTube Altyazı Okuyucu
+        if not yt_dogrudan_yanit:
+            link_baglami, link_bilgileri = youtube_ve_link_baglami_cek(kullanici_girdisi)
+            if link_baglami:
+                _saydam_dusunme_goster("Bağlantı içeriği okunuyor…")
+                for lb in link_bilgileri:
+                    adim_kaydet(f"Bağlantı içeriği çekildi: {lb}", None)
+                web_baglami += "\n\n" + link_baglami
 
         if st.session_state.web_arama_aktif and web_aramasi_gerekli_mi(kullanici_girdisi):
             _saydam_dusunme_goster("Canlı web taranıyor…")
@@ -4055,9 +4090,12 @@ if kullanici_girdisi:
                 "content": "\n".join(icerik_parcalari)
             })
 
-        if gorsel_ocr_metinleri and ollama_mesajlar and ollama_mesajlar[-1]["role"] == "user":
+        if (gorsel_ocr_metinleri or dosya_metinleri) and ollama_mesajlar and ollama_mesajlar[-1]["role"] == "user":
             ollama_mesajlar[-1]["content"] = model_icin_kullanici_metni
-            adim_kaydet(f"Windows 11 Yerel Türkçe OCR ile {len(gorsel_ocr_metinleri)} görseldeki sorular/metinler okundu.", None)
+            if gorsel_ocr_metinleri:
+                adim_kaydet(f"Windows 11 Yerel Türkçe OCR ile {len(gorsel_ocr_metinleri)} görseldeki sorular/metinler okundu.", None)
+            if dosya_metinleri:
+                adim_kaydet(f"{len(dosya_metinleri)} adet yüklenen belge (PDF/Word/PPTX/Excel/Kod) tam metni bağlama eklendi.", None)
 
         kullanilacak_model = st.session_state.secili_model
         baglam_boyutu = 4096 if st.session_state.turbo_hiz_modu else 8192
@@ -4090,6 +4128,15 @@ if kullanici_girdisi:
                 if not ilk_parca_geldi:
                     ilk_parca_geldi = True
                     dusunme_kutusu.empty()
+
+            # 0a. YouTube videosu Gemini tarafından doğrudan izlendiyse akıcı şekilde ekrana yaz
+            if yt_dogrudan_yanit:
+                _efekti_kapat()
+                kelimeler = re.split(r"(\s+)", yt_dogrudan_yanit)
+                for i in range(0, len(kelimeler), 3):
+                    yield "".join(kelimeler[i:i + 3])
+                    time.sleep(0.01)
+                return
 
             # 0. Bilişsel Zeka Katmanı kesin doğrulanmış yanıt ürettiyse akıcı yazılarak akıt
             if kesin_bilissel_yanit:
