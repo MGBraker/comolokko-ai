@@ -63,6 +63,12 @@ from super_ozellikler import (
     sohbet_paylas,
     paylasilan_sohbeti_yukle,
     kisisel_sayfa_onerileri,
+    admin_mi,
+    hata_raporu_gonder,
+    hata_raporlarini_yukle,
+    hata_raporu_durum_guncelle,
+    hata_raporu_sil,
+    antigravity_fix_promptu_olustur,
 )
 import pc_ajani
 importlib.reload(pc_ajani)
@@ -70,7 +76,15 @@ from pc_ajani import (
     pc_istegi_mi,
     pc_eylem_planla,
     pc_eylemi_calistir,
+    pc_plani_calistir,
     hizli_sistem_ozeti,
+)
+import belge_motoru
+importlib.reload(belge_motoru)
+from belge_motoru import (
+    belge_istegi_mi,
+    markdown_to_pdf_bytes,
+    yapay_zeka_belge_uret,
 )
 
 # ==============================================================================
@@ -669,6 +683,13 @@ def sohbetleri_kaydet():
                         vid_path = item.get("video_path") or item.get("video")
                         if isinstance(vid_path, str):
                             yeni_icerik.append({"type": "video", "video_path": vid_path})
+                    elif item.get("type") == "file":
+                        yeni_icerik.append({
+                            "type": "file",
+                            "file_path": item.get("file_path", ""),
+                            "file_name": item.get("file_name", "belge.pdf"),
+                            "mime": item.get("mime", "application/pdf"),
+                        })
                     elif item.get("type") == "text":
                         yeni_icerik.append({"type": "text", "text": item.get("text", "")})
                 yeni_mesajlar.append({
@@ -1579,6 +1600,8 @@ kullanici_yollari = kullanici_veri_yollarini_al(aktif_kullanici)
 GORSEL_KLASORU = kullanici_yollari["gorsel_klasoru"]
 VIDEO_KLASORU = kullanici_yollari["video_klasoru"]
 SES_KLASORU = kullanici_yollari["ses_klasoru"]
+BELGE_KLASORU = kullanici_yollari["kok"] / "belgeler"
+BELGE_KLASORU.mkdir(parents=True, exist_ok=True)
 SOHBET_DOSYASI = kullanici_yollari["sohbet_dosyasi"]
 KITAPLIK_DOSYASI = kullanici_yollari["kitaplik_dosyasi"]
 
@@ -1757,6 +1780,14 @@ with st.sidebar:
             if st.button(f"Kitaplık ({kitaplik_sayisi})", icon=":material/bookmark:", use_container_width=True, type=t_kitaplik):
                 st.session_state.aktif_ekran = "Kitaplık"
                 st.rerun()
+        t_hata = "primary" if st.session_state.aktif_ekran == "HataPaneli" else "secondary"
+        if admin_mi(aktif_kullanici):
+            hata_etiket = "Hata & Fix Paneli"
+        else:
+            hata_etiket = "Hata / Öneri Bildir"
+        if st.button(hata_etiket, icon=":material/bug_report:", use_container_width=True, type=t_hata):
+            st.session_state.aktif_ekran = "HataPaneli"
+            st.rerun()
         t_egitim = "primary" if st.session_state.aktif_ekran == "Egitim" else "secondary"
         if st.button("Oto-Eğitim & Test Lab", icon=":material/psychology:", use_container_width=True, type=t_egitim):
             st.session_state.aktif_ekran = "Egitim"
@@ -2544,29 +2575,29 @@ if st.session_state.aktif_ekran == "PCAjani":
 
     with st.container(border=True):
         pc_istek = st.text_input(
-            "Bilgisayarımda ne yapmamı istersin?",
-            placeholder="Örn: Masaüstündeki tüm PDF dosyalarını listele, Hesap Makinesini aç, Masaüstünde 'Vize Notları' klasörü oluştur...",
+            "Bilgisayarımda ne yapmamı istersin? (Çok adımlı görev, dosya/proje oluşturma, ekran analizi, uygulama kontrolü)",
+            placeholder="Örn: Ekran görüntüsü al ve ekrandaki hatayı çöz • Masaüstündeki dosyaları uzantısına göre klasörle • Python projesi oluştur ve VS Code'da aç...",
             key="inp_pc_ajani_istek",
         )
         qk1, qk2, qk3, qk4 = st.columns(4)
         with qk1:
-            if st.button("Masaüstü Dosyaları", use_container_width=True, key="qk_pc_1"):
-                st.session_state["pc_hizli_istek"] = "Masaüstümdeki dosya ve klasörleri boyutlarıyla listele"
+            if st.button("📸 Ekranıma Bak", use_container_width=True, key="qk_pc_1"):
+                st.session_state["pc_hizli_istek"] = "Ekran görüntüsü al ve şu an ekranımda ne olduğunu analiz edip özetle"
                 st.rerun()
         with qk2:
-            if st.button("Hesap Makinesi Aç", use_container_width=True, key="qk_pc_2"):
-                st.session_state["pc_hizli_istek"] = "Windows Hesap Makinesini aç"
+            if st.button("📁 Masaüstünü Listele", use_container_width=True, key="qk_pc_2"):
+                st.session_state["pc_hizli_istek"] = "Masaüstümdeki dosya ve klasörleri türlerine ve boyutlarına göre listele"
                 st.rerun()
         with qk3:
-            if st.button("En Çok RAM Yiyenler", use_container_width=True, key="qk_pc_3"):
-                st.session_state["pc_hizli_istek"] = "Bilgisayarımda en çok RAM kullanan ilk 10 uygulamayı listele"
+            if st.button("📊 RAM & Süreçler", use_container_width=True, key="qk_pc_3"):
+                st.session_state["pc_hizli_istek"] = "Bilgisayarımda en çok RAM ve CPU kullanan ilk 10 uygulamayı listele"
                 st.rerun()
         with qk4:
             planla_btn = st.button("Eylemi Planla", icon=":material/bolt:", type="primary", use_container_width=True, key="btn_pc_plan")
 
         hedef_istek = st.session_state.pop("pc_hizli_istek", "") or (pc_istek.strip() if planla_btn else "")
         if hedef_istek:
-            with st.spinner("Güvenli eylem planı hazırlanıyor (henüz hiçbir şey çalıştırılmıyor)..."):
+            with st.spinner("Çok adımlı güvenli eylem planı hazırlanıyor (henüz hiçbir şey çalıştırılmıyor)..."):
                 plan = pc_eylem_planla(hedef_istek, llm_fn=bulut_turbo_chat)
             if plan:
                 st.session_state["bekleyen_pc_plani"] = plan
@@ -2574,21 +2605,26 @@ if st.session_state.aktif_ekran == "PCAjani":
             else:
                 st.error("Bu istek için geçerli bir eylem planı oluşturulamadı.")
 
-    # ONAY BEKLEYEN EYLEM KARTI
+    # ONAY BEKLEYEN ÇOK ADIMLI EYLEM KARTI
     bekleyen = st.session_state.get("bekleyen_pc_plani")
     if bekleyen:
         risk = bekleyen.get("risk", "orta")
         risk_etiket = "🟢 Düşük Risk (Okuma)" if risk == "dusuk" else ("🟡 Orta Risk (Uygulama / Dosya)" if risk == "orta" else "🔴 Yüksek Risk (Sistem)")
         with st.container(border=True):
-            st.markdown(f"### 🛡️ Onay Bekleyen Eylem: {bekleyen.get('baslik', 'Bilgisayar İşlemi')}")
-            st.caption(f"**Risk Seviyesi:** {risk_etiket} • **İstek:** _{bekleyen.get('istek', '')}_")
+            st.markdown(f"### 🛡️ Onay Bekleyen Görev: {bekleyen.get('baslik', 'Bilgisayar İşlemi')}")
+            st.caption(f"**Risk Seviyesi:** {risk_etiket} • **Adım Sayısı:** {len(bekleyen.get('adimlar', []))} • **İstek:** _{bekleyen.get('istek', '')}_")
             st.info(bekleyen.get("aciklama", ""))
-            duzenlenen_komut = st.text_area(
-                "Çalıştırılacak PowerShell Komutu (istersen onaylamadan önce düzenleyebilirsin):",
-                value=bekleyen.get("komut", ""),
-                height=85,
-                key="ta_pc_onay_komut",
-            )
+            for a_i, adim in enumerate(bekleyen.get("adimlar", []), 1):
+                tip = adim.get("tip", "powershell")
+                if tip == "dosya_yaz":
+                    st.markdown(f"**Adım {a_i} — 📄 Dosya Yaz:** `{adim.get('yol', '')}`")
+                    st.code(str(adim.get("icerik", ""))[:600], language="text")
+                elif tip == "ekran_goruntusu_analiz":
+                    st.markdown(f"**Adım {a_i} — 📸 Ekran Görüntüsü Al & AI Vision Analizi:** _{adim.get('soru', '')}_")
+                else:
+                    st.markdown(f"**Adım {a_i} — ⚡ PowerShell ({adim.get('adim_baslik', '')}):**")
+                    st.code(adim.get("komut", ""), language="powershell")
+
             if not bekleyen.get("guvenli", True):
                 st.error(f"⛔ {bekleyen.get('guvenlik_notu', 'Engellendi')}")
                 if st.button("Planı Kapat", use_container_width=True):
@@ -2597,20 +2633,24 @@ if st.session_state.aktif_ekran == "PCAjani":
             else:
                 oc1, oc2 = st.columns([2, 1])
                 with oc1:
-                    if st.button("✅ Onayla ve Bilgisayarda Çalıştır", type="primary", use_container_width=True, key="btn_pc_onayla"):
-                        with st.spinner("Onaylı komut çalıştırılıyor..."):
-                            sonuc = pc_eylemi_calistir(duzenlenen_komut)
+                    if st.button("✅ Tüm Adımları Onayla ve Çalıştır", type="primary", use_container_width=True, key="btn_pc_onayla"):
+                        with st.spinner("Onaylı adımlar bilgisayarda çalıştırılıyor..."):
+                            sonuc = pc_plani_calistir(bekleyen, llm_fn=bulut_turbo_chat)
+                        ekran_kayit_yol = ""
+                        if sonuc.get("ekran_img") is not None:
+                            ekran_kayit_yol = gorseli_diske_kaydet(sonuc["ekran_img"], f"PC Ajanı Ekran: {bekleyen.get('baslik', '')}", motor_adi="PC Ajanı Vision")
                         gunluk = st.session_state.setdefault("pc_islem_gunlugu", [])
                         gunluk.insert(0, {
                             "tarih": datetime.now().strftime("%H:%M:%S"),
                             "baslik": bekleyen.get("baslik", "İşlem"),
-                            "komut": duzenlenen_komut,
+                            "komut": bekleyen.get("komut", ""),
                             "basarili": sonuc["basarili"],
                             "cikti": sonuc["cikti"],
                             "hata": sonuc["hata"],
+                            "ekran_yol": ekran_kayit_yol,
                         })
                         st.session_state.pop("bekleyen_pc_plani", None)
-                        canli_log_ekle("🖥️", f"Onaylı PC işlemi: {bekleyen.get('baslik', '')}")
+                        canli_log_ekle("🖥️", f"Onaylı PC görevi: {bekleyen.get('baslik', '')}")
                         st.rerun()
                 with oc2:
                     if st.button("❌ İptal Et", use_container_width=True, key="btn_pc_iptal"):
@@ -2625,13 +2665,102 @@ if st.session_state.aktif_ekran == "PCAjani":
         for gi, g in enumerate(gunluk[:10]):
             ikon = "✅" if g["basarili"] else "⚠️"
             with st.expander(f"{ikon} [{g['tarih']}] {g['baslik']}", expanded=(gi == 0)):
+                if g.get("ekran_yol") and os.path.exists(g["ekran_yol"]):
+                    st.image(g["ekran_yol"], width=480, caption="Yakalanan Ekran Görüntüsü")
                 st.code(g["komut"], language="powershell")
                 if g["cikti"]:
-                    st.text(g["cikti"])
+                    st.markdown(g["cikti"])
                 if g["hata"]:
                     st.error(g["hata"])
                 if g["basarili"] and not g["cikti"] and not g["hata"]:
-                    st.success("Komut başarıyla çalıştırıldı!")
+                    st.success("Tüm adımlar başarıyla tamamlandı!")
+    st.stop()
+
+# ==============================================================================
+# 7.95 EKRAN 1.95: HATA BİLDİRİMİ & GELİŞTİRİCİ FİX PANELİ (FİREBASE CANLI)
+# ==============================================================================
+if st.session_state.aktif_ekran == "HataPaneli":
+    st.markdown(
+        """
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+            Hata Bildirimi & Geliştirici Fix Merkezi
+        </h2>
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:18px;">
+            Karşılaştığın herhangi bir hatayı veya isteği anında bildir — doğrudan geliştirici paneline düşer ve hızla düzeltilir.
+        </p>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    is_admin = admin_mi(aktif_kullanici)
+    if is_admin:
+        h_tab_admin, h_tab_bildir = st.tabs(["🛠️ Gelen Hata Raporları (Admin)", "📝 Yeni Hata / Öneri Bildir"])
+    else:
+        h_tab_bildir = st.container()
+        h_tab_admin = None
+
+    with h_tab_bildir:
+        with st.container(border=True):
+            with st.form("form_genel_hata_bildir", clear_on_submit=True):
+                h_kat = st.selectbox(
+                    "Kategori",
+                    ["Sohbet / Yanıt Kalitesi", "Görsel & Video Üretimi", "Belge (PDF/Word/PPTX)", "Giriş & Oturum", "Arayüz / Görünüm", "Yeni Özellik Önerisi"],
+                )
+                h_soru = st.text_input("Hangi soruyu / komutu denedin? (İsteğe bağlı)", value=st.session_state.pop("rapor_on_soru", ""))
+                h_yanit = st.text_area("Hatalı yapay zeka yanıtı (İsteğe bağlı)", value=st.session_state.pop("rapor_on_yanit", ""), height=80)
+                h_aciklama = st.text_area("Ne oldu? Kısaca anlat *", height=100, placeholder="Örn: PDF oluştur dedim ama dosya vermedi / Görsel bozuk çıktı...")
+                h_gonder = st.form_submit_button("Hata Raporunu Gönder", type="primary", use_container_width=True)
+            if h_gonder:
+                if len(h_aciklama.strip()) < 5:
+                    st.warning("Lütfen kısaca ne olduğunu yaz kral.")
+                else:
+                    rap = hata_raporu_gonder(
+                        kullanici_ad=aktif_kullanici.get("ad", "Kullanıcı"),
+                        kullanici_eposta=aktif_kullanici.get("eposta", ""),
+                        kategori=h_kat,
+                        aciklama=h_aciklama,
+                        sorulan_soru=h_soru,
+                        ai_yaniti=h_yanit,
+                        ekran="HataPaneli",
+                    )
+                    st.success(f"Raporun kaydedildi (#{rap['id']})! Geliştirici paneline düştü, teşekkürler!")
+
+    if h_tab_admin is not None:
+        with h_tab_admin:
+            raporlar = hata_raporlarini_yukle()
+            acik_say = sum(1 for r in raporlar if r.get("durum", "acik") != "cozuldu")
+            st.caption(f"Toplam **{len(raporlar)}** rapor • 🔴 **{acik_say}** açık • ✅ **{len(raporlar) - acik_say}** çözüldü")
+
+            if acik_say > 0:
+                with st.expander("🤖 Antigravity'ye Yapıştırmalık Otomatik Fix Promptu", expanded=False):
+                    fix_prompt = antigravity_fix_promptu_olustur(raporlar)
+                    st.code(fix_prompt, language="text")
+
+            if not raporlar:
+                st.info("Henüz bildirilen bir hata raporu yok — her şey tıkırında!")
+            else:
+                for rap in raporlar:
+                    rid = rap.get("id", "")
+                    durum = rap.get("durum", "acik")
+                    rozet = "✅ Çözüldü" if durum == "cozuldu" else "🔴 Açık"
+                    with st.expander(f"{rozet} • [{rap.get('kategori')}] {rap.get('aciklama', '')[:55]} — {rap.get('kullanici')} ({rap.get('tarih')})", expanded=(durum != "cozuldu")):
+                        st.markdown(f"**Bildiren:** {rap.get('kullanici')} (`{rap.get('eposta', '-')}`) • **Ekran:** `{rap.get('ekran')}`")
+                        st.markdown(f"**Açıklama:** {rap.get('aciklama', '')}")
+                        if rap.get("sorulan_soru"):
+                            st.markdown(f"**Sorulan Soru:** `{rap.get('sorulan_soru')}`")
+                        if rap.get("ai_yaniti"):
+                            st.code(rap.get("ai_yaniti")[:1200], language="text")
+                        ac1, ac2 = st.columns(2)
+                        with ac1:
+                            yeni_d = "acik" if durum == "cozuldu" else "cozuldu"
+                            btn_yazi = "Tekrar Aç" if durum == "cozuldu" else "✅ Çözüldü İşaretle"
+                            if st.button(btn_yazi, key=f"fix_ok_{rid}", use_container_width=True):
+                                hata_raporu_durum_guncelle(rid, yeni_d)
+                                st.rerun()
+                        with ac2:
+                            if st.button("🗑️ Sil", key=f"fix_del_{rid}", use_container_width=True):
+                                hata_raporu_sil(rid)
+                                st.rerun()
     st.stop()
 
 # ==============================================================================
@@ -3046,6 +3175,20 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                             st.video(vid_verisi)
                         elif not isinstance(vid_verisi, str):
                             st.video(vid_verisi)
+                elif item.get("type") == "file":
+                    f_yol = item.get("file_path", "")
+                    f_ad = item.get("file_name", "comolokko_belge.pdf")
+                    f_mime = item.get("mime", "application/pdf")
+                    if f_yol and os.path.exists(f_yol):
+                        st.download_button(
+                            f"Belgeyi İndir ({f_ad})",
+                            icon=":material/download:",
+                            data=Path(f_yol).read_bytes(),
+                            file_name=f_ad,
+                            mime=f_mime,
+                            type="primary",
+                            key=f"dl_chat_file_{idx}_{f_ad}",
+                        )
         else:
             gosterilecek_txt = turkce_dilbilgisi_ve_tekrar_temizle(str(m["content"])) if m["role"] == "assistant" else str(m["content"])
             st.markdown(gosterilecek_txt)
@@ -3075,7 +3218,7 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                     for adim in m["adimlar"]:
                         st.caption(adim)
 
-            b_col1, b_col2, b_col3 = st.columns([1.85, 1.5, 4.65])
+            b_col1, b_col2, b_col3, b_col4, b_col5 = st.columns([1.8, 1.25, 1.35, 1.5, 2.1])
             with b_col1:
                 if st.button("Doğal Sesle Oku", icon=":material/volume_up:", key=f"tts_{idx}"):
                     tts_cache = st.session_state.setdefault("tts_audio_cache", {})
@@ -3112,6 +3255,29 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                     kitapliga_ekle(ozet_baslik, mesaj_metni, st.session_state.sohbet_modu)
                     canli_log_ekle("✦", "Kitaplığa eklendi", ozet_baslik)
                     st.toast("Yanıt Kitaplığa kaydedildi!")
+            with b_col3:
+                try:
+                    pdf_raw = markdown_to_pdf_bytes(aktif_sohbet.get("baslik", "Comolokko Yanıtı"), mesaj_metni)
+                    st.download_button(
+                        "PDF",
+                        icon=":material/picture_as_pdf:",
+                        data=pdf_raw,
+                        file_name=f"comolokko_yanit_{idx}.pdf",
+                        mime="application/pdf",
+                        key=f"pdf_exp_{idx}",
+                    )
+                except Exception:
+                    pass
+            with b_col4:
+                if st.button("Sorun Bildir", icon=":material/flag:", key=f"rep_msg_{idx}"):
+                    onceki_soru = ""
+                    if idx > 0:
+                        pm = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
+                        onceki_soru = "\n".join(p.get("text", "") for p in pm if p.get("type") == "text") if isinstance(pm, list) else str(pm)
+                    st.session_state["rapor_on_soru"] = onceki_soru[:400]
+                    st.session_state["rapor_on_yanit"] = mesaj_metni[:1200]
+                    st.session_state.aktif_ekran = "HataPaneli"
+                    st.rerun()
 
             aktif_ck = f"{st.session_state.aktif_sohbet_id}_{idx}"
             if st.session_state.get("aktif_tts_oynat") == aktif_ck and aktif_ck in st.session_state.get("tts_audio_cache", {}):
@@ -3133,21 +3299,27 @@ if os.name == "nt" and yerel_ortamda_mi() and st.session_state.get("bekleyen_soh
             cp1, cp2 = st.columns([2, 1])
             with cp1:
                 if st.button("✅ Onayla ve Bilgisayarda Çalıştır", type="primary", use_container_width=True, key="btn_chat_pc_ok"):
-                    res = pc_eylemi_calistir(s_plan.get("komut", ""))
+                    with st.spinner("Onaylı adımlar çalıştırılıyor..."):
+                        res = pc_plani_calistir(s_plan, llm_fn=bulut_turbo_chat)
+                    yeni_icerik = []
+                    if res.get("ekran_img") is not None:
+                        ek_yol = gorseli_diske_kaydet(res["ekran_img"], f"PC Ajanı Ekran: {s_plan.get('baslik', '')}", motor_adi="PC Ajanı Vision")
+                        yeni_icerik.append({"type": "image", "image_path": ek_yol})
                     if res["basarili"]:
-                        cikti_md = f"```\n{res['cikti']}\n```" if res["cikti"] else "_(İşlem başarıyla tamamlandı.)_"
+                        cikti_md = res["cikti"] if res.get("vision_yorumu") else (f"```\n{res['cikti']}\n```" if res["cikti"] else "_(İşlem başarıyla tamamlandı.)_")
                         sonuc_metin = f"✅ **{s_plan.get('baslik', 'PC İşlemi')}** onaylandı ve bilgisayarda çalıştırıldı:\n\n{cikti_md}"
                     else:
                         sonuc_metin = f"⚠️ **{s_plan.get('baslik', 'PC İşlemi')}** çalışırken hata oluştu:\n```\n{res['hata']}\n```"
+                    yeni_icerik.append({"type": "text", "text": sonuc_metin})
                     aktif_sohbet["mesajlar"].append({
                         "role": "assistant",
-                        "content": [{"type": "text", "text": sonuc_metin}],
-                        "sure": "Onaylı PC Ajanı",
+                        "content": yeni_icerik,
+                        "sure": "Onaylı PC Ajanı v2",
                         "adimlar": [f"Komut: {s_plan.get('komut', '')}"]
                     })
                     st.session_state.pop("bekleyen_sohbet_pc_plani", None)
                     sohbetleri_kaydet()
-                    canli_log_ekle("🖥️", f"Sohbetten onaylı PC işlemi: {s_plan.get('baslik', '')}")
+                    canli_log_ekle("🖥️", f"Sohbetten onaylı PC görevi: {s_plan.get('baslik', '')}")
                     st.rerun()
             with cp2:
                 if st.button("❌ İptal Et", use_container_width=True, key="btn_chat_pc_no"):
@@ -3667,6 +3839,53 @@ if kullanici_girdisi:
                     })
         sohbetleri_kaydet()
         st.rerun()
+
+    # --------------------------------------------------------------------------
+    # SENARYO 0.5: GERÇEK BELGE ÜRETİMİ (.PDF / .DOCX / .PPTX / .XLSX)
+    # --------------------------------------------------------------------------
+    istenen_belge_turu = belge_istegi_mi(kullanici_girdisi)
+    if istenen_belge_turu and not video_istegi_mi(kullanici_girdisi) and not gorsel_istegi_mi(kullanici_girdisi):
+        with st.chat_message("assistant"):
+            with st.status(f"Gerçek .{istenen_belge_turu.upper()} belgesi hazırlanıyor...", expanded=True) as b_st:
+                adim_kaydet(f"Belge üretim motoru başlatıldı (.{istenen_belge_turu.upper()})", b_st)
+                belge_sonuc = yapay_zeka_belge_uret(kullanici_girdisi, istenen_belge_turu, llm_fn=bulut_turbo_chat)
+                gecen_sure = f"{time.time() - baslangic_zamani:.2f} sn"
+                if belge_sonuc and belge_sonuc.get("bytes"):
+                    hedef_belge_yol = BELGE_KLASORU / belge_sonuc["dosya_adi"]
+                    hedef_belge_yol.write_bytes(belge_sonuc["bytes"])
+                    b_st.update(label=f".{istenen_belge_turu.upper()} belgen hazır ({gecen_sure})", state="complete", expanded=False)
+                    aciklama_b = (
+                        f"İşte istediğin gerçek **.{istenen_belge_turu.upper()}** belgen hazır kral! "
+                        f"Aşağıdaki butondan anında indirebilirsin:\n\n{belge_sonuc['ozet_md']}"
+                    )
+                    st.markdown(aciklama_b)
+                    st.download_button(
+                        f"Belgeyi İndir ({belge_sonuc['dosya_adi']})",
+                        icon=":material/download:",
+                        data=belge_sonuc["bytes"],
+                        file_name=belge_sonuc["dosya_adi"],
+                        mime=belge_sonuc["mime"],
+                        type="primary",
+                        key=f"dl_live_belge_{uuid.uuid4().hex[:6]}",
+                    )
+                    aktif_sohbet["mesajlar"].append({
+                        "role": "assistant",
+                        "content": [
+                            {"type": "text", "text": aciklama_b},
+                            {
+                                "type": "file",
+                                "file_path": str(hedef_belge_yol),
+                                "file_name": belge_sonuc["dosya_adi"],
+                                "mime": belge_sonuc["mime"],
+                            },
+                        ],
+                        "sure": gecen_sure,
+                        "adimlar": islem_adimlari,
+                    })
+                    sohbetleri_kaydet()
+                    st.rerun()
+                else:
+                    b_st.update(label="Belge oluşturulurken hata oluştu, metin olarak devam ediliyor.", state="error", expanded=False)
 
     # --------------------------------------------------------------------------
     # SENARYO 1: GÖRSEL ÜRETİM İSTEĞİ

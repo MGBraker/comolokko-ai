@@ -584,3 +584,93 @@ def kisisel_sayfa_onerileri(
         "sinav_placeholder": sinav_ph,
     }
 
+
+# ==============================================================================
+# 8. KULLANICI HATA BİLDİRİMİ & GELİŞTİRİCİ FİX PANELİ (FİREBASE REALTIME DB)
+# ==============================================================================
+ADMIN_EPOSTALAR = {
+    "erayturhan.336@gmail.com",
+    "erayturhan.117@gmail.com",
+    "yerel@comolokko.local",
+}
+
+
+def admin_mi(kullanici: dict | None) -> bool:
+    if not kullanici:
+        return False
+    ep = str(kullanici.get("eposta", "")).strip().lower()
+    return ep in ADMIN_EPOSTALAR or kullanici.get("uid") == "local_owner"
+
+
+def hata_raporlarini_yukle() -> list[dict]:
+    """Firebase (veya yerel yedek) üzerinden tüm kullanıcı hata raporlarını yükler."""
+    veri = bulut_oku("hata_raporlari")
+    if isinstance(veri, list):
+        return veri
+    return []
+
+
+def _hata_raporlarini_kaydet(liste: list[dict]) -> bool:
+    return bulut_yaz("hata_raporlari", liste[:100])
+
+
+def hata_raporu_gonder(
+    kullanici_ad: str,
+    kullanici_eposta: str,
+    kategori: str,
+    aciklama: str,
+    sorulan_soru: str = "",
+    ai_yaniti: str = "",
+    ekran: str = "Sohbet",
+) -> dict:
+    """Kullanıcının bildirdiği hatayı tam bağlamıyla (soru + bozuk yanıt + ekran) Firebase'e kaydeder."""
+    liste = hata_raporlarini_yukle()
+    rapor = {
+        "id": uuid.uuid4().hex[:8],
+        "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
+        "durum": "acik",
+        "kullanici": kullanici_ad or "Anonim",
+        "eposta": kullanici_eposta or "",
+        "kategori": kategori or "Genel Hata",
+        "ekran": ekran or "Sohbet",
+        "aciklama": (aciklama or "").strip()[:1500],
+        "sorulan_soru": (sorulan_soru or "").strip()[:1200],
+        "ai_yaniti": (ai_yaniti or "").strip()[:2000],
+    }
+    liste.insert(0, rapor)
+    _hata_raporlarini_kaydet(liste)
+    return rapor
+
+
+def hata_raporu_durum_guncelle(rapor_id: str, yeni_durum: str) -> bool:
+    liste = hata_raporlarini_yukle()
+    degisti = False
+    for r in liste:
+        if r.get("id") == rapor_id:
+            r["durum"] = yeni_durum
+            degisti = True
+    return _hata_raporlarini_kaydet(liste) if degisti else False
+
+
+def hata_raporu_sil(rapor_id: str) -> bool:
+    liste = [r for r in hata_raporlarini_yukle() if r.get("id") != rapor_id]
+    return _hata_raporlarini_kaydet(liste)
+
+
+def antigravity_fix_promptu_olustur(raporlar: list[dict]) -> str:
+    """Açık kullanıcı hata raporlarını tek tıkla kopyalanıp çözülebilecek yapılandırılmış geliştirici raporuna çevirir."""
+    aciklar = [r for r in raporlar if r.get("durum", "acik") != "cozuldu"]
+    if not aciklar:
+        return "Şu an açık hata raporu bulunmuyor!"
+    satirlar = ["Comolokko AI kullanıcılarından gelen şu açık hata raporlarını sırayla analiz edip düzelt:"]
+    for i, r in enumerate(aciklar[:10], 1):
+        satirlar.append(
+            f"\n--- HATA #{i} [{r.get('kategori')}] ({r.get('tarih')} • {r.get('kullanici')}) ---\n"
+            f"Ekran: {r.get('ekran')}\n"
+            f"Kullanıcı Açıklaması: {r.get('aciklama')}\n"
+            + (f"Sorulan Soru: {r.get('sorulan_soru')}\n" if r.get("sorulan_soru") else "")
+            + (f"Hatalı AI Yanıtı: {r.get('ai_yaniti')[:500]}\n" if r.get("ai_yaniti") else "")
+        )
+    return "\n".join(satirlar)
+
+
