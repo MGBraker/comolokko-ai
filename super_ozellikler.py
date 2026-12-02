@@ -15,6 +15,7 @@ import requests
 from PIL import Image
 from medya_motoru import gizli_anahtar_al
 from bulut_db import bulut_oku, bulut_yaz
+from dil_destegi import dil_bilgisi
 
 MAX_WEB_INDIRME_BAYT = 8 * 1024 * 1024  # 8 MB OOM/DoS üst sınırı
 _HATA_SON_GONDERIM: dict[str, float] = {}
@@ -313,23 +314,24 @@ def youtube_ve_link_baglami_cek(metin: str) -> tuple[str, list[str]]:
 # ==============================================================================
 # 3. GERÇEK DOĞAL TÜRKÇE SES (GEMINI 2.5 FLASH PREVIEW TTS)
 # ==============================================================================
-def gemini_dogal_ses_uret(metin: str, ses_adi: str = "Aoede") -> bytes | None:
+def gemini_dogal_ses_uret(metin: str, ses_adi: str = "Aoede", dil: str = "tr") -> bytes | None:
     """
-    Google Gemini 2.5 Flash Preview TTS ile doğal insan sesinde Türkçe WAV üretir.
+    Google Gemini 2.5 Flash Preview TTS ile seçili dilde doğal insan sesinde WAV üretir.
     Dönüş: WAV bytes | None
     """
     api_key = gizli_anahtar_al("GEMINI_API_KEY")
     if not api_key:
         return None
-    temiz = re.sub(r"```.*?```", " kod bloğu ", metin, flags=re.DOTALL)
+    temiz = re.sub(r"```.*?```", " ", metin, flags=re.DOTALL)
     temiz = re.sub(r"[#*`_~>\[\]\(\)]", "", temiz)
     temiz = re.sub(r"\s+", " ", temiz).strip()[:750]
     if len(temiz) < 2:
         return None
     try:
+        tts_on_yazi = dil_bilgisi(dil).get("tts_talimat", "Aşağıdaki metni doğal, akıcı ve sıcak bir tonla seslendir:")
         url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
         body = {
-            "contents": [{"parts": [{"text": f"Aşağıdaki metni doğal, akıcı ve sıcak bir Türkçe tonla seslendir:\n{temiz}"}]}],
+            "contents": [{"parts": [{"text": f"{tts_on_yazi}\n{temiz}"}]}],
             "generationConfig": {
                 "responseModalities": ["AUDIO"],
                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": ses_adi}}},

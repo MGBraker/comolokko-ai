@@ -9,6 +9,7 @@ from pathlib import Path
 from datetime import datetime
 import streamlit as st
 from bulut_db import bulut_oku, bulut_yaz
+from dil_destegi import DIL_SECENEKLERI, t
 
 BASE_DIR = Path(__file__).resolve().parent
 VERI_KLASORU = BASE_DIR / "veriler"
@@ -381,17 +382,20 @@ def yerel_ortamda_mi() -> bool:
 
 
 def giris_ekranini_goster():
-    """Modern Antigravity × Claude karanlık tasarımlı Google OAuth + E-posta + Yerel Giriş kapısı."""
+    """Modern Antigravity × Claude karanlık tasarımlı Çoklu Dil + Google OAuth + E-posta + Yerel Giriş kapısı."""
+    if "arayuz_dili" not in st.session_state:
+        st.session_state.arayuz_dili = "tr"
+    aktif_dil = st.session_state.arayuz_dili
     st.markdown(
-        """
+        f"""
         <style>
-            section[data-testid="stSidebar"] { display: none !important; }
-            .login-hero-box {
+            section[data-testid="stSidebar"] {{ display: none !important; }}
+            .login-hero-box {{
                 max-width: 460px;
                 margin: 28px auto 18px auto;
                 text-align: center;
-            }
-            .login-orb {
+            }}
+            .login-orb {{
                 width: 54px;
                 height: 54px;
                 border-radius: 16px;
@@ -403,39 +407,39 @@ def giris_ekranini_goster():
                 color: #ffffff;
                 box-shadow: 0 8px 28px rgba(217, 119, 87, 0.45);
                 margin-bottom: 14px;
-            }
-            .login-title {
+            }}
+            .login-title {{
                 font-family: 'Newsreader', Georgia, serif !important;
                 font-size: 2.15rem !important;
                 font-weight: 400 !important;
                 color: #f4f3ef !important;
                 margin: 0 0 6px 0 !important;
-            }
-            .login-sub {
+            }}
+            .login-sub {{
                 color: #9b9992;
                 font-size: 0.9rem;
                 margin: 0;
-            }
-            .login-divider {
+            }}
+            .login-divider {{
                 display: flex;
                 align-items: center;
                 text-align: center;
                 color: #787670;
                 font-size: 0.76rem;
                 margin: 14px 0;
-            }
-            .login-divider::before, .login-divider::after {
+            }}
+            .login-divider::before, .login-divider::after {{
                 content: '';
                 flex: 1;
                 border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-            }
-            .login-divider:not(:empty)::before { margin-right: 10px; }
-            .login-divider:not(:empty)::after { margin-left: 10px; }
+            }}
+            .login-divider:not(:empty)::before {{ margin-right: 10px; }}
+            .login-divider:not(:empty)::after {{ margin-left: 10px; }}
         </style>
         <div class="login-hero-box">
             <div class="login-orb">✦</div>
-            <h1 class="login-title">Comolokko AI'a Hoş Geldin</h1>
-            <p class="login-sub">Sohbetlerin, görsellerin ve kitaplığın hesabına özel olarak güvenle saklanır.</p>
+            <h1 class="login-title">{t('giris_baslik', aktif_dil)}</h1>
+            <p class="login-sub">{t('giris_alt', aktif_dil)}</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -444,10 +448,23 @@ def giris_ekranini_goster():
     _, orta, _ = st.columns([1.15, 1.5, 1.15])
     with orta:
         with st.container(border=True):
+            _dil_kodlar = list(DIL_SECENEKLERI.keys())
+            sec_dil = st.selectbox(
+                "🌐 Language / Dil",
+                options=_dil_kodlar,
+                index=_dil_kodlar.index(aktif_dil) if aktif_dil in _dil_kodlar else 0,
+                format_func=lambda k: DIL_SECENEKLERI[k]["etiket"],
+                key="login_dil_secici",
+                label_visibility="collapsed",
+            )
+            if sec_dil != aktif_dil:
+                st.session_state.arayuz_dili = sec_dil
+                st.rerun()
+
             # 1. GOOGLE İLE GİRİŞ BUTONU (Gerçek OAuth 2.0 / OIDC)
             google_hazir = google_oauth_hazir_mi()
             if st.button(
-                "Google Hesabıyla Giriş Yap",
+                t("google_giris", aktif_dil),
                 icon=":material/account_circle:",
                 type="primary",
                 use_container_width=True,
@@ -466,9 +483,9 @@ def giris_ekranini_goster():
                     "3. Proje klasöründeki `.streamlit/secrets.toml` dosyasına `client_id` ve `client_secret` bilgilerini yapıştır — anında gerçek Google girişi açılır!"
                 )
 
-            st.markdown('<div class="login-divider">veya E-posta ile devam et</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="login-divider">{t("veya_eposta", aktif_dil)}</div>', unsafe_allow_html=True)
 
-            tab_giris, tab_kayit = st.tabs(["Giriş Yap", "Yeni Hesap Oluştur"])
+            tab_giris, tab_kayit = st.tabs([t("tab_giris", aktif_dil), t("tab_kayit", aktif_dil)])
             with tab_giris:
                 with st.form("form_eposta_giris", clear_on_submit=False):
                     g_eposta = st.text_input("E-posta", placeholder="ornek@gmail.com")
