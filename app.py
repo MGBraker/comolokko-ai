@@ -46,6 +46,7 @@ from medya_motoru import (
 from bulut_db import bulut_oku, bulut_yaz, bulut_db_durumu
 from super_ozellikler import (
     canli_html_bloklarini_bul,
+    html_kod_bloklarini_metinden_gizle,
     youtube_ve_link_baglami_cek,
     gemini_youtube_video_analiz,
     youtube_linki_bul,
@@ -1652,14 +1653,32 @@ if paylas_id:
             """,
             unsafe_allow_html=True,
         )
+        _paylas_canvaslar = []
+        for p_i0, pm0 in enumerate(paylasilan.get("mesajlar", [])):
+            if pm0.get("role") == "assistant":
+                _bl0 = canli_html_bloklarini_bul(pm0.get("text", ""))
+                if _bl0:
+                    _paylas_canvaslar.append((p_i0, _bl0[-1]))
+        _son_paylas_c_idx = _paylas_canvaslar[-1][0] if _paylas_canvaslar else -1
+
         for p_idx, pm in enumerate(paylasilan.get("mesajlar", [])):
             with st.chat_message(pm.get("role", "assistant")):
-                st.markdown(pm.get("text", ""))
+                ham_p_txt = pm.get("text", "")
                 if pm.get("role") == "assistant":
-                    for hb_i, hkod in enumerate(canli_html_bloklarini_bul(pm.get("text", ""))):
-                        with st.container(border=True):
-                            st.caption("⚡ Canlı Uygulama / Oyun Önizleme (Canvas)")
-                            components.html(hkod, height=500, scrolling=True)
+                    st.markdown(html_kod_bloklarini_metinden_gizle(ham_p_txt))
+                    p_kodlar = canli_html_bloklarini_bul(ham_p_txt)
+                    if p_kodlar:
+                        if p_idx != _son_paylas_c_idx:
+                            v_no = next((i + 1 for i, (mi, _) in enumerate(_paylas_canvaslar) if mi == p_idx), 1)
+                            st.caption(f"⚡ Canvas `v{v_no}` → aşağıdaki güncel sürüme aktarıldı")
+                        else:
+                            with st.container(border=True):
+                                st.caption(f"⚡ **Comolokko Canlı Canvas • v{len(_paylas_canvaslar)} (Güncel)**")
+                                components.html(p_kodlar[-1], height=540, scrolling=True)
+                                with st.expander("</> HTML Kodunu Gör", expanded=False):
+                                    st.code(p_kodlar[-1], language="html")
+                else:
+                    st.markdown(ham_p_txt)
     else:
         st.warning("Bu paylaşım linki bulunamadı veya süresi dolmuş.")
     if st.button("Comolokko AI'a Giriş Yap & Kendi Sohbetini Başlat", type="primary", icon=":material/rocket_launch:"):
@@ -3776,16 +3795,30 @@ if len(aktif_sohbet["mesajlar"]) == 0:
             st.session_state.oneri_tohumu = st.session_state.get("oneri_tohumu", 0) + 1
             st.rerun()
 
-# Mevcut Mesajları Ekrana Çiz
+# Mevcut Mesajları Ekrana Çiz (Canvas sürümlerini tek güncel pencerede topla, dev HTML kod duvarını gizle!)
+canvas_surumleri = []
+for _c_idx, _cm in enumerate(aktif_sohbet["mesajlar"]):
+    if _cm.get("role") == "assistant":
+        _c_ham = (
+            "\n".join(p.get("text", "") for p in _cm["content"] if p.get("type") == "text")
+            if isinstance(_cm.get("content"), list)
+            else str(_cm.get("content", ""))
+        )
+        _c_bloklar = canli_html_bloklarini_bul(_c_ham)
+        if _c_bloklar:
+            canvas_surumleri.append((_c_idx, _c_bloklar[-1]))
+son_canvas_msg_idx = canvas_surumleri[-1][0] if canvas_surumleri else -1
+
 for idx, m in enumerate(aktif_sohbet["mesajlar"]):
     with st.chat_message(m["role"]):
         mesaj_metni = ""
         if isinstance(m["content"], list):
             for item in m["content"]:
                 if item.get("type") == "text":
-                    gosterilecek_txt = turkce_dilbilgisi_ve_tekrar_temizle(item["text"]) if m["role"] == "assistant" else item["text"]
+                    ham_item_txt = turkce_dilbilgisi_ve_tekrar_temizle(item["text"]) if (m["role"] == "assistant" and aktif_dil == "tr") else item["text"]
+                    gosterilecek_txt = html_kod_bloklarini_metinden_gizle(ham_item_txt) if m["role"] == "assistant" else ham_item_txt
                     st.markdown(gosterilecek_txt)
-                    mesaj_metni += gosterilecek_txt + "\n"
+                    mesaj_metni += ham_item_txt + "\n"
                 elif item.get("type") == "image":
                     img_verisi = item.get("image") or item.get("image_path")
                     if img_verisi:
@@ -3822,9 +3855,10 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                             key=f"dl_chat_file_{idx}_{f_ad}",
                         )
         else:
-            gosterilecek_txt = turkce_dilbilgisi_ve_tekrar_temizle(str(m["content"])) if m["role"] == "assistant" else str(m["content"])
+            ham_str_txt = turkce_dilbilgisi_ve_tekrar_temizle(str(m["content"])) if (m["role"] == "assistant" and aktif_dil == "tr") else str(m["content"])
+            gosterilecek_txt = html_kod_bloklarini_metinden_gizle(ham_str_txt) if m["role"] == "assistant" else ham_str_txt
             st.markdown(gosterilecek_txt)
-            mesaj_metni = gosterilecek_txt
+            mesaj_metni = ham_str_txt
 
         if m["role"] == "user" and idx >= len(aktif_sohbet["mesajlar"]) - 2 and mesaj_metni.strip():
             with st.popover("✏️", help="Mesajı düzenle ve tekrar gönder"):
@@ -3837,23 +3871,47 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                         st.rerun()
 
         if m["role"] == "assistant":
-            # 1. CANLI UYGULAMA & OYUN ÖNİZLEME (CLAUDE ARTIFACTS / CANVAS)
+            # 1. CANLI UYGULAMA & OYUN ÖNİZLEME (YERİNDE GÜNCELLENEN VERSİYONLU COMOLOKKO CANVAS)
             canli_kodlar = canli_html_bloklarini_bul(mesaj_metni)
-            for c_i, h_kod in enumerate(canli_kodlar):
-                with st.container(border=True):
-                    cv1, cv2 = st.columns([4.2, 1.3])
-                    with cv1:
-                        st.caption("⚡ **Canlı Uygulama & Oyun Önizleme (Comolokko Canvas)**")
-                    with cv2:
-                        st.download_button(
-                            "HTML İndir",
-                            data=h_kod.encode("utf-8"),
-                            file_name=f"comolokko_canvas_{idx}_{c_i}.html",
-                            mime="text/html",
-                            key=f"dl_cv_{idx}_{c_i}",
-                            use_container_width=True,
-                        )
-                    components.html(h_kod, height=520, scrolling=True)
+            if canli_kodlar:
+                toplam_surum = len(canvas_surumleri)
+                if idx != son_canvas_msg_idx:
+                    v_no = next((i + 1 for i, (mi, _) in enumerate(canvas_surumleri) if mi == idx), 1)
+                    st.caption(f"⚡ Canlı Canvas `v{v_no}` → aşağıdaki güncel sürüme (`v{toplam_surum}`) aktarıldı")
+                else:
+                    with st.container(border=True):
+                        if toplam_surum > 1:
+                            cv1, cv_ver, cv2 = st.columns([3.2, 1.3, 1.2])
+                        else:
+                            cv1, cv2 = st.columns([4.3, 1.3])
+                            cv_ver = None
+                        with cv1:
+                            durum_ek = " (Canlı Güncellendi)" if toplam_surum > 1 else ""
+                            st.caption(f"⚡ **Comolokko Canlı Canvas • v{toplam_surum}{durum_ek}**")
+                        secili_kod = canli_kodlar[-1]
+                        if cv_ver is not None:
+                            with cv_ver:
+                                sec_v_idx = st.selectbox(
+                                    "Sürüm",
+                                    options=list(range(toplam_surum)),
+                                    index=toplam_surum - 1,
+                                    format_func=lambda vi: f"v{vi + 1}" + (" (Güncel)" if vi == toplam_surum - 1 else ""),
+                                    label_visibility="collapsed",
+                                    key=f"sel_cv_ver_{st.session_state.aktif_sohbet_id}_{idx}",
+                                )
+                                secili_kod = canvas_surumleri[sec_v_idx][1]
+                        with cv2:
+                            st.download_button(
+                                "HTML İndir",
+                                data=secili_kod.encode("utf-8"),
+                                file_name=f"comolokko_canvas_v{toplam_surum}.html",
+                                mime="text/html",
+                                key=f"dl_cv_{idx}",
+                                use_container_width=True,
+                            )
+                        components.html(secili_kod, height=540, scrolling=True)
+                        with st.expander("</> HTML Kodunu Gör (İsteğe Bağlı)", expanded=False):
+                            st.code(secili_kod, language="html")
 
             if m.get("adimlar"):
                 with st.expander(f"İşlem Telemetrisi ({m.get('sure', 'Anlık')})", icon=":material/monitoring:", expanded=False):
@@ -4932,6 +4990,12 @@ if kullanici_girdisi:
                 "MUTLAKA tek dosyada eksiksiz çalışan, modern karanlık temalı, akıcı ve sıfır hatalı ```html ... ``` bloğu olarak üret! "
                 "Harici kırık CDN veya eksik kod bırakma; ekranda doğrudan oynanabilir/çalıştırılabilir olsun."
             )
+        if canvas_surumleri:
+            aktif_sistem_metni += (
+                "\n\n[YERİNDE CANLI CANVAS GÜNCELLEME KURALI]: Bu sohbette zaten çalışan bir Canlı Canvas HTML oyunu/uygulaması var. "
+                "Kullanıcı değişiklik, ekleme veya düzeltme istediğinde önceki kodu koruyarak doğrudan güncelle ve tam kodu ```html ... ``` bloğunda ver. "
+                "Sohbet metninde SADECE 1-2 kısa cümleyle neyi değiştirdiğini söyle — sistem HTML kodunu sohbetten otomatik gizleyip Canvas penceresini yerinde güncelleyecek!"
+            )
         if web_baglami:
             aktif_sistem_metni += web_baglami
 
@@ -5080,11 +5144,50 @@ if kullanici_girdisi:
                 _efekti_kapat()
                 yield "Şu an yoğunluk var kral, birkaç saniye sonra tekrar yazabilirsin!"
 
-        ham_tam_yanit = st.write_stream(ollama_akisi())
+        tam_ham_parcalar = []
+
+        def _canli_canvas_gizli_akis():
+            """HTML Canvas bloğu akarken ekrana ham kod duvarı basmaz; zarif güncelleme rozeti gösterip arka planda eksiksiz biriktirir."""
+            tampon = ""
+            html_gizli = False
+            canvas_mesaj = "⚡ Canlı Canvas güncelleniyor…" if canvas_surumleri else "⚡ Canlı Canvas kodlanıyor…"
+
+            for parca in ollama_akisi():
+                tam_ham_parcalar.append(parca)
+                tampon += parca
+                if not html_gizli:
+                    m_bas = re.search(r"```(?:html|htm)\b|<!DOCTYPE\s+html", tampon, flags=re.IGNORECASE)
+                    if m_bas:
+                        onceki = tampon[: m_bas.start()]
+                        if onceki:
+                            yield onceki
+                        tampon = tampon[m_bas.start() :]
+                        html_gizli = True
+                        _saydam_dusunme_goster(canvas_mesaj)
+                    elif len(tampon) > 22:
+                        yield tampon[:-22]
+                        tampon = tampon[-22:]
+                else:
+                    # Kapanış çitini (```) veya </html> etiketini bekle
+                    m_son = re.search(r"```|</html>", tampon[8:], flags=re.IGNORECASE)
+                    if m_son:
+                        son_pos = 8 + m_son.end()
+                        kalan = tampon[son_pos:]
+                        tampon = kalan
+                        html_gizli = False
+                        dusunme_kutusu.empty()
+                        if tampon.strip():
+                            yield tampon
+                            tampon = ""
+            if not html_gizli and tampon:
+                yield tampon
+
+        st.write_stream(_canli_canvas_gizli_akis())
+        ham_tam_yanit = "".join(tam_ham_parcalar)
         dusunme_kutusu.empty()
         tam_yanit = (
             turkce_dilbilgisi_ve_tekrar_temizle(temizle_turkce_metin(ham_tam_yanit))
-            if aktif_dil == "tr"
+            if (aktif_dil == "tr" and not canli_html_bloklarini_bul(ham_tam_yanit))
             else str(ham_tam_yanit or "").strip()
         )
 

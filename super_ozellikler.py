@@ -85,6 +85,26 @@ def canli_html_bloklarini_bul(metin: str) -> list[str]:
     return gecerli
 
 
+def html_kod_bloklarini_metinden_gizle(metin: str) -> str:
+    """
+    Canlı Canvas HTML bloğu içeren yanıtlarda dev HTML kod duvarını sohbet balonundan gizler;
+    yalnızca yapay zekanın kısa açıklamasını bırakır (kod Canvas içindeki 'Kodu Gör' ve 'HTML İndir'de saklıdır).
+    """
+    if not metin or not canli_html_bloklarini_bul(metin):
+        return metin
+    temiz = re.sub(
+        r"```(?:html|htm)?\s*\n[\s\S]*?(?:<!doctype\s+html|<html|<canvas)[\s\S]*?```",
+        "",
+        metin,
+        flags=re.IGNORECASE,
+    )
+    temiz = re.sub(r"<!DOCTYPE\s+html[\s\S]*?</html>", "", temiz, flags=re.IGNORECASE)
+    temiz = re.sub(r"\n{3,}", "\n\n", temiz).strip()
+    if len(temiz) < 4:
+        return "⚡ **Canlı Canvas hazır!** Aşağıdaki pencereden doğrudan kullanabilir veya oynayabilirsin."
+    return temiz
+
+
 # ==============================================================================
 # 2. YOUTUBE VİDEO & WEB LİNK ÖZETLEYİCİ
 # ==============================================================================
