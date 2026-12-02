@@ -28,12 +28,54 @@ from pathlib import Path
 import urllib.parse
 import xml.etree.ElementTree as ET
 import requests
+import sys
+import importlib
+import threading
 import re
 import html
 try:
     import ollama
 except ImportError:
     ollama = None
+
+# Streamlit Cloud git pull yaptığında yalnızca gerçekten değişen yerel modülleri
+# thread-safe olarak 1 kez yeniler; normal rerun'larda hiç çalışmaz (ImportError'ı kökten çözer!)
+_COMOLOKKO_MOD_LOCK = getattr(sys, "_comolokko_mod_lock", None)
+if _COMOLOKKO_MOD_LOCK is None:
+    _COMOLOKKO_MOD_LOCK = threading.Lock()
+    sys._comolokko_mod_lock = _COMOLOKKO_MOD_LOCK
+_COMOLOKKO_MOD_MTIMES = getattr(sys, "_comolokko_mod_mtimes", None)
+if _COMOLOKKO_MOD_MTIMES is None:
+    _COMOLOKKO_MOD_MTIMES = {}
+    sys._comolokko_mod_mtimes = _COMOLOKKO_MOD_MTIMES
+
+
+def _yerel_modulleri_guncelle():
+    _kok = Path(__file__).resolve().parent
+    _moduller = (
+        "bulut_db", "dil_destegi", "bilissel_zeka", "kimlik_yonetimi",
+        "medya_motoru", "belge_motoru", "pc_ajani", "super_ozellikler",
+        "mega_ozellikler", "canli_ses",
+    )
+    with _COMOLOKKO_MOD_LOCK:
+        for _ad in _moduller:
+            _dosya = _kok / f"{_ad}.py"
+            if not _dosya.exists():
+                continue
+            try:
+                _mt = _dosya.stat().st_mtime_ns
+            except OSError:
+                continue
+            _eski_mt = _COMOLOKKO_MOD_MTIMES.get(_ad)
+            if _ad in sys.modules and (_eski_mt is None or _mt != _eski_mt):
+                try:
+                    importlib.reload(sys.modules[_ad])
+                except Exception:
+                    pass
+            _COMOLOKKO_MOD_MTIMES[_ad] = _mt
+
+
+_yerel_modulleri_guncelle()
 from bilissel_zeka import (
     bilissel_motor_coz,
     turkce_dilbilgisi_ve_tekrar_temizle,
