@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Comolokko AI — Ücretsiz Türkçe Yapay Zeka Asistanı, Canlı Ses &amp; Stüdyo</title>
+  <meta name="description" content="Comolokko AI: Ücretsiz, hızlı ve güçlü Türkçe yapay zeka asistanı. Canlı sesli ve kameralı görüşme, görsel/video/müzik üretimi, canlı web araştırması, PDF/Word belge stüdyosu ve kişiye özel kalıcı hafıza." />
+  <meta name="keywords" content="Comolokko AI, Comolokko, Türkçe yapay zeka, ücretsiz yapay zeka, yapay zeka sohbet, canlı sesli yapay zeka, AI görsel üretici, AI video üretici, AI müzik stüdyosu" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <meta name="theme-color" content="#131312" />
+  <link rel="canonical" href="https://comolokko-ai.streamlit.app/" />
+  <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/MGBraker/comolokko-ai/main/app_icon.png" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="tr_TR" />
+  <meta property="og:site_name" content="Comolokko AI" />
+  <meta property="og:title" content="Comolokko AI — Ücretsiz Türkçe Yapay Zeka Asistanı &amp; Stüdyo" />
+  <meta property="og:description" content="Sohbet, canlı ses &amp; kamera, görsel/video/müzik üretimi, canlı web araştırması ve kişiye özel hafıza tek platformda." />
+  <meta property="og:url" content="https://comolokko-ai.streamlit.app/" />
+  <meta property="og:image" content="https://raw.githubusercontent.com/MGBraker/comolokko-ai/main/app_icon.png" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Comolokko AI — Ücretsiz Türkçe Yapay Zeka Asistanı" />
+  <meta name="twitter:description" content="Canlı sesli &amp; görüntülü sohbet, görsel/video/müzik üretimi ve canlı web doğrulama sunan Türkçe yapay zeka platformu." />
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/MGBraker/comolokko-ai/main/app_icon.png" />
+
+  <!-- Structured Data (JSON-LD) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "Comolokko AI",
+        "alternateName": ["Comolokko", "Comolokko Yapay Zeka"],
+        "url": "https://comolokko-ai.streamlit.app/",
+        "inLanguage": "tr-TR"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "Comolokko AI",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Web, Windows, macOS, Android, iOS",
+        "inLanguage": "tr-TR",
+        "url": "https://comolokko-ai.streamlit.app/",
+        "image": "https://raw.githubusercontent.com/MGBraker/comolokko-ai/main/app_icon.png",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "TRY" },
+        "description": "Comolokko AI; Türkçe sohbet, canlı ses ve kamera asistanı, görsel/video/müzik stüdyosu, canlı web araştırması ve PDF/Word belge üretimi sunan ücretsiz yapay zeka platformudur."
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: radial-gradient(ellipse 80% 45% at 50% -10%, rgba(217,119,87,0.16), transparent), #131312;
+      color: #ececec;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 48px 20px;
+      line-height: 1.6;
+    }
+    main { max-width: 860px; width: 100%; }
+    .hero { text-align: center; margin-bottom: 42px; }
+    .badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(217,119,87,0.45);
+      background: rgba(217,119,87,0.12);
+      color: #f3a68c;
+      font-size: 0.85rem;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: clamp(2rem, 5vw, 3.1rem); font-weight: 700; letter-spacing: -0.02em; margin-bottom: 14px; }
+    .sub { color: #b7b3ab; font-size: 1.08rem; max-width: 660px; margin: 0 auto 28px; }
+    .cta {
+      display: inline-block;
+      background: #d97757;
+      color: #131312;
+      font-weight: 700;
+      text-decoration: none;
+      padding: 14px 30px;
+      border-radius: 12px;
+      font-size: 1.05rem;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .cta:hover { transform: translateY(-1px); opacity: 0.94; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-top: 28px;
+    }
+    .card {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .card h2 { font-size: 1.05rem; margin-bottom: 8px; color: #f4efe8; }
+    .card p { font-size: 0.92rem; color: #a7a39b; }
+    footer { margin-top: 48px; text-align: center; color: #837f78; font-size: 0.85rem; }
+    footer a { color: #d97757; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="hero">
+      <div class="badge">✦ Türkçe Yapay Zeka Platformu</div>
+      <h1>Comolokko AI</h1>
+      <p class="sub">
+        Sohbet, canlı sesli ve kameralı görüşme, görsel/video/müzik üretimi, canlı internet araştırması ve PDF/Word belge stüdyosu tek bir ücretsiz platformda.
+      </p>
+      <a class="cta" href="https://comolokko-ai.streamlit.app/">Comolokko AI'ı Hemen Aç →</a>
+    </section>
+
+    <section class="grid" aria-label="Comolokko AI Özellikleri">
+      <article class="card">
+        <h2>🌐 Canlı Web Araştırması</h2>
+        <p>Güncel haberler, KYK yemek listeleri, hava durumu, döviz kurları ve teknik sorularda doğrulanmış canlı kaynakları tarar.</p>
+      </article>
+      <article class="card">
+        <h2>🎙️ Canlı Ses &amp; Kamera</h2>
+        <p>Gerçek zamanlı sesli sohbet, ekran ve kamera paylaşımı, anlık tercüman modu ve konuşmacı ses izi tanıma.</p>
+      </article>
+      <article class="card">
+        <h2>🎨 Görsel, Video &amp; Müzik</h2>
+        <p>Metinden görsel, kısa AI video ve TangoFlux 44.1 kHz Stereo yapay zeka müzik parçaları üret.</p>
+      </article>
+      <article class="card">
+        <h2>📄 Belge &amp; Canlı Canvas</h2>
+        <p>Tek istekle PDF, Word, PowerPoint, Excel belgeleri veya tarayıcıda anında çalışan interaktif HTML oyunları hazırla.</p>
+      </article>
+      <article class="card">
+        <h2>🧠 Kişiye Özel Hafıza</h2>
+        <p>Hitap tercihini, kişisel notlarını ve geçmiş sohbetlerini yalnızca senin hesabına özel olarak hatırlar.</p>
+      </article>
+      <article class="card">
+        <h2>📱 Her Cihazda Hazır</h2>
+        <p>Windows, macOS, Android ve iOS tarayıcılarında kurulum gerektirmeden anında çalışır.</p>
+      </article>
+    </section>
+
+    <footer>
+      <p>© 2026 <strong>Comolokko AI</strong> • <a href="https://comolokko-ai.streamlit.app/">comolokko-ai.streamlit.app</a> • <a href="https://github.com/MGBraker/comolokko-ai">GitHub</a></p>
+    </footer>
+  </main>
+</body>
+</html>

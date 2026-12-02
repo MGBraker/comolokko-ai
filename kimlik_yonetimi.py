@@ -692,3 +692,13 @@ def giris_ekranini_goster():
                         "foto": "",
                     })
                     st.rerun()
+
+        st.markdown(
+            """
+            <footer style="text-align:center; margin-top:18px; padding:12px 8px; color:#8f8c86; font-size:0.78rem; line-height:1.55;">
+                <strong style="color:#d4d0c8;">Comolokko AI</strong> — Ücretsiz Türkçe Yapay Zeka Asistanı<br/>
+                Canlı Ses &amp; Kamera Görüşmesi • Görsel, Video &amp; Müzik Stüdyosu • Canlı Web Araştırması • PDF / Word / PPTX / Excel Belge Üretimi • Kişiye Özel Kalıcı Hafıza
+            </footer>
+            """,
+            unsafe_allow_html=True,
+        )
