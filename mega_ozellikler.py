@@ -604,16 +604,19 @@ def veri_ai_yorumla(df: pd.DataFrame, kullanici_sorusu: str, llm_fn) -> str:
     ozet_satirlar.append("İlk 10 Satır:\n" + df.head(10).to_string()[:2500])
     baglam = "\n\n".join(ozet_satirlar)
     soru = kullanici_sorusu.strip() or "Bu veri setindeki en önemli trendleri, aykırı değerleri, korelasyonları ve aksiyon önerilerini maddeler halinde yorumla."
-    return str(
-        llm_fn(
-            [
-                {"role": "system", "content": "Sen uzman bir Veri Bilimcisisin. Verilen tablo özetini ve istatistikleri net, somut rakamlarla, anlaşılır Türkçe maddeler halinde analiz et."},
-                {"role": "user", "content": f"VERİ ÖZETİ:\n{baglam}\n\nKULLANICI SORUSU: {soru}"},
-            ],
-            stream=False,
-            max_tokens=4096,
+    try:
+        return str(
+            llm_fn(
+                [
+                    {"role": "system", "content": "Sen uzman bir Veri Bilimcisisin. Verilen tablo özetini ve istatistikleri net, somut rakamlarla, anlaşılır Türkçe maddeler halinde analiz et."},
+                    {"role": "user", "content": f"VERİ ÖZETİ:\n{baglam}\n\nKULLANICI SORUSU: {soru}"},
+                ],
+                stream=False,
+                max_tokens=4096,
+            )
         )
-    )
+    except Exception as e:
+        return f"Veri yorumlanırken geçici bir bağlantı hatası oluştu, birkaç saniye sonra tekrar dene. (`{e}`)"
 
 
 # ==============================================================================

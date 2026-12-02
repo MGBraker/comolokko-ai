@@ -657,14 +657,14 @@ def sesi_diske_kaydet(ses_bytes: bytes, uzanti: str = "wav") -> str:
     tam_yol.write_bytes(ses_bytes)
     return str(tam_yol)
 
-def ses_kaydini_metne_cevir(ses_bytes: bytes) -> str:
-    """Kaydedilen WAV ses dosyasını Türkçe metne (Speech-to-Text) çevirir."""
+def ses_kaydini_metne_cevir(ses_bytes: bytes, dil_kodu: str = "tr-TR") -> str:
+    """Kaydedilen WAV ses dosyasını seçili dilde metne (Speech-to-Text) çevirir."""
     try:
         import speech_recognition as sr
         rec = sr.Recognizer()
         with sr.AudioFile(io.BytesIO(ses_bytes)) as kaynak:
             audio_data = rec.record(kaynak)
-        metin = rec.recognize_google(audio_data, language="tr-TR")
+        metin = rec.recognize_google(audio_data, language=dil_kodu or "tr-TR")
         return (metin or "").strip()
     except Exception:
         return ""
@@ -724,6 +724,8 @@ def sohbetleri_kaydet():
         serilestirilmis[sid] = {
             "baslik": sdata.get("baslik", "Sohbet"),
             "tarih": sdata.get("tarih", datetime.now().strftime("%d.%m.%Y %H:%M")),
+            "sabit": bool(sdata.get("sabit", False)),
+            "klasor": sdata.get("klasor", "Genel"),
             "mesajlar": yeni_mesajlar
         }
     kayit_paketi = {
@@ -745,12 +747,14 @@ def sohbetleri_kaydet():
         pass
 
 def _sohbetleri_normalize_et(sohbetler: dict) -> dict:
-    """Firebase Realtime DB boş listeleri ([]) otomatik sildiği için eksik 'mesajlar' alanlarını güvenle tamamlar."""
+    """Firebase Realtime DB boş listeleri ([]) otomatik sildiği için eksik alanları güvenle tamamlar."""
     temiz = {}
     for sid, sdata in (sohbetler or {}).items():
         if isinstance(sdata, dict):
             sdata.setdefault("baslik", "Yeni Sohbet")
             sdata.setdefault("tarih", datetime.now().strftime("%d.%m.%Y %H:%M"))
+            sdata.setdefault("sabit", False)
+            sdata.setdefault("klasor", "Genel")
             if not isinstance(sdata.get("mesajlar"), list):
                 sdata["mesajlar"] = []
             temiz[sid] = sdata
@@ -1178,32 +1182,35 @@ def bulut_turbo_chat(
             time.sleep(0.012)
     return _hizli_akis()
 
-def webde_ara(sorgu: str) -> list:
-    """Wikipedia TR ve DuckDuckGo üzerinden canlı internet araştırması yapar."""
+def webde_ara(sorgu: str, max_sonuc: int = 5) -> list:
+    """Wikipedia (TR + EN yedek) ve DuckDuckGo üzerinden canlı internet araştırması yapar."""
     sonuclar = []
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ComolokkoAI/3.0"}
 
-    try:
-        wiki_url = "https://tr.wikipedia.org/w/api.php"
-        params = {
-            "action": "query",
-            "list": "search",
-            "srsearch": sorgu,
-            "utf8": "",
-            "format": "json",
-            "srlimit": 3
-        }
-        r = requests.get(wiki_url, params=params, headers=headers, timeout=6)
-        if r.status_code == 200:
-            items = r.json().get("query", {}).get("search", [])
-            for it in items:
-                ozet = re.sub(r"<[^>]+>", "", it.get("snippet", ""))
-                sonuclar.append({
-                    "kaynak": f"Wikipedia TR — {it.get('title')}",
-                    "ozet": html.unescape(ozet)
-                })
-    except Exception:
-        pass
+    for wiki_lang in ("tr", "en"):
+        if wiki_lang == "en" and len(sonuclar) >= 2:
+            break
+        try:
+            wiki_url = f"https://{wiki_lang}.wikipedia.org/w/api.php"
+            params = {
+                "action": "query",
+                "list": "search",
+                "srsearch": sorgu,
+                "utf8": "",
+                "format": "json",
+                "srlimit": 3
+            }
+            r = requests.get(wiki_url, params=params, headers=headers, timeout=6)
+            if r.status_code == 200:
+                items = r.json().get("query", {}).get("search", [])
+                for it in items:
+                    ozet = re.sub(r"<[^>]+>", "", it.get("snippet", ""))
+                    sonuclar.append({
+                        "kaynak": f"Wikipedia {wiki_lang.upper()} — {it.get('title')}",
+                        "ozet": html.unescape(ozet)
+                    })
+        except Exception:
+            pass
 
     try:
         ddg_url = f"https://api.duckduckgo.com/?q={urllib.parse.quote(sorgu)}&format=json&no_html=1&kl=tr-tr"
@@ -1224,7 +1231,7 @@ def webde_ara(sorgu: str) -> list:
     except Exception:
         pass
 
-    return sonuclar[:5]
+    return sonuclar[:max(1, int(max_sonuc))]
 
 def web_aramasi_gerekli_mi(metin: str) -> bool:
     metin_l = turkce_kucuk(metin)
@@ -2739,19 +2746,26 @@ if st.session_state.aktif_ekran == "ProHub":
                         with gc3:
                             y_sutlar = st.multiselect("Y Ekseni (Sayısal)", sayisal_sutunlar, default=sayisal_sutunlar[:2], key="sel_v_y")
                         if y_sutlar:
-                            plot_df = df_yuk.copy()
-                            if x_sut != "(Satır Sırası)":
-                                plot_df = plot_df.set_index(x_sut)[y_sutlar]
-                            else:
-                                plot_df = plot_df[y_sutlar]
-                            if g_tur == "Çubuk (Bar)":
-                                st.bar_chart(plot_df)
-                            elif g_tur == "Çizgi (Line)":
-                                st.line_chart(plot_df)
-                            elif g_tur == "Alan (Area)":
-                                st.area_chart(plot_df)
-                            else:
-                                st.scatter_chart(plot_df)
+                            try:
+                                plot_df = df_yuk.copy()
+                                if x_sut != "(Satır Sırası)":
+                                    plot_df = plot_df[[x_sut] + y_sutlar].dropna(subset=[x_sut])
+                                    if plot_df[x_sut].duplicated().any():
+                                        plot_df = plot_df.groupby(x_sut, sort=False)[y_sutlar].mean()
+                                    else:
+                                        plot_df = plot_df.set_index(x_sut)[y_sutlar]
+                                else:
+                                    plot_df = plot_df[y_sutlar]
+                                if g_tur == "Çubuk (Bar)":
+                                    st.bar_chart(plot_df)
+                                elif g_tur == "Çizgi (Line)":
+                                    st.line_chart(plot_df)
+                                elif g_tur == "Alan (Area)":
+                                    st.area_chart(plot_df)
+                                else:
+                                    st.scatter_chart(plot_df)
+                            except Exception as g_err:
+                                st.warning(f"Bu sütun kombinasyonu için grafik çizilemedi, başka bir X/Y sütunu seçebilirsin. ({g_err})")
 
                     st.markdown("#### 🤖 Yapay Zeka Veri Yorumu")
                     v_soru = st.text_input("Veri hakkında özel sorun (isteğe bağlı)", placeholder="Örn: En kârlı kategori hangisi ve satış trendi nasıl?", key="inp_v_soru")
@@ -2778,7 +2792,7 @@ if st.session_state.aktif_ekran == "ProHub":
                 if st.session_state.get("son_sesli_hash") != ses_hash:
                     st.session_state["son_sesli_hash"] = ses_hash
                     with st.status("Dinleniyor ve sesli yanıt hazırlanıyor...", expanded=True) as sst:
-                        transkript = ses_kaydini_metne_cevir(ses_bayt) or "Merhaba!"
+                        transkript = ses_kaydini_metne_cevir(ses_bayt, dil_kodu=aktif_dil_bilgi["stt_kod"]) or "Merhaba!"
                         st.write(f"**Sen:** {transkript}")
                         ses_gecmis = st.session_state.setdefault("sesli_sohbet_gecmisi", [])
                         ses_gecmis.append({"role": "user", "content": transkript})
@@ -3458,6 +3472,12 @@ if st.session_state.aktif_ekran == "Kitaplık":
                 if st.button("Kaydı Sil", icon=":material/delete:", key=f"ksil_{item.get('id')}"):
                     yeni_liste = [x for x in kayitlar if x.get("id") != item.get("id")]
                     KITAPLIK_DOSYASI.write_text(json.dumps(yeni_liste, ensure_ascii=False, indent=2), encoding="utf-8")
+                    try:
+                        uid_k = (st.session_state.get("aktif_kullanici") or {}).get("uid", "")
+                        if uid_k and uid_k != "local_owner":
+                            bulut_yaz(f"kitaplik_{uid_k}", yeni_liste)
+                    except Exception:
+                        pass
                     st.rerun()
     st.stop()
 
@@ -4636,7 +4656,7 @@ if kullanici_girdisi:
             ses_yolu = sesi_diske_kaydet(ses_raw, "wav")
             yuklenen_sesler.append(ses_raw)
             icerik.append({"type": "audio", "audio_path": ses_yolu})
-            cozulen_ses_metni = ses_kaydini_metne_cevir(ses_raw)
+            cozulen_ses_metni = ses_kaydini_metne_cevir(ses_raw, dil_kodu=aktif_dil_bilgi["stt_kod"])
             if cozulen_ses_metni:
                 if kullanici_girdisi == "__SESLI_MESAJ__":
                     kullanici_girdisi = cozulen_ses_metni
@@ -4680,7 +4700,7 @@ if kullanici_girdisi:
             yuklenen_sesler.append(raw)
             icerik.append({"type": "audio", "audio_path": ses_yolu})
             if uz == "wav":
-                cozulen_ses = ses_kaydini_metne_cevir(raw)
+                cozulen_ses = ses_kaydini_metne_cevir(raw, dil_kodu=aktif_dil_bilgi["stt_kod"])
                 if cozulen_ses:
                     dosya_metinleri.append(f"[Ses Dosyası Konuşma Metni ({d_adi_orijinal}): {cozulen_ses}]")
                 else:
@@ -5129,12 +5149,13 @@ if kullanici_girdisi:
 
         yerel_kurulu = [yerel_ollama_model_adi(m) for m in yuklu_ollama_modelleri() if yerel_ollama_model_adi(m)]
 
-        # Önce Bilişsel Zeka & Doğrulama Katmanını (bilissel_zeka.py) kontrol et (Görsel OCR metinleri dahil!)
-        kesin_bilissel_yanit, bilissel_ipucu, bilissel_kaynak = bilissel_motor_coz(model_icin_kullanici_metni)
-        if kesin_bilissel_yanit and not canvas_zorla:
-            adim_kaydet(f"Bilişsel Zeka & OCR Katmanı doğruladı: {bilissel_kaynak}", None)
+        # Önce Bilişsel Zeka & Doğrulama Katmanını (bilissel_zeka.py) kontrol et (Yalnızca Türkçe modda!)
+        if aktif_dil == "tr" and not canvas_zorla:
+            kesin_bilissel_yanit, bilissel_ipucu, bilissel_kaynak = bilissel_motor_coz(model_icin_kullanici_metni)
+            if kesin_bilissel_yanit:
+                adim_kaydet(f"Bilişsel Zeka & OCR Katmanı doğruladı: {bilissel_kaynak}", None)
         else:
-            kesin_bilissel_yanit = None
+            kesin_bilissel_yanit, bilissel_ipucu, bilissel_kaynak = None, None, None
 
         def ollama_akisi():
             global kullanilacak_model

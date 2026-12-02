@@ -151,9 +151,21 @@ def markdown_to_pdf_bytes(baslik: str, icerik_md: str, alt_bilgi: str = "Comolok
         s = re.sub(r"\*\*(.*?)\*\*", r"\1", s)
         s = re.sub(r"`([^`]*)`", r"\1", s)
         s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
-        # Emoji/4-byte karakterleri TrueType fontlarda kare çıkmaması için temizle
-        s = "".join(ch for ch in s if ord(ch) < 0x10000)
+        # Emoji/4-byte karakterleri ve kontrol karakterlerini temizle
+        s = "".join(ch for ch in s if 32 <= ord(ch) < 0x10000 or ch in "\t")
+        # FPDF2'nin çok uzun boşluksuz URL/tokenlarda satır sığmama çökmesini önle
+        s = re.sub(r"(\S{58})(?=\S)", r"\1 ", s)
         return s if unicode_ok else _tr_ascii_yedek(s)
+
+    def _guvenli_satir(w: float, h: float, metin_s: str, fill: bool = False):
+        try:
+            pdf.multi_cell(w, h, _temiz(metin_s), fill=fill)
+        except Exception:
+            try:
+                pdf.set_x(14)
+                pdf.multi_cell(182, h, _tr_ascii_yedek(str(metin_s))[:400], fill=fill)
+            except Exception:
+                pass
 
     # Üst Şık Şerit Başlık
     pdf.set_fill_color(24, 24, 27)
@@ -191,17 +203,17 @@ def markdown_to_pdf_bytes(baslik: str, icerik_md: str, alt_bilgi: str = "Comolok
             pdf.set_font(f_ad, "", 8.5)
             pdf.set_fill_color(244, 244, 246)
             pdf.set_text_color(35, 35, 40)
-            pdf.multi_cell(182, 5.2, _temiz(satir), fill=True)
+            _guvenli_satir(182, 5.2, satir, fill=True)
         elif s.startswith("### "):
             pdf.ln(2)
             pdf.set_font(f_ad, "B", 11.5)
             pdf.set_text_color(217, 119, 87)
-            pdf.multi_cell(182, 6.5, _temiz(s[4:]))
+            _guvenli_satir(182, 6.5, s[4:])
         elif s.startswith("## "):
             pdf.ln(3)
             pdf.set_font(f_ad, "B", 13)
             pdf.set_text_color(30, 30, 36)
-            pdf.multi_cell(182, 7.5, _temiz(s[3:]))
+            _guvenli_satir(182, 7.5, s[3:])
             pdf.set_draw_color(217, 119, 87)
             pdf.line(14, pdf.get_y(), 65, pdf.get_y())
             pdf.ln(2)
@@ -209,16 +221,16 @@ def markdown_to_pdf_bytes(baslik: str, icerik_md: str, alt_bilgi: str = "Comolok
             pdf.ln(3)
             pdf.set_font(f_ad, "B", 14.5)
             pdf.set_text_color(20, 20, 25)
-            pdf.multi_cell(182, 8, _temiz(s[2:]))
+            _guvenli_satir(182, 8, s[2:])
         elif s.startswith(("- ", "* ", "• ")):
             pdf.set_font(f_ad, "", 10)
             pdf.set_text_color(45, 45, 50)
             pdf.set_x(18)
-            pdf.multi_cell(178, 5.8, _temiz("•  " + s[2:]))
+            _guvenli_satir(178, 5.8, "•  " + s[2:])
         else:
             pdf.set_font(f_ad, "", 10)
             pdf.set_text_color(40, 40, 45)
-            pdf.multi_cell(182, 6, _temiz(s))
+            _guvenli_satir(182, 6, s)
 
     return bytes(pdf.output())
 
@@ -339,7 +351,8 @@ def json_to_xlsx_bytes(tablo_verisi: dict) -> bytes:
 
     wb = Workbook()
     ws = wb.active
-    ws.title = str(tablo_verisi.get("sayfa_adi", "Comolokko Tablo"))[:30]
+    temiz_sayfa = re.sub(r"[\[\]:*?/\\]", "", str(tablo_verisi.get("sayfa_adi", "Comolokko Tablo"))).strip()[:30]
+    ws.title = temiz_sayfa or "Comolokko Tablo"
 
     basliklar = tablo_verisi.get("sutunlar", ["Sütun 1", "Sütun 2"])
     satirlar = tablo_verisi.get("satirlar", [])
@@ -348,6 +361,8 @@ def json_to_xlsx_bytes(tablo_verisi: dict) -> bytes:
     header_font = Font(bold=True, color="FFFFFF", size=11)
 
     def _excel_hucre_guvenli(deger):
+        if isinstance(deger, (dict, list, tuple, set)):
+            deger = json.dumps(deger, ensure_ascii=False)
         if isinstance(deger, str) and deger and deger[0] in ("=", "+", "-", "@", "\t", "\r"):
             return "'" + deger
         return deger
@@ -431,19 +446,22 @@ def yapay_zeka_belge_uret(kullanici_istegi: str, belge_turu: str, llm_fn) -> dic
         ham = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(ham).strip(), flags=re.IGNORECASE)
         i1, i2 = ham.find("{"), ham.rfind("}")
         if i1 != -1 and i2 != -1:
-            veri = json.loads(ham[i1 : i2 + 1])
-            raw = json_to_pptx_bytes(veri)
-            ozet_md = f"### {veri.get('baslik', 'Sunum')}\n" + "\n".join(
-                f"- **Slayt {i+1}:** {s.get('baslik', '')}" for i, s in enumerate(veri.get("slaytlar", []))
-            )
-            return {
-                "tur": "pptx",
-                "dosya_adi": f"comolokko_sunum_{zaman_etiket}.pptx",
-                "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                "baslik": veri.get("baslik", "Sunum"),
-                "ozet_md": ozet_md,
-                "bytes": raw,
-            }
+            try:
+                veri = json.loads(ham[i1 : i2 + 1])
+                raw = json_to_pptx_bytes(veri)
+                ozet_md = f"### {veri.get('baslik', 'Sunum')}\n" + "\n".join(
+                    f"- **Slayt {i+1}:** {s.get('baslik', '')}" for i, s in enumerate(veri.get("slaytlar", []))
+                )
+                return {
+                    "tur": "pptx",
+                    "dosya_adi": f"comolokko_sunum_{zaman_etiket}.pptx",
+                    "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    "baslik": veri.get("baslik", "Sunum"),
+                    "ozet_md": ozet_md,
+                    "bytes": raw,
+                }
+            except Exception:
+                return None
 
     if belge_turu == "xlsx":
         sistem = (
@@ -459,15 +477,18 @@ def yapay_zeka_belge_uret(kullanici_istegi: str, belge_turu: str, llm_fn) -> dic
         ham = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(ham).strip(), flags=re.IGNORECASE)
         i1, i2 = ham.find("{"), ham.rfind("}")
         if i1 != -1 and i2 != -1:
-            veri = json.loads(ham[i1 : i2 + 1])
-            raw = json_to_xlsx_bytes(veri)
-            ozet_md = f"### {veri.get('baslik', 'Excel Tablosu')}\n**Sütunlar:** {', '.join(str(x) for x in veri.get('sutunlar', []))} ({len(veri.get('satirlar', []))} satır)"
-            return {
-                "tur": "xlsx",
-                "dosya_adi": f"comolokko_tablo_{zaman_etiket}.xlsx",
-                "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                "baslik": veri.get("baslik", "Excel Tablosu"),
-                "ozet_md": ozet_md,
-                "bytes": raw,
-            }
+            try:
+                veri = json.loads(ham[i1 : i2 + 1])
+                raw = json_to_xlsx_bytes(veri)
+                ozet_md = f"### {veri.get('baslik', 'Excel Tablosu')}\n**Sütunlar:** {', '.join(str(x) for x in veri.get('sutunlar', []))} ({len(veri.get('satirlar', []))} satır)"
+                return {
+                    "tur": "xlsx",
+                    "dosya_adi": f"comolokko_tablo_{zaman_etiket}.xlsx",
+                    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "baslik": veri.get("baslik", "Excel Tablosu"),
+                    "ozet_md": ozet_md,
+                    "bytes": raw,
+                }
+            except Exception:
+                return None
     return None

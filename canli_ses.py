@@ -23,7 +23,7 @@ def gemini_live_gecici_token_uret() -> tuple[str | None, str]:
     try:
         r = requests.post(
             f"https://generativelanguage.googleapis.com/v1alpha/auth_tokens?key={api_key}",
-            json={"uses": 1},
+            json={"uses": 3},
             timeout=12,
         )
         if r.status_code == 200:
@@ -520,7 +520,9 @@ async function startLive() {
     micStream = await getMicrophone();
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     inCtx = new AudioCtx();
+    if (inCtx.state === 'suspended') await inCtx.resume();
     outCtx = new AudioCtx({ sampleRate: 24000 });
+    if (outCtx.state === 'suspended') await outCtx.resume();
     nextPlayTime = outCtx.currentTime;
 
     const uri = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(CFG.token)}`;

@@ -204,11 +204,11 @@ def gemini_youtube_video_analiz(youtube_url: str, kullanici_sorusu: str = "") ->
         f"Kullanıcının isteği: {soru_metni}"
     )
     for g_model in [
-        "gemini-3.8-flash",
         "gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite",
         "gemini-3-flash-preview",
+        "gemini-3.8-flash",
         "gemini-flash-latest",
-        "gemini-2.5-flash-lite",
     ]:
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{g_model}:generateContent?key={api_key}"
