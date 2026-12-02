@@ -9,14 +9,17 @@ import secrets
 from pathlib import Path
 from datetime import datetime
 import streamlit as st
+import streamlit.components.v1 as components
 from bulut_db import bulut_oku, bulut_yaz
 from dil_destegi import DIL_SECENEKLERI, t
 
 BASE_DIR = Path(__file__).resolve().parent
 VERI_KLASORU = BASE_DIR / "veriler"
 KULLANICILAR_DB = VERI_KLASORU / "kullanicilar_db.json"
+OTURUM_IPTAL_DB = VERI_KLASORU / "oturum_iptal.json"
 HESAPLAR_KLASORU = VERI_KLASORU / "hesaplar"
 YEREL_OTURUM_ANAHTAR_DOSYASI = VERI_KLASORU / ".oturum_gizli_anahtar"
+OTURUM_CEREZ_ADI = "comolokko_sid"
 
 # Bu e-postalar YALNIZCA doğrulanmış Google OAuth (veya localhost) ile giriş yapabilir; şifreli kayıtla taklit edilemez!
 KORUMALI_ADMIN_EPOSTALAR = {
@@ -192,64 +195,179 @@ def _oturum_anahtari_al() -> bytes:
         return secrets.token_bytes(32)
 
 
-def _oturum_imzala(uid: str, gun: int = 7) -> str:
-    """F5/sayfa yenilemede oturumun korunması için tam 256-bit HMAC-SHA256 token üretir."""
+def _oturum_iptal_zamani_al(uid: str) -> int:
+    """Kullanıcının son çıkış yaptığı zamanı (ms) bulut + yerel diskten okur; öncesi tüm tokenlar geçersizdir."""
+    if not _UID_GUVENLI_RE.match(str(uid or "")):
+        return int(time.time() * 1000) + 10_000
+    yerel_ms = 0
+    try:
+        if OTURUM_IPTAL_DB.exists():
+            d = json.loads(OTURUM_IPTAL_DB.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                yerel_ms = int(d.get(uid, 0) or 0)
+    except Exception:
+        pass
+    bulut_ms = 0
+    if uid != "local_owner":
+        try:
+            b = bulut_oku(f"oturum_iptal_{uid}")
+            if isinstance(b, dict):
+                bulut_ms = int(b.get("iptal_ms", 0) or 0)
+            elif isinstance(b, (int, float)):
+                bulut_ms = int(b)
+        except Exception:
+            pass
+    return max(yerel_ms, bulut_ms)
+
+
+def _oturumu_sunucuda_iptal_et(uid: str):
+    """Çıkış yapıldığında o kullanıcının önceki TÜM oturum tokenlarını sunucu/bulut tarafında anında iptal eder."""
+    if not _UID_GUVENLI_RE.match(str(uid or "")):
+        return
+    simdi_ms = int(time.time() * 1000)
+    try:
+        d = {}
+        if OTURUM_IPTAL_DB.exists():
+            mevcut = json.loads(OTURUM_IPTAL_DB.read_text(encoding="utf-8"))
+            if isinstance(mevcut, dict):
+                d = mevcut
+        d[uid] = simdi_ms
+        _atomik_json_yaz(OTURUM_IPTAL_DB, d)
+    except Exception:
+        pass
+    if uid != "local_owner":
+        try:
+            bulut_yaz(f"oturum_iptal_{uid}", {"iptal_ms": simdi_ms})
+        except Exception:
+            pass
+
+
+def _tarayici_cerez_ayarla(token: str, max_age_sn: int = 259200):
+    """Oturum tokenını URL'ye ASLA koymadan tarayıcı çerezine (SameSite=Lax; Secure) yazar."""
+    guvenli_tok = re.sub(r"[^a-zA-Z0-9._-]", "", str(token or ""))
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            try {{
+                const doc = window.parent.document;
+                const isHttps = window.parent.location.protocol === 'https:';
+                const sec = isHttps ? '; Secure' : '';
+                doc.cookie = "{OTURUM_CEREZ_ADI}={guvenli_tok}; Path=/; Max-Age={int(max_age_sn)}; SameSite=Lax" + sec;
+            }} catch (e) {{}}
+        }})();
+        </script>
+        """,
+        height=0,
+    )
+
+
+def _tarayici_cerez_sil():
+    """Tarayıcıdaki oturum çerezini anında sıfırlar."""
+    _tarayici_cerez_ayarla("", max_age_sn=0)
+
+
+def _oturum_imzala(uid: str, gun: int = 3) -> str:
+    """
+    F5/sayfa yenilemede çerez tabanlı oturum için tam 256-bit HMAC-SHA256 imzalı,
+    üretim zamanı (iat_ms) ve rastgele kimlik (jti) içeren iptal edilebilir token üretir.
+    """
     if not _UID_GUVENLI_RE.match(str(uid or "")):
         return ""
-    bitis = int(time.time()) + gun * 86400
-    govde = f"{uid}.{bitis}"
+    simdi_ms = int(time.time() * 1000)
+    bitis_s = int(time.time()) + gun * 86400
+    jti = secrets.token_hex(8)
+    govde = f"{uid}.{simdi_ms}.{bitis_s}.{jti}"
     imza = hmac.new(_oturum_anahtari_al(), govde.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{govde}.{imza}"
 
 
 def _oturum_dogrula(token: str) -> str | None:
-    """Tam 256-bit HMAC-SHA256 imzalı oturum tokenını doğrular ve geçerliyse güvenli uid döndürür."""
+    """
+    Tam 256-bit HMAC-SHA256 imzalı oturum tokenını doğrular ve sunucu çıkış (iptal)
+    zaman damgasına göre iptal edilip edilmediğini kontrol eder.
+    """
     try:
         parcalar = str(token or "").strip().split(".")
-        if len(parcalar) != 3:
+        if len(parcalar) != 5:
             return None
-        uid, bitis_s, gelen_imza = parcalar
+        uid, iat_ms_s, bitis_s, jti, gelen_imza = parcalar
         if not _UID_GUVENLI_RE.match(uid):
             return None
-        if int(bitis_s) < int(time.time()):
+        if not re.match(r"^[a-f0-9]{16}$", jti):
             return None
-        beklenen_tam = hmac.new(_oturum_anahtari_al(), f"{uid}.{bitis_s}".encode("utf-8"), hashlib.sha256).hexdigest()
-        # Yeni 64-karakter tam imza doğrulaması (eski açık oturumlar için kısa süre uyumlu 24-karakter kontrolü sadece geçerli anahtarla)
-        if len(gelen_imza) == 64 and hmac.compare_digest(gelen_imza, beklenen_tam):
-            return uid
+        iat_ms = int(iat_ms_s)
+        bitis = int(bitis_s)
+        if bitis < int(time.time()):
+            return None
+        govde = f"{uid}.{iat_ms}.{bitis}.{jti}"
+        beklenen_tam = hmac.new(_oturum_anahtari_al(), govde.encode("utf-8"), hashlib.sha256).hexdigest()
+        if len(gelen_imza) != 64 or not hmac.compare_digest(gelen_imza, beklenen_tam):
+            return None
+        # Çıkış sonrası iptal kontrolü: çıkıştan önce üretilmiş TÜM tokenlar ölüdür!
+        if iat_ms <= _oturum_iptal_zamani_al(uid):
+            return None
+        return uid
     except Exception:
         pass
     return None
 
 
 def oturumu_kalici_yap(profil: dict):
-    """Oturumu hem session_state hem de F5'e dayanıklı imzalı URL tokenına bağlar."""
+    """
+    Oturumu güvenli biçimde kaydeder. URL adres çubuğuna ASLA `sid` tokenı yazmaz!
+    - Google OAuth zaten Streamlit'in imzalı HttpOnly OIDC çerezini kullanır.
+    - E-posta / Yerel oturumlar yalnızca tarayıcı çerezinde (SameSite=Lax; Secure) tutulur.
+    """
     st.session_state["aktif_kullanici"] = profil
+    st.session_state.pop("_cerez_sil_bekliyor", None)
     uid = profil.get("uid", "")
+    saglayici = profil.get("saglayici", "eposta")
     if uid and uid != "local_owner":
         try:
             bulut_yaz(f"profil_{uid}", {
                 "uid": uid,
                 "ad": profil.get("ad", "Kullanıcı"),
                 "eposta": profil.get("eposta", ""),
-                "saglayici": profil.get("saglayici", "eposta"),
+                "saglayici": saglayici,
                 "foto": profil.get("foto", ""),
             })
         except Exception:
             pass
+    # URL'de eski/sızmış `sid` parametresi varsa derhal temizle
     try:
-        if uid:
-            st.query_params["sid"] = _oturum_imzala(uid)
+        if "sid" in st.query_params:
+            del st.query_params["sid"]
     except Exception:
         pass
+    # Google OAuth kendi HttpOnly çerezini kullanır; yalnızca e-posta/local için imzalı çerez yaz
+    if uid and saglayici != "google":
+        tok = _oturum_imzala(uid)
+        if tok:
+            st.session_state["_cerez_yaz_bekliyor"] = tok
 
 
 def aktif_kullaniciyi_al() -> dict | None:
     """
-    1) Önce Streamlit native Google OIDC oturumunu (`st.user.is_logged_in`) kontrol eder.
-    2) Yoksa session_state içindeki aktif oturumu döndürür.
-    3) Sayfa yenilendiyse (F5) imzalı `sid` tokenını doğrulayıp kullanıcıyı sıfır kopmayla geri yükler!
+    1) URL'de eski `?sid=` parametresi geldiyse ANINDA siler ve ASLA kabul etmez (link kopyalama güvenliği!).
+    2) Önce Streamlit native Google OIDC oturumunu (`st.user.is_logged_in`) kontrol eder.
+    3) Yoksa session_state içindeki aktif oturumu döndürür.
+    4) Sayfa yenilendiyse (F5) yalnızca tarayıcı çerezindeki (`comolokko_sid`) iptal edilmemiş imzalı tokenı doğrular!
     """
+    # Adres çubuğunda kopyalanmış eski/sızmış `?sid=` parametresi varsa sil ve ASLA oturum açma!
+    try:
+        if "sid" in st.query_params:
+            del st.query_params["sid"]
+    except Exception:
+        pass
+
+    # Bekleyen çerez yazma/silme işlemini tarayıcıya uygula
+    bekleyen_tok = st.session_state.pop("_cerez_yaz_bekliyor", None)
+    if bekleyen_tok:
+        _tarayici_cerez_ayarla(bekleyen_tok)
+    if st.session_state.pop("_cerez_sil_bekliyor", False):
+        _tarayici_cerez_sil()
+
     try:
         if hasattr(st, "user") and getattr(st.user, "is_logged_in", False):
             eposta = (getattr(st.user, "email", None) or "google_user@gmail.com").lower()
@@ -274,11 +392,12 @@ def aktif_kullaniciyi_al() -> dict | None:
     if st.session_state.get("aktif_kullanici"):
         return st.session_state["aktif_kullanici"]
 
-    # F5 / Yenileme kurtarma: İmzalı sid tokenı varsa doğrula ve hesabı geri yükle
+    # F5 / Yenileme kurtarma: YALNIZCA tarayıcı çerezindeki (URL'de olmayan!) ve çıkışta iptal edilmemiş tokenı doğrula
     try:
-        sid_token = st.query_params.get("sid")
-        if sid_token:
-            uid = _oturum_dogrula(str(sid_token))
+        cerezler = getattr(st.context, "cookies", None) or {}
+        cerez_tok = cerezler.get(OTURUM_CEREZ_ADI)
+        if cerez_tok:
+            uid = _oturum_dogrula(str(cerez_tok))
             if uid:
                 if uid == "local_owner" and yerel_ortamda_mi():
                     profil = {
@@ -290,12 +409,14 @@ def aktif_kullaniciyi_al() -> dict | None:
                     }
                     st.session_state["aktif_kullanici"] = profil
                     return profil
-                # Bulut profil önbelleğinden (Google veya E-posta) yükle
+                # Google hesapları asla çerez yedeğiyle değil yalnızca doğrulanmış Google OIDC ile açılabilir
+                if uid.startswith("g_"):
+                    _tarayici_cerez_sil()
+                    return None
                 bulut_p = bulut_oku(f"profil_{uid}")
-                if isinstance(bulut_p, dict) and bulut_p.get("uid") == uid:
+                if isinstance(bulut_p, dict) and bulut_p.get("uid") == uid and bulut_p.get("saglayici") != "google":
                     st.session_state["aktif_kullanici"] = bulut_p
                     return bulut_p
-                # E-posta veritabanından uid eşleşmesi ara
                 db = _kullanicilari_oku()
                 for kayit in db.values():
                     if kayit.get("uid") == uid:
@@ -308,6 +429,9 @@ def aktif_kullaniciyi_al() -> dict | None:
                         }
                         st.session_state["aktif_kullanici"] = profil
                         return profil
+            else:
+                # Geçersiz veya çıkış yapılmış eski çerezi temizle
+                _tarayici_cerez_sil()
     except Exception:
         pass
     return None
@@ -352,18 +476,37 @@ def cikis_yap():
         google_oturumu = bool(hasattr(st, "user") and getattr(st.user, "is_logged_in", False))
     except Exception:
         pass
-    saglayici = (st.session_state.get("aktif_kullanici") or {}).get("saglayici")
+    aktif_k = st.session_state.get("aktif_kullanici") or {}
+    saglayici = aktif_k.get("saglayici")
+    aktif_uid = aktif_k.get("uid", "")
+
+    # 1. Sunucu/Bulut tarafında önceki TÜM oturum tokenlarını anında geçersiz kıl (kopyalanmış link/çerez tamamen ölür!)
+    if aktif_uid:
+        _oturumu_sunucuda_iptal_et(aktif_uid)
+
+    # 2. Tüm kullanıcıya özel oturum, API anahtarı ve geçici verileri bellekten tamamen temizle
     for k in [
         "aktif_kullanici", "sohbetler", "aktif_sohbet_id", "aktif_veri_uid",
-        "aktif_ekran", "aktif_arac", "google_kurulum_uyarisi", "admin_acik_hata_sayisi",
-        "bekleyen_sohbet_pc_plani", "son_paylasim_linki",
+        "ayarlar_yuklendi_uid", "aktif_ekran", "aktif_arac", "aktif_karakter_id",
+        "aktif_klasor_filtre", "aktif_oda_id", "yuklenen_oda_param",
+        "google_kurulum_uyarisi", "admin_acik_hata_sayisi",
+        "bekleyen_pc_plani", "bekleyen_sohbet_pc_plani", "son_paylasim_linki",
+        "son_derin_rapor", "canli_ses_token", "canli_ses_hata",
+        "kullanici_anahtar_GEMINI_API_KEY", "kullanici_anahtar_HF_TOKEN",
+        "ozel_sistem_talimati", "hizli_girdi", "rapor_on_soru",
+        "rapor_on_yanit", "secili_sablon_id", "_cerez_yaz_bekliyor",
     ]:
         st.session_state.pop(k, None)
+
+    # 3. Tarayıcı çerezini silmek üzere işaretle ve adres çubuğundaki hassas parametreleri temizle
+    st.session_state["_cerez_sil_bekliyor"] = True
     try:
-        if "sid" in st.query_params:
-            del st.query_params["sid"]
+        for qp_k in ("sid", "oda"):
+            if qp_k in st.query_params:
+                del st.query_params[qp_k]
     except Exception:
         pass
+
     if (google_oturumu or saglayici == "google") and hasattr(st, "logout"):
         # st.logout() tarayıcıyı /auth/logout adresine yönlendirip OAuth çerezini siler.
         # Arkasından st.stop() çağrılmalıdır ki silinen session_state yüzünden sayfanın devamı KeyError/AttributeError vermesin!
