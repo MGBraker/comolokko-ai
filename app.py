@@ -1,5 +1,19 @@
 import streamlit as st
 import streamlit.components.v1 as components
+import inspect
+
+# Streamlit >= 1.56 yerel filter_mode=None desteği: TÜM st.selectbox bileşenleri
+# kesin olarak sadece tıklanılabilir olur (yazma, silme ve mobil klavye tamamen kapalı!)
+if "filter_mode" in inspect.signature(st.selectbox).parameters and not getattr(st.selectbox, "_comolokko_patched", False):
+    _orig_st_selectbox = st.selectbox
+
+    def _comolokko_tiklanabilir_selectbox(*args, **kwargs):
+        if "filter_mode" not in kwargs and not kwargs.get("accept_new_options"):
+            kwargs["filter_mode"] = None
+        return _orig_st_selectbox(*args, **kwargs)
+
+    _comolokko_tiklanabilir_selectbox._comolokko_patched = True
+    st.selectbox = _comolokko_tiklanabilir_selectbox
 from PIL import Image
 import uuid
 import base64
@@ -3261,10 +3275,10 @@ st.markdown(
         }}
         [data-testid="stMain"] [data-baseweb="base-input"]:focus-within,
         [data-testid="stMain"] [data-baseweb="textarea"]:focus-within,
-        [data-testid="stMain"] [data-baseweb="select"] > div:focus-within,
-        [data-testid="stMain"] [data-baseweb="select"] > div:hover,
-        [data-testid="stMain"] [data-baseweb="select"] > div[aria-expanded="true"] {{
-            border-color: rgba({aktif_palet["accent_rgb"]}, 0.65) !important;
+        div[data-testid="stSelectbox"] div[data-baseweb="select"] > div:focus-within,
+        div[data-testid="stSelectbox"] div[data-baseweb="select"] > div:hover,
+        div[data-testid="stSelectbox"] div[data-baseweb="select"] > div:has([aria-expanded="true"]) {{
+            border: 1px solid rgba({aktif_palet["accent_rgb"]}, 0.65) !important;
             box-shadow: 0 0 0 1px rgba({aktif_palet["accent_rgb"]}, 0.22) !important;
         }}
         /* Stüdyo & Ayarlar kart iç boşluklarını ferahlat */
