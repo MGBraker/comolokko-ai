@@ -500,6 +500,198 @@ CEVIRILER = {
 }
 
 
+EK_CEVIRILER = {
+    "tr": {
+        "muzik": "Müzik", "arastir": "Araştır", "pro_hub": "Pro Hub",
+        "yenile": "Yenile", "yeniden_uret": "Yeniden Üret", "yeni_sohbet_kisa": "Yeni Sohbet",
+        "google_hesabi": "Google Hesabı", "yerel_profil": "Yerel Profil", "eposta_hesabi": "E-posta Hesabı",
+        "aktif_model_alt": "Aktif Model", "mod_eki": "Modu", "aktif_rozet": "✓ Aktif",
+        "turbo_mod": "Turbo Hız Modu", "canli_web": "Canlı Web Araması",
+        "telemetri_cubugu": "Canlı Telemetri Çubuğu", "gorsel_tema": "Görsel & Tema Stili",
+        "klasor_filtresi": "Klasör Filtresi",
+        "up_gorsel_ad": "Görsel / Sınav Sorusu Yükle", "up_gorsel_alt": "PNG, JPG, WEBP analiz et & çöz",
+        "up_belge_ad": "PDF, Word, Sunum veya Excel Ekle", "up_belge_alt": "PDF, DOCX, PPTX, XLSX, TXT oku",
+        "up_kod_ad": "Kod Dosyası Ekle", "up_kod_alt": "PY, C, C++, JS, HTML, JSON",
+        "up_ses_ad": "Ses Dosyası Ekle", "up_ses_alt": "MP3, WAV, OGG",
+    },
+    "en": {
+        "muzik": "Music", "arastir": "Research", "pro_hub": "Pro Hub",
+        "yenile": "Refresh", "yeniden_uret": "Regenerate", "yeni_sohbet_kisa": "New Chat",
+        "google_hesabi": "Google Account", "yerel_profil": "Local Profile", "eposta_hesabi": "Email Account",
+        "aktif_model_alt": "Active Model", "mod_eki": "Mode", "aktif_rozet": "✓ Active",
+        "turbo_mod": "Turbo Speed Mode", "canli_web": "Live Web Search",
+        "telemetri_cubugu": "Live Telemetry Bar", "gorsel_tema": "Visual & Theme Style",
+        "klasor_filtresi": "Folder Filter",
+        "up_gorsel_ad": "Upload Image / Exam Photo", "up_gorsel_alt": "Analyze & solve PNG, JPG, WEBP",
+        "up_belge_ad": "Attach PDF, Word, Slides or Excel", "up_belge_alt": "Read PDF, DOCX, PPTX, XLSX, TXT",
+        "up_kod_ad": "Attach Code File", "up_kod_alt": "PY, C, C++, JS, HTML, JSON",
+        "up_ses_ad": "Attach Audio File", "up_ses_alt": "MP3, WAV, OGG",
+    },
+    "de": {
+        "muzik": "Musik", "arastir": "Forschung", "pro_hub": "Pro Hub",
+        "yenile": "Aktualisieren", "yeniden_uret": "Neu generieren", "yeni_sohbet_kisa": "Neuer Chat",
+        "google_hesabi": "Google-Konto", "yerel_profil": "Lokales Profil", "eposta_hesabi": "E-Mail-Konto",
+        "aktif_model_alt": "Aktives Modell", "mod_eki": "Modus", "aktif_rozet": "✓ Aktiv",
+        "turbo_mod": "Turbo-Modus", "canli_web": "Live-Websuche",
+        "telemetri_cubugu": "Telemetrie-Leiste", "gorsel_tema": "Bild- & Themenstil",
+        "klasor_filtresi": "Ordnerfilter",
+        "up_gorsel_ad": "Bild / Aufgabe hochladen", "up_gorsel_alt": "PNG, JPG, WEBP analysieren",
+        "up_belge_ad": "PDF, Word, Folien oder Excel", "up_belge_alt": "PDF, DOCX, PPTX, XLSX lesen",
+        "up_kod_ad": "Code-Datei anhängen", "up_kod_alt": "PY, C, C++, JS, HTML, JSON",
+        "up_ses_ad": "Audiodatei anhängen", "up_ses_alt": "MP3, WAV, OGG",
+    },
+    "fr": {
+        "muzik": "Musique", "arastir": "Recherche", "pro_hub": "Pro Hub",
+        "yenile": "Actualiser", "yeniden_uret": "Régénérer", "yeni_sohbet_kisa": "Nouveau Chat",
+        "google_hesabi": "Compte Google", "yerel_profil": "Profil local", "eposta_hesabi": "Compte e-mail",
+        "aktif_model_alt": "Modèle actif", "mod_eki": "Mode", "aktif_rozet": "✓ Actif",
+        "turbo_mod": "Mode Turbo", "canli_web": "Recherche Web",
+        "telemetri_cubugu": "Barre télémétrie", "gorsel_tema": "Style visuel",
+        "klasor_filtresi": "Filtre dossier",
+        "up_gorsel_ad": "Importer image / exercice", "up_gorsel_alt": "Analyser PNG, JPG, WEBP",
+        "up_belge_ad": "Joindre PDF, Word, PPTX, Excel", "up_belge_alt": "Lire PDF, DOCX, PPTX, XLSX",
+        "up_kod_ad": "Joindre fichier code", "up_kod_alt": "PY, C, C++, JS, HTML, JSON",
+        "up_ses_ad": "Joindre fichier audio", "up_ses_alt": "MP3, WAV, OGG",
+    },
+    "es": {
+        "muzik": "Música", "arastir": "Investigar", "pro_hub": "Pro Hub",
+        "yenile": "Actualizar", "yeniden_uret": "Regenerar", "yeni_sohbet_kisa": "Nuevo Chat",
+        "google_hesabi": "Cuenta de Google", "yerel_profil": "Perfil local", "eposta_hesabi": "Cuenta de correo",
+        "aktif_model_alt": "Modelo activo", "mod_eki": "Modo", "aktif_rozet": "✓ Activo",
+        "turbo_mod": "Modo Turbo", "canli_web": "Búsqueda Web",
+        "telemetri_cubugu": "Barra telemetría", "gorsel_tema": "Estilo visual",
+        "klasor_filtresi": "Filtro carpeta",
+        "up_gorsel_ad": "Subir imagen / ejercicio", "up_gorsel_alt": "Analizar PNG, JPG, WEBP",
+        "up_belge_ad": "Adjuntar PDF, Word, PPTX, Excel", "up_belge_alt": "Leer PDF, DOCX, PPTX, XLSX",
+        "up_kod_ad": "Adjuntar archivo de código", "up_kod_alt": "PY, C, C++, JS, HTML, JSON",
+        "up_ses_ad": "Adjuntar audio", "up_ses_alt": "MP3, WAV, OGG",
+    },
+    "ru": {
+        "muzik": "Музыка", "arastir": "Поиск", "pro_hub": "Pro Hub",
+        "yenile": "Обновить", "yeniden_uret": "Заново", "yeni_sohbet_kisa": "Новый чат",
+        "google_hesabi": "Аккаунт Google", "yerel_profil": "Локальный профиль", "eposta_hesabi": "Почтовый аккаунт",
+        "aktif_model_alt": "Активная модель", "mod_eki": "Режим", "aktif_rozet": "✓ Активно",
+        "turbo_mod": "Турбо-режим", "canli_web": "Веб-поиск",
+        "telemetri_cubugu": "Телеметрия", "gorsel_tema": "Стиль и тема",
+        "klasor_filtresi": "Фильтр папок",
+        "up_gorsel_ad": "Загрузить изображение", "up_gorsel_alt": "Анализ PNG, JPG, WEBP",
+        "up_belge_ad": "Прикрепить PDF, Word, PPTX, Excel", "up_belge_alt": "Чтение PDF, DOCX, PPTX, XLSX",
+        "up_kod_ad": "Прикрепить файл кода", "up_kod_alt": "PY, C, C++, JS, HTML, JSON",
+        "up_ses_ad": "Прикрепить аудио", "up_ses_alt": "MP3, WAV, OGG",
+    },
+    "ar": {
+        "muzik": "موسيقى", "arastir": "بحث", "pro_hub": "Pro Hub",
+        "yenile": "تحديث", "yeniden_uret": "إعادة التوليد", "yeni_sohbet_kisa": "محادثة جديدة",
+        "google_hesabi": "حساب Google", "yerel_profil": "ملف محلي", "eposta_hesabi": "حساب بريد",
+        "aktif_model_alt": "النموذج النشط", "mod_eki": "الوضع", "aktif_rozet": "✓ نشط",
+        "turbo_mod": "الوضع السريع", "canli_web": "بحث الويب",
+        "telemetri_cubugu": "شريط الحالة", "gorsel_tema": "النمط والمظهر",
+        "klasor_filtresi": "تصفية المجلد",
+        "up_gorsel_ad": "رفع صورة / سؤال", "up_gorsel_alt": "تحليل PNG, JPG, WEBP",
+        "up_belge_ad": "إرفاق PDF و Word و Excel", "up_belge_alt": "قراءة PDF, DOCX, PPTX, XLSX",
+        "up_kod_ad": "إرفاق ملف كود", "up_kod_alt": "PY, C, C++, JS, HTML, JSON",
+        "up_ses_ad": "إرفاق ملف صوتي", "up_ses_alt": "MP3, WAV, OGG",
+    },
+}
+
+for _dk, _ev in EK_CEVIRILER.items():
+    if _dk in CEVIRILER:
+        CEVIRILER[_dk].update(_ev)
+
+
+_HERO_KART_HAVUZU = {
+    "en": {
+        "selamlar": ("Good morning {ad}, what are we building?", "Good afternoon {ad}, what's on your mind?", "Good evening {ad}, ready to create?", "Late night session {ad} — what shall we build?"),
+        "alt": "Live Canvas • Image & Video • PDF/YouTube • Deep Research",
+        "kartlar": [
+            ("Live Canvas: Build a neon space shooter web game", "Build a complete, playable dark-themed neon space shooter HTML game with score and sound effects", ":material/sports_esports:"),
+            ("Tutor: Explain a hard topic from scratch in 5 min", "Explain Dynamic Programming intuitively from scratch with everyday examples", ":material/school:"),
+            ("Video Studio: Create a 4s cinematic clip", "Generate a 4-second cinematic video of hot air balloons gliding over Cappadocia at sunset", ":material/movie:"),
+            ("Algorithms: Big-O & memory optimization tips", "Explain the top 5 performance pitfalls in Python and C with clear code examples", ":material/memory:"),
+            ("Image Studio: Cyberpunk city scene", "Generate a photorealistic 8k image of a cat with sunglasses sipping coffee in a neon cyberpunk street", ":material/palette:"),
+            ("PDF & Docs: Create a clean modern resume PDF", "Create a professional software developer resume as a downloadable PDF", ":material/description:"),
+        ],
+    },
+    "de": {
+        "selamlar": ("Guten Morgen {ad}, was bauen wir heute?", "Guten Tag {ad}, womit starten wir?", "Guten Abend {ad}, bereit zum Erstellen?", "Nachtschicht {ad} — was erschaffen wir?"),
+        "alt": "Live Canvas • Bild & Video • PDF/YouTube • Forschung",
+        "kartlar": [
+            ("Live Canvas: Neon-Weltraumspiel erstellen", "Erstelle ein spielbares dunkles Neon-Space-Shooter-HTML-Spiel mit Punktestand", ":material/sports_esports:"),
+            ("Lernen: Schweres Thema in 5 Min erklären", "Erkläre Dynamische Programmierung einfach von Grund auf mit Alltagsbeispielen", ":material/school:"),
+            ("Video-Studio: 4s kinoreifer Clip", "Erstelle ein 4-sekündiges kinoreifes Video von Heißluftballons bei Sonnenuntergang", ":material/movie:"),
+            ("Algorithmen: Big-O & Speicher-Tipps", "Erkläre die 5 häufigsten Performance-Fehler in Python mit Codebeispielen", ":material/memory:"),
+        ],
+    },
+    "fr": {
+        "selamlar": ("Bonjour {ad}, que créons-nous aujourd'hui ?", "Bon après-midi {ad}, par quoi commençons-nous ?", "Bonsoir {ad}, prêt à créer ?", "Session nocturne {ad} — quel est le projet ?"),
+        "alt": "Canvas Live • Image & Vidéo • PDF/YouTube • Recherche",
+        "kartlar": [
+            ("Canvas Live : Créer un jeu spatial néon", "Crée un jeu HTML complet de tir spatial néon thème sombre avec score", ":material/sports_esports:"),
+            ("Étudiant : Expliquer un sujet complexe en 5 min", "Explique la programmation dynamique simplement avec des exemples concrets", ":material/school:"),
+            ("Studio Vidéo : Clip cinématique de 4s", "Génère une vidéo cinématique de 4 secondes de montgolfières au coucher du soleil", ":material/movie:"),
+            ("Algorithmes : Astuces Big-O & mémoire", "Explique les 5 erreurs de performance les plus courantes en Python avec exemples", ":material/memory:"),
+        ],
+    },
+    "es": {
+        "selamlar": ("Buenos días {ad}, ¿qué creamos hoy?", "Buenas tardes {ad}, ¿en qué trabajamos?", "Buenas noches {ad}, ¿listo para crear?", "Sesión nocturna {ad} — ¿qué construimos?"),
+        "alt": "Canvas en vivo • Imagen y Video • PDF/YouTube • Investigación",
+        "kartlar": [
+            ("Canvas en vivo: Juego espacial neón", "Crea un juego HTML completo de naves espaciales estilo neón oscuro con puntuación", ":material/sports_esports:"),
+            ("Tutor: Explicar un tema difícil en 5 min", "Explica la programación dinámica desde cero con ejemplos cotidianos", ":material/school:"),
+            ("Estudio Video: Clip cinematográfico de 4s", "Genera un video cinematográfico de 4 segundos de globos aerostáticos al atardecer", ":material/movie:"),
+            ("Algoritmos: Consejos Big-O y memoria", "Explica los 5 errores de rendimiento más comunes en Python con código", ":material/memory:"),
+        ],
+    },
+    "ru": {
+        "selamlar": ("Доброе утро, {ad}! Что создаём сегодня?", "Добрый день, {ad}! С чего начнём?", "Добрый вечер, {ad}! Готовы творить?", "Ночная сессия, {ad} — над чем работаем?"),
+        "alt": "Живой Canvas • Фото и Видео • PDF/YouTube • Исследования",
+        "kartlar": [
+            ("Живой Canvas: Неоновая космическая игра", "Создай полноценную тёмную неоновую HTML-игру космический шутер со счётом", ":material/sports_esports:"),
+            ("Учёба: Сложная тема за 5 минут с нуля", "Объясни динамическое программирование простыми словами и примерами", ":material/school:"),
+            ("Видео-студия: Кинематографичный клип 4 сек", "Создай 4-секундное кинематографичное видео воздушных шаров на закате", ":material/movie:"),
+            ("Алгоритмы: Советы по Big-O и памяти", "Расскажи про 5 частых ошибок производительности в Python с примерами", ":material/memory:"),
+        ],
+    },
+    "ar": {
+        "selamlar": ("صباح الخير {ad}، ماذا نبدع اليوم؟", "مساء الخير {ad}، بمَ نبدأ الآن؟", "مساء النور {ad}، جاهز للإبداع؟", "جلسة ليلية {ad} — ماذا نبني الليلة؟"),
+        "alt": "Canvas مباشر • صور وفيديو • PDF ويوتيوب • بحث عميق",
+        "kartlar": [
+            ("Canvas مباشر: اصنع لعبة فضاء نيون", "اصنع لعبة HTML كاملة لإطلاق النار في الفضاء بتصميم نيون داكن ونظام نقاط", ":material/sports_esports:"),
+            ("تعليم: اشرح موضوعاً صعباً في 5 دقائق", "اشرح البرمجة الديناميكية من الصفر بأمثلة يومية بسيطة", ":material/school:"),
+            ("استوديو الفيديو: مقطع سينمائي 4 ثوانٍ", "أنشئ فيديو سينمائياً مدته 4 ثوانٍ لمناطيد فوق كابادوكيا عند الغروب", ":material/movie:"),
+            ("خوارزميات: نصائح Big-O وتحسين الذاكرة", "اشرح أشهر 5 أخطاء في أداء Python مع أمثلة كود واضحة", ":material/memory:"),
+        ],
+    },
+}
+
+
+def yerel_hero_onerileri(dil: str, kullanici_adi: str, saat: int, tur_tohum: int = 0) -> dict | None:
+    """Türkçe dışındaki dillerde karşılama başlığını ve 4 öneri kartını seçili dilde üretir."""
+    if dil == "tr" or dil not in _HERO_KART_HAVUZU:
+        return None
+    havuz = _HERO_KART_HAVUZU[dil]
+    ad = (kullanici_adi or "").strip().split()[0] if kullanici_adi else ""
+    if 6 <= saat < 12:
+        s_idx = 0
+    elif 12 <= saat < 18:
+        s_idx = 1
+    elif 18 <= saat < 23:
+        s_idx = 2
+    else:
+        s_idx = 3
+    baslik = havuz["selamlar"][s_idx].format(ad=ad or "friend")
+    liste = havuz["kartlar"]
+    kartlar = []
+    for i in range(4):
+        sec = liste[(tur_tohum + i) % len(liste)]
+        kartlar.append({"baslik": sec[0], "prompt": sec[1], "ikon": sec[2]})
+    return {
+        "hero_baslik": baslik,
+        "hero_alt": havuz["alt"],
+        "sohbet_kartlari": kartlar,
+    }
+
+
 def t(anahtar: str, dil: str = "tr") -> str:
     sozluk = CEVIRILER.get(dil, CEVIRILER["tr"])
     return sozluk.get(anahtar, CEVIRILER["tr"].get(anahtar, anahtar))

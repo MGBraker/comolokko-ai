@@ -78,7 +78,7 @@ from belge_motoru import (
     pptx_metin_cikar,
     xlsx_metin_cikar,
 )
-from dil_destegi import DIL_SECENEKLERI, t, dil_bilgisi
+from dil_destegi import DIL_SECENEKLERI, t, dil_bilgisi, yerel_hero_onerileri
 from mega_ozellikler import (
     MUZIK_TURLERI,
     muzik_uret,
@@ -1853,12 +1853,12 @@ with st.sidebar:
     st_c3, st_c4 = st.columns(2)
     with st_c3:
         t_muzik = "primary" if st.session_state.aktif_ekran == "Muzik" else "secondary"
-        if st.button("Müzik", icon=":material/music_note:", use_container_width=True, type=t_muzik, help=f"AI Müzik & Beat Stüdyosu ({muzik_sayisi})"):
+        if st.button(t("muzik", aktif_dil), icon=":material/music_note:", use_container_width=True, type=t_muzik, help=f"AI Music Studio ({muzik_sayisi})"):
             st.session_state.aktif_ekran = "Muzik"
             st.rerun()
     with st_c4:
         t_aras = "primary" if st.session_state.aktif_ekran == "DerinArastirma" else "secondary"
-        if st.button("Araştır", icon=":material/travel_explore:", use_container_width=True, type=t_aras, help="Derin Araştırma & Kaynakçalı PDF Raporu"):
+        if st.button(t("arastir", aktif_dil), icon=":material/travel_explore:", use_container_width=True, type=t_aras, help="Deep Research & PDF"):
             st.session_state.aktif_ekran = "DerinArastirma"
             st.rerun()
 
@@ -1870,14 +1870,14 @@ with st.sidebar:
             st.rerun()
     with st_c6:
         t_pro = "primary" if st.session_state.aktif_ekran == "ProHub" else "secondary"
-        if st.button("Pro Hub", icon=":material/rocket_launch:", use_container_width=True, type=t_pro, help="Model Arena • Veri Analizi • Sesli Sohbet • Karakterler • Hafıza"):
+        if st.button(t("pro_hub", aktif_dil), icon=":material/rocket_launch:", use_container_width=True, type=t_pro, help="Arena • Data • Voice • Personas • Memory"):
             st.session_state.aktif_ekran = "ProHub"
             st.rerun()
 
     with st.expander(t("araclar_arama", aktif_dil), icon=":material/apps:", expanded=False):
         arama_metni = st.text_input(t("sohbetlerde_ara", aktif_dil), label_visibility="collapsed", placeholder=t("sohbetlerde_ara", aktif_dil))
         st.session_state.aktif_klasor_filtre = st.selectbox(
-            "Klasör Filtresi",
+            t("klasor_filtresi", aktif_dil),
             options=["Tümü"] + SOHBET_KLASORLERI,
             index=(["Tümü"] + SOHBET_KLASORLERI).index(st.session_state.aktif_klasor_filtre) if st.session_state.aktif_klasor_filtre in (["Tümü"] + SOHBET_KLASORLERI) else 0,
             key="sb_klasor_filtre",
@@ -1928,25 +1928,23 @@ with st.sidebar:
             st.rerun()
 
         st.session_state.turbo_hiz_modu = st.toggle(
-            "Turbo Hız Modu",
+            t("turbo_mod", aktif_dil),
             value=st.session_state.turbo_hiz_modu,
-            help="Modeli VRAM/RAM'de sıcak tutar ve düşük gecikmeyle yanıt üretir."
         )
         st.session_state.web_arama_aktif = st.toggle(
-            "Canlı Web Araması",
+            t("canli_web", aktif_dil),
             value=st.session_state.web_arama_aktif
         )
         st.session_state.canli_panel_acik = st.toggle(
-            "Canlı Telemetri Çubuğu",
+            t("telemetri_cubugu", aktif_dil),
             value=st.session_state.canli_panel_acik
         )
         GORSEL_STILLERI = ["Sinematik & Gerçekçi", "Cyberpunk", "Anime & Manga", "3D Render", "Yağlı Boya Tablo"]
         mevcut_stil_idx = GORSEL_STILLERI.index(st.session_state.gorsel_stili) if st.session_state.gorsel_stili in GORSEL_STILLERI else 0
         yeni_secilen_stil = st.selectbox(
-            "Görsel & Tema Stili",
+            t("gorsel_tema", aktif_dil),
             options=GORSEL_STILLERI,
             index=mevcut_stil_idx,
-            help="Hem arayüzün görsel temasını hem de üretilen yapay zeka görsellerinin sanat stilini anında değiştirir."
         )
         if yeni_secilen_stil != st.session_state.gorsel_stili:
             st.session_state.gorsel_stili = yeni_secilen_stil
@@ -2005,7 +2003,7 @@ with st.sidebar:
 
         with col_btn:
             pin_onek = "📌 " if sdata.get("sabit") else ""
-            ham_b = sdata["baslik"]
+            ham_b = t("yeni_sohbet_kisa", aktif_dil) if sdata["baslik"] in ("Yeni Sohbet", "New Chat") else sdata["baslik"]
             kisa_baslik = pin_onek + (ham_b[:19] + ("…" if len(ham_b) > 19 else ""))
             if st.button(
                 kisa_baslik,
@@ -2056,8 +2054,8 @@ with st.sidebar:
     # Kullanıcı Hesap Kartı & Çıkış Butonu (Google / E-posta / Local + ADMIN Rozeti)
     bulut_aktif, bulut_etiket = bulut_db_durumu()
     saglayici_etiket = (
-        "Google Hesabı" if aktif_kullanici.get("saglayici") == "google"
-        else ("Yerel Profil" if aktif_kullanici.get("saglayici") == "local" else "E-posta Hesabı")
+        t("google_hesabi", aktif_dil) if aktif_kullanici.get("saglayici") == "google"
+        else (t("yerel_profil", aktif_dil) if aktif_kullanici.get("saglayici") == "local" else t("eposta_hesabi", aktif_dil))
     )
     if bulut_aktif and aktif_kullanici.get("uid") != "local_owner":
         saglayici_etiket += f" • ☁️ {bulut_etiket}"
@@ -3740,31 +3738,41 @@ if len(aktif_sohbet["mesajlar"]) > 0:
         st.info(f"🔗 **Paylaşım Linkin Hazır (Arkadaşlarına atabilirsin):** `{st.session_state['son_paylasim_linki']}`")
     st.markdown("<hr style='border:none; border-top:1px solid rgba(255,255,255,0.06); margin: 8px 0 18px 0;'>", unsafe_allow_html=True)
 
-# Karşılama Ekranı (Sohbet Boşsa — Sade, Ferah ve Kişiselleştirilmiş Claude Hero)
+# Karşılama Ekranı (Sohbet Boşsa — Sade, Ferah ve Seçili Dilde Kişiselleştirilmiş Claude Hero)
 if len(aktif_sohbet["mesajlar"]) == 0:
-    baskin_ozet = " • ".join(kisisel_oneri.get("baskin_ilgiler", ["Sohbet", "Stüdyo"]))
+    _yerel_hero = yerel_hero_onerileri(aktif_dil, aktif_kullanici.get("ad", ""), datetime.now().hour, st.session_state.get("oneri_tohumu", 0))
+    _mod_map_dil = {"Sohbet": t("mod_sohbet", aktif_dil), "Spark": t("mod_spark", aktif_dil), "Öğrenci": t("mod_ogrenci", aktif_dil), "Kodlayıcı": t("mod_kod", aktif_dil)}
+    _aktif_mod_ad = _mod_map_dil.get(st.session_state.sohbet_modu, st.session_state.sohbet_modu)
+    if _yerel_hero:
+        hero_baslik_goster = _yerel_hero["hero_baslik"]
+        hero_alt_goster = f"{_aktif_mod_ad} {t('mod_eki', aktif_dil)} • {_yerel_hero['hero_alt']}"
+        kartlar = _yerel_hero["sohbet_kartlari"]
+    else:
+        hero_baslik_goster = kisisel_oneri["hero_baslik"]
+        baskin_ozet = " • ".join(kisisel_oneri.get("baskin_ilgiler", ["Sohbet", "Stüdyo"]))
+        hero_alt_goster = f"{_aktif_mod_ad} {t('mod_eki', aktif_dil)} • {baskin_ozet}"
+        kartlar = kisisel_oneri["sohbet_kartlari"]
     st.markdown(
         f"""
         <div class="claude-hero" style="margin-top:44px;margin-bottom:28px;text-align:center;">
-            <h1 class="claude-hero-title" style="margin-bottom:8px;">{html.escape(kisisel_oneri["hero_baslik"])}</h1>
+            <h1 class="claude-hero-title" style="margin-bottom:8px;">{html.escape(hero_baslik_goster)}</h1>
             <p style="color:#8b8982;font-size:0.86rem;margin:0 auto;max-width:520px;text-align:center;">
-                {html.escape(st.session_state.sohbet_modu)} Modu • {html.escape(baskin_ozet)}
+                {html.escape(hero_alt_goster)}
             </p>
         </div>
         """,
         unsafe_allow_html=True
     )
-    kartlar = kisisel_oneri["sohbet_kartlari"]
     h1, h2 = st.columns(2)
     for k_idx, kart in enumerate(kartlar[:4]):
         hedef_col = h1 if k_idx % 2 == 0 else h2
         with hedef_col:
-            if st.button(kart["baslik"], icon=kart["ikon"], use_container_width=True, key=f"hero_kart_{k_idx}_{st.session_state.oneri_tohumu}"):
+            if st.button(kart["baslik"], icon=kart["ikon"], use_container_width=True, key=f"hero_kart_{k_idx}_{st.session_state.oneri_tohumu}_{aktif_dil}"):
                 st.session_state["hizli_girdi"] = kart["prompt"]
                 st.rerun()
     _, c_yen, _ = st.columns([2.6, 1.1, 2.6])
     with c_yen:
-        if st.button("Yenile", icon=":material/refresh:", type="tertiary", use_container_width=True, key="btn_hero_yenile"):
+        if st.button(t("yenile", aktif_dil), icon=":material/refresh:", type="tertiary", use_container_width=True, key="btn_hero_yenile"):
             st.session_state.oneri_tohumu = st.session_state.get("oneri_tohumu", 0) + 1
             st.rerun()
 
@@ -3915,7 +3923,7 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                     st.rerun()
             with b_col5:
                 if idx == len(aktif_sohbet["mesajlar"]) - 1 and idx > 0:
-                    if st.button("Yeniden Üret", icon=":material/refresh:", key=f"regen_{idx}"):
+                    if st.button(t("yeniden_uret", aktif_dil), icon=":material/refresh:", key=f"regen_{idx}"):
                         prev_m = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
                         son_soru_t = "\n".join(p.get("text", "") for p in prev_m if p.get("type") == "text") if isinstance(prev_m, list) else str(prev_m)
                         if son_soru_t.strip():
@@ -4117,14 +4125,31 @@ if not kullanici_girdisi:
     kullanici_girdisi = st.session_state.pop("hizli_girdi", None)
 
 _aktif_mdl_kisa = st.session_state.secili_model.split(" (")[0].replace("Yerel (RTX): ", "RTX • ")
-st.markdown(f'<div class="ag-footer-note">Comolokko AI • Aktif Model: {html.escape(_aktif_mdl_kisa)}</div>', unsafe_allow_html=True)
+st.markdown(f'<div class="ag-footer-note">Comolokko AI • {html.escape(t("aktif_model_alt", aktif_dil))}: {html.escape(_aktif_mdl_kisa)}</div>', unsafe_allow_html=True)
 
 # Özel Seçenekli (+) Popover Menüsü & Sesli Dikte / Native Ses Kayıt Desteği
 _aktif_arac_js = json.dumps(st.session_state.get("aktif_arac") or "")
+_menu_txt_js = json.dumps({
+    "dil": aktif_dil,
+    "ai_baslik": t("menu_ai_araclari", aktif_dil),
+    "dosya_baslik": t("menu_dosya_ekle", aktif_dil),
+    "aktif_rozet": t("aktif_rozet", aktif_dil),
+    "gorsel_ad": t("arac_gorsel_ad", aktif_dil), "gorsel_alt": t("arac_gorsel_alt", aktif_dil),
+    "video_ad": t("arac_video_ad", aktif_dil), "video_alt": t("arac_video_alt", aktif_dil),
+    "web_ad": t("arac_web_ad", aktif_dil), "web_alt": t("arac_web_alt", aktif_dil),
+    "derin_ad": t("arac_derin_ad", aktif_dil), "derin_alt": t("arac_derin_alt", aktif_dil),
+    "belge_ad": t("arac_belge_ad", aktif_dil), "belge_alt": t("arac_belge_alt", aktif_dil),
+    "canvas_ad": t("arac_canvas_ad", aktif_dil), "canvas_alt": t("arac_canvas_alt", aktif_dil),
+    "up_gorsel_ad": t("up_gorsel_ad", aktif_dil), "up_gorsel_alt": t("up_gorsel_alt", aktif_dil),
+    "up_belge_ad": t("up_belge_ad", aktif_dil), "up_belge_alt": t("up_belge_alt", aktif_dil),
+    "up_kod_ad": t("up_kod_ad", aktif_dil), "up_kod_alt": t("up_kod_alt", aktif_dil),
+    "up_ses_ad": t("up_ses_ad", aktif_dil), "up_ses_alt": t("up_ses_alt", aktif_dil),
+}, ensure_ascii=False)
 components.html("""
 <script>
     const doc = window.parent.document;
     const AKTIF_ARAC = __AKTIF_ARAC__;
+    const MENU_TXT = __MENU_TXT__;
 
     function stilEnjekteEt() {
         let styleEl = doc.getElementById('comolokko-composer-styles');
@@ -4268,44 +4293,45 @@ components.html("""
             artiMenu.id = 'comolokko-arti-menu';
             doc.body.appendChild(artiMenu);
         }
-        if (artiMenu.dataset.menuV2 !== '1' || artiMenu.dataset.aracDurum !== AKTIF_ARAC) {
-            artiMenu.dataset.menuV2 = '1';
+        if (artiMenu.dataset.menuV2 !== '2' || artiMenu.dataset.aracDurum !== AKTIF_ARAC || artiMenu.dataset.dilKod !== MENU_TXT.dil) {
+            artiMenu.dataset.menuV2 = '2';
             artiMenu.dataset.aracDurum = AKTIF_ARAC;
+            artiMenu.dataset.dilKod = MENU_TXT.dil;
             function aracBtnHtml(kod, ikon, baslik, alt) {
                 const aktif = (AKTIF_ARAC === kod);
                 return `
                     <button type="button" class="comolokko-menu-oge ${aktif ? 'aktif-mod' : ''}" data-action="arac_${kod}">
                         <span class="comolokko-menu-ikon">${ikon}</span>
                         <div><div>${baslik}</div><div class="comolokko-menu-alt">${alt}</div></div>
-                        ${aktif ? '<span class="comolokko-aktif-rozet">✓ Aktif</span>' : ''}
+                        ${aktif ? '<span class="comolokko-aktif-rozet">' + MENU_TXT.aktif_rozet + '</span>' : ''}
                     </button>
                 `;
             }
             artiMenu.innerHTML = `
-                <div class="comolokko-menu-baslik">Yapay Zeka Araçları (Mod Seç)</div>
-                ${aracBtnHtml('gorsel', '🎨', 'Görsel Üret', 'Z-Image-Turbo / FLUX 1024×1024')}
-                ${aracBtnHtml('video', '🎬', 'Video Üret', 'Wan 2.2 / LTX-Video 4 sn HD klip')}
-                ${aracBtnHtml('web', '🌐', 'Canlı Web Araştırması', 'İnternetten güncel kaynaklı ara')}
-                ${aracBtnHtml('derin', '🧠', 'Derin Düşünme', 'Gemini 3 Flash yüksek akıl yürütme')}
-                ${aracBtnHtml('belge', '📄', 'Belge Üret (PDF/Word/PPTX)', 'Doğrudan indirilebilir dosya oluştur')}
-                ${aracBtnHtml('canvas', '⚡', 'Canlı Uygulama / Oyun', 'Ekranda çalışan interaktif HTML/JS')}
+                <div class="comolokko-menu-baslik">${MENU_TXT.ai_baslik}</div>
+                ${aracBtnHtml('gorsel', '🎨', MENU_TXT.gorsel_ad, MENU_TXT.gorsel_alt)}
+                ${aracBtnHtml('video', '🎬', MENU_TXT.video_ad, MENU_TXT.video_alt)}
+                ${aracBtnHtml('web', '🌐', MENU_TXT.web_ad, MENU_TXT.web_alt)}
+                ${aracBtnHtml('derin', '🧠', MENU_TXT.derin_ad, MENU_TXT.derin_alt)}
+                ${aracBtnHtml('belge', '📄', MENU_TXT.belge_ad, MENU_TXT.belge_alt)}
+                ${aracBtnHtml('canvas', '⚡', MENU_TXT.canvas_ad, MENU_TXT.canvas_alt)}
                 <div class="comolokko-menu-ayirici"></div>
-                <div class="comolokko-menu-baslik">Dosya & Medya Ekle (Ctrl+V Destekli)</div>
+                <div class="comolokko-menu-baslik">${MENU_TXT.dosya_baslik}</div>
                 <button type="button" class="comolokko-menu-oge" data-action="gorsel">
                     <span class="comolokko-menu-ikon">🖼️</span>
-                    <div><div>Görsel / Sınav Sorusu Yükle</div><div class="comolokko-menu-alt">PNG, JPG, WEBP analiz et & çöz</div></div>
+                    <div><div>${MENU_TXT.up_gorsel_ad}</div><div class="comolokko-menu-alt">${MENU_TXT.up_gorsel_alt}</div></div>
                 </button>
                 <button type="button" class="comolokko-menu-oge" data-action="belge">
                     <span class="comolokko-menu-ikon">📎</span>
-                    <div><div>PDF, Word, Sunum veya Excel Ekle</div><div class="comolokko-menu-alt">PDF, DOCX, PPTX, XLSX, TXT oku</div></div>
+                    <div><div>${MENU_TXT.up_belge_ad}</div><div class="comolokko-menu-alt">${MENU_TXT.up_belge_alt}</div></div>
                 </button>
                 <button type="button" class="comolokko-menu-oge" data-action="kod">
                     <span class="comolokko-menu-ikon">💻</span>
-                    <div><div>Kod Dosyası Ekle</div><div class="comolokko-menu-alt">PY, C, C++, JS, HTML, JSON</div></div>
+                    <div><div>${MENU_TXT.up_kod_ad}</div><div class="comolokko-menu-alt">${MENU_TXT.up_kod_alt}</div></div>
                 </button>
                 <button type="button" class="comolokko-menu-oge" data-action="ses">
                     <span class="comolokko-menu-ikon">🎵</span>
-                    <div><div>Ses Dosyası Ekle</div><div class="comolokko-menu-alt">MP3, WAV, OGG</div></div>
+                    <div><div>${MENU_TXT.up_ses_ad}</div><div class="comolokko-menu-alt">${MENU_TXT.up_ses_alt}</div></div>
                 </button>
             `;
         }
@@ -4432,7 +4458,7 @@ components.html("""
     setTimeout(enjekteEt, 80);
     setInterval(enjekteEt, 350);
 </script>
-""".replace("__AKTIF_ARAC__", _aktif_arac_js).replace("__STT_KOD__", json.dumps(aktif_dil_bilgi["stt_kod"])), height=0)
+""".replace("__AKTIF_ARAC__", _aktif_arac_js).replace("__MENU_TXT__", _menu_txt_js).replace("__STT_KOD__", json.dumps(aktif_dil_bilgi["stt_kod"])), height=0)
 
 # ==============================================================================
 # 11. MESAJ GÖNDERİLDİĞİNDE: ANLIK EKRAN GÖSTERİMİ & AKILLI YANIT MOTORU
