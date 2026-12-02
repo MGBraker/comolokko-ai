@@ -339,26 +339,104 @@ def gorsel_uret_gelismis(
         except Exception:
             pass
 
-    # 3. Son Yedek Motor (Pollinations)
+    # 3. Son Yedek Motor (Pollinations FLUX)
     encoded = urllib.parse.quote(ingilizce_prompt)
-    url = f"https://image.pollinations.ai/prompt/{encoded}?width={genislik}&height={yukseklik}&seed={seed % 1000000}&nologo=true&private=true&enhance=false"
-    try:
-        resp = requests.get(url, timeout=25)
-        if resp.status_code == 200 and len(resp.content) > 5000:
-            img = Image.open(io.BytesIO(resp.content)).convert("RGB")
-            w, h = img.size
-            if h >= 512:
-                img = img.crop((0, 0, w, h - 44)).resize((w, h), Image.Resampling.LANCZOS)
-            etiket = "Pollinations (Yedek Motor — Pro kalite için Ayarlar'dan ücretsiz HF_TOKEN veya GEMINI_API_KEY ekleyin)"
-            return img, etiket
-    except Exception:
-        pass
+    for pol_model in ("flux", "turbo"):
+        url = (
+            f"https://image.pollinations.ai/prompt/{encoded}"
+            f"?model={pol_model}&width={genislik}&height={yukseklik}&seed={seed % 1000000}&nologo=true&private=true"
+        )
+        try:
+            resp = requests.get(url, timeout=28)
+            if resp.status_code == 200 and len(resp.content) > 5000:
+                img = Image.open(io.BytesIO(resp.content)).convert("RGB")
+                w, h = img.size
+                if h >= 512:
+                    img = img.crop((0, 0, w, h - 44)).resize((w, h), Image.Resampling.LANCZOS)
+                anahtar_var = bool(hf_token or gizli_anahtar_al("GEMINI_API_KEY"))
+                etiket = (
+                    f"Pollinations {pol_model.upper()} (GPU kotası nedeniyle yedek)"
+                    if anahtar_var
+                    else f"Pollinations {pol_model.upper()} (Yedek Motor)"
+                )
+                return img, etiket
+        except Exception:
+            pass
     return None, ""
 
 
 # ==============================================================================
 # 2. AMİRAL GEMİSİ YAPAY ZEKA VİDEO ÜRETİM MOTORU (TEXT-TO-VIDEO & IMAGE-TO-VIDEO)
 # ==============================================================================
+def _gemini_omni_video_uret(
+    ingilizce_prompt: str,
+    kaynak_gorsel: Image.Image | None = None,
+    sure_sn: int = 5,
+) -> tuple[bytes | None, str]:
+    """Google Gemini Omni 1.2 Flash (Interactions API) ile gerçek 720p + doğal sesli AI video üretir."""
+    api_key = gizli_anahtar_al("GEMINI_API_KEY")
+    if not api_key:
+        return None, ""
+    try:
+        headers = {
+            "x-goog-api-key": api_key,
+            "Content-Type": "application/json",
+            "Api-Revision": "2026-05-20",
+        }
+        sec = min(max(3, int(sure_sn)), 10)
+        prompt_tam = f"Create a vivid, smooth {sec}-second cinematic video with matching natural audio: {ingilizce_prompt}"
+        if kaynak_gorsel is not None:
+            buf = io.BytesIO()
+            kaynak_gorsel.convert("RGB").save(buf, format="PNG")
+            b64_img = base64.b64encode(buf.getvalue()).decode("ascii")
+            inp_payload = [
+                {"type": "text", "text": prompt_tam},
+                {"type": "image", "mime_type": "image/png", "data": b64_img},
+            ]
+        else:
+            inp_payload = prompt_tam
+
+        r = requests.post(
+            "https://generativelanguage.googleapis.com/v1beta/interactions",
+            headers=headers,
+            json={
+                "model": "gemini-omni-1.2-flash",
+                "input": inp_payload,
+                "background": True,
+            },
+            timeout=25,
+        )
+        if r.status_code != 200:
+            return None, ""
+        iid = r.json().get("id")
+        if not iid:
+            return None, ""
+        for _ in range(36):
+            time.sleep(3)
+            pr = requests.get(
+                f"https://generativelanguage.googleapis.com/v1beta/interactions/{iid}",
+                headers=headers,
+                timeout=20,
+            )
+            if pr.status_code != 200:
+                break
+            pd_json = pr.json()
+            durum = pd_json.get("status")
+            if durum == "completed":
+                for step in pd_json.get("steps", []):
+                    for c in (step.get("content") or []):
+                        if isinstance(c, dict) and c.get("type") == "video" and c.get("data"):
+                            raw = base64.b64decode(c["data"])
+                            if len(raw) > 20000:
+                                return raw, "Google Gemini Omni 1.2 Flash (Sesli AI Video)"
+                break
+            if durum in ("failed", "cancelled"):
+                break
+    except Exception:
+        pass
+    return None, ""
+
+
 def _veo_video_uret(ingilizce_prompt: str) -> tuple[bytes | None, str]:
     """GEMINI_API_KEY Veo erişimine sahipse Google Veo 2 ile gerçek AI video üretir."""
     api_key = gizli_anahtar_al("GEMINI_API_KEY")
@@ -496,19 +574,22 @@ def video_uret_gelismis(
     sure_sn: int = 4,
 ) -> tuple[bytes | None, str]:
     """
-    2026 Amiral Gemisi Gerçek AI Video Üretim Motoru (Sıfır alakasız sahne garantisi!):
-      0) Google Veo 2 (GEMINI_API_KEY + Veo aktifse)
-      1) Metin verildiyse ÖNCE Z-Image-Turbo / FLUX.1 ile %100 sahneye sadık 1280x720 anahtar kare çizer!
-      2) Alibaba Wan 2.2 Fast (14B fp8 AOTI) — anahtar kareyi veya kullanıcının görselini gerçekçi hareketle canlandırır!
-      3) Lightricks LTX-Video-Distilled (Image-to-Video, guidance=3) — hızlı gerçek AI video yedeği!
-      4) MultimodalArt Wan 2.1 Fast — 2. yedek!
-      5) Garantili HD Sinematik MP4 Motoru — bulut video GPU'ları kapalıysa bile daima oynatılabilir MP4!
+    2026 Amiral Gemisi Gerçek AI Video Üretim Motoru:
+      0) Google Gemini Omni 1.2 Flash (Sesli 720p Gerçek AI Video) & Veo 2
+      1) Lightricks LTX-2.3 (Text-to-Video & Image-to-Video + Sesli AI Video)
+      2) AlexNasa LTX-2 Turbo (Ultra Hızlı Gerçek AI Video)
+      3) Alibaba Wan 2.2 Fast 14B (zerogpu-aoti + r3gm ayna sunucu — 16:9 anahtar kareden canlandırma)
+      4) Lightricks LTX-Video-Distilled & MultimodalArt Wan 2.1 Fast
+      5) Garantili 3 Sahneli HD Sinematik Storyboard MP4 (Bulut GPU kotası doluysa)
     Dönüş: (mp4_bytes | None, motor_etiketi: str)
     """
     seed = int(time.time() * 1000) % 2147483647
-    neg_v = "static, frozen, worst quality, inconsistent motion, blurry, jittery, distorted, watermark, text, random landscape"
+    neg_v = "static, frozen, worst quality, inconsistent motion, blurry, jittery, distorted, watermark, text, dark creepy glowing eyes"
 
-    # 0. Google Veo 2
+    # 0. Google Gemini Omni 1.2 Flash (T2V & I2V + Doğal Ses) & Veo 2
+    omni_bytes, omni_motor = _gemini_omni_video_uret(ingilizce_prompt, kaynak_gorsel=kaynak_gorsel, sure_sn=sure_sn)
+    if omni_bytes:
+        return omni_bytes, omni_motor
     if kaynak_gorsel is None:
         veo_bytes, veo_motor = _veo_video_uret(ingilizce_prompt)
         if veo_bytes:
@@ -519,32 +600,82 @@ def video_uret_gelismis(
     if hf_token:
         hf_headers["Authorization"] = f"Bearer {hf_token}"
 
-    # 1. Metinden video isteniyorsa ÖNCE %100 doğru 16:9 anahtar kareyi çiz (LTX'in alakasız göl/manzara çizmesini kökten engeller!)
+    zerogpu_kota_doldu = False
+    hareket_prompt = f"{ingilizce_prompt}, lively realistic character expressions and smooth cinematic camera motion"
+
+    # 1. Lightricks LTX-2.3 (2026 Amiral Gemisi — Doğrudan T2V veya I2V + Ses!)
+    try:
+        ltx23_base = "https://lightricks-ltx-2-3.hf.space"
+        f_obj_23 = None
+        if kaynak_gorsel is not None:
+            up_23 = _gradio_dosya_yukle(ltx23_base, kaynak_gorsel, hf_headers)
+            if up_23:
+                f_obj_23 = _gradio_filedata(ltx23_base, up_23)
+        ltx23_data = [
+            f_obj_23,
+            hareket_prompt,
+            float(min(max(3.0, sure_sn), 5.0)),
+            False,
+            seed % 100000,
+            True,
+            512,
+            768,
+        ]
+        sonuc, kota = _gradio_cagri_yap(ltx23_base, "/generate_video", ltx23_data, hf_headers, timeout_s=95)
+        if kota:
+            zerogpu_kota_doldu = True
+        if sonuc:
+            v_url = _gradio_medya_url_bul(sonuc, ltx23_base)
+            if v_url:
+                vr = requests.get(v_url, headers=hf_headers, timeout=45)
+                if vr.status_code == 200 and len(vr.content) > 20000:
+                    return vr.content, "Lightricks LTX-2.3 (Gerçek AI Video)"
+    except Exception:
+        pass
+
+    # 2. AlexNasa LTX-2 Turbo (Hızlı T2V & I2V — ZeroGPU kotası dolmadıysa)
+    if not zerogpu_kota_doldu:
+        try:
+            ltx2_base = "https://alexnasa-ltx-2-turbo.hf.space"
+            f_obj_2 = None
+            gen_mode = "Text-to-Video"
+            if kaynak_gorsel is not None:
+                up_2 = _gradio_dosya_yukle(ltx2_base, kaynak_gorsel, hf_headers)
+                if up_2:
+                    f_obj_2 = _gradio_filedata(ltx2_base, up_2)
+                    gen_mode = "Image-to-Video"
+            ltx2_data = [
+                f_obj_2, None, hareket_prompt, None, gen_mode, False,
+                seed % 100000, True, 512, 768, "No LoRA", None,
+            ]
+            sonuc, kota = _gradio_cagri_yap(ltx2_base, "/generate_video", ltx2_data, hf_headers, timeout_s=85)
+            if kota:
+                zerogpu_kota_doldu = True
+            if sonuc:
+                v_url = _gradio_medya_url_bul(sonuc, ltx2_base)
+                if v_url:
+                    vr = requests.get(v_url, headers=hf_headers, timeout=45)
+                    if vr.status_code == 200 and len(vr.content) > 20000:
+                        return vr.content, "LTX-2 Turbo (Gerçek AI Video)"
+        except Exception:
+            pass
+
+    # 3. Metinden video isteniyorsa %100 sahneye sadık 16:9 anahtar kareyi çiz
     hazir_kare_1 = kaynak_gorsel
     hazir_kare_motor = ""
     if hazir_kare_1 is None:
         hazir_kare_1, hazir_kare_motor = gorsel_uret_gelismis(ingilizce_prompt, 1280, 720, oran="16:9")
 
-    zerogpu_kota_doldu = False
-    hareket_prompt = f"{ingilizce_prompt}, lively realistic character and camera motion, smooth natural cinematic animation"
-
-    # 2. Alibaba Wan 2.2 Fast (14B AOTI — En yüksek hareket kalitesi ve sahne sadakati!)
-    if hazir_kare_1 is not None:
+    # 4. Alibaba Wan 2.2 Fast (14B AOTI — Anahtar kareyi gerçekçi hareketle canlandırır)
+    if hazir_kare_1 is not None and not zerogpu_kota_doldu:
         try:
             wan22_base = "https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space"
             up_path = _gradio_dosya_yukle(wan22_base, hazir_kare_1, hf_headers)
             if up_path:
                 f_obj = _gradio_filedata(wan22_base, up_path)
                 wan22_data = [
-                    f_obj,
-                    hareket_prompt,
-                    4,
-                    neg_v,
-                    float(min(max(2.5, sure_sn), 5.0)),
-                    1,
-                    1,
-                    seed,
-                    True,
+                    f_obj, hareket_prompt, 6, neg_v,
+                    float(min(max(2.5, sure_sn), 5.0)), 1, 1, seed % 100000, True,
                 ]
                 sonuc, kota = _gradio_cagri_yap(wan22_base, "/generate_video", wan22_data, hf_headers, timeout_s=95)
                 if kota:
@@ -554,12 +685,12 @@ def video_uret_gelismis(
                     if v_url:
                         vr = requests.get(v_url, headers=hf_headers, timeout=45)
                         if vr.status_code == 200 and len(vr.content) > 20000:
-                            etiket = f"Wan 2.2 Fast 14B (Gerçek AI Video)" if kaynak_gorsel is not None else f"Z-Image + Wan 2.2 Fast 14B (Gerçek AI Video)"
+                            etiket = "Wan 2.2 Fast 14B (Gerçek AI Video)" if kaynak_gorsel is not None else "Z-Image + Wan 2.2 Fast 14B (Gerçek AI Video)"
                             return vr.content, etiket
         except Exception:
             pass
 
-    # 3. Lightricks LTX-Video-Distilled Image-to-Video (13 sn — sadece anahtar kareden canlandırma!)
+    # 5. Lightricks LTX-Video-Distilled Image-to-Video
     if hazir_kare_1 is not None and not zerogpu_kota_doldu:
         try:
             ltx_base = "https://lightricks-ltx-video-distilled.hf.space"
@@ -568,7 +699,7 @@ def video_uret_gelismis(
                 f_obj = _gradio_filedata(ltx_base, up_path)
                 data = [
                     hareket_prompt, neg_v, f_obj, None,
-                    512, 704, "image-to-video", min(max(2, sure_sn), 5), 9, seed, True, 3, True
+                    512, 704, "image-to-video", min(max(2, sure_sn), 5), 9, seed % 100000, True, 3, True
                 ]
                 sonuc, kota = _gradio_cagri_yap(ltx_base, "/image_to_video", data, hf_headers, timeout_s=75)
                 if kota:
@@ -582,7 +713,7 @@ def video_uret_gelismis(
         except Exception:
             pass
 
-    # 4. MultimodalArt Wan 2.1 Fast (2. Gerçek AI Video Yedeği)
+    # 6. MultimodalArt Wan 2.1 Fast
     if hazir_kare_1 is not None and not zerogpu_kota_doldu:
         try:
             wan_base = "https://multimodalart-wan2-1-fast.hf.space"
@@ -590,7 +721,7 @@ def video_uret_gelismis(
             if up_path:
                 f_obj = _gradio_filedata(wan_base, up_path)
                 wan_data = [
-                    f_obj, hareket_prompt, 512, 896, neg_v, min(max(2, sure_sn), 4), 1.0, 4, seed, True
+                    f_obj, hareket_prompt, 512, 896, neg_v, min(max(2, sure_sn), 4), 1.0, 4, seed % 100000, True
                 ]
                 sonuc, kota = _gradio_cagri_yap(wan_base, "/generate_video", wan_data, hf_headers, timeout_s=85)
                 if sonuc:
@@ -602,22 +733,25 @@ def video_uret_gelismis(
         except Exception:
             pass
 
-    # 5. Garantili Sinematik HD AI Storyboard MP4 Motoru (Bulut GPU kotası dolsa bile daima oynatılabilir MP4!)
+    # 7. Garantili 3 Sahneli HD Sinematik Storyboard MP4 (Bulut GPU kotası doluysa bile akıcı çok-açılı MP4!)
     kareler = []
     if hazir_kare_1 is not None:
         kareler.append(hazir_kare_1)
     if kaynak_gorsel is None and kareler:
-        k2, _ = gorsel_uret_gelismis(
-            f"{ingilizce_prompt}, dynamic close-up action shot, dramatic motion blur, film frame",
-            1280, 720, oran="16:9",
-        )
-        if k2 is not None:
-            kareler.append(k2)
+        ek_acilar = [
+            f"{ingilizce_prompt}, medium shot from a slightly different camera angle, lively expressive moment, crisp bright lighting",
+            f"{ingilizce_prompt}, joyful close-up cinematic shot, sharp focus, vivid natural colors",
+        ]
+        for aci_p in ek_acilar:
+            k_ek, _ = gorsel_uret_gelismis(aci_p, 1280, 720, oran="16:9")
+            if k_ek is not None:
+                kareler.append(k_ek)
 
     if kareler:
-        mp4_bytes = _sinematik_mp4_sentezle(kareler, sure_sn=max(4, sure_sn), fps=24)
+        mp4_bytes = _sinematik_mp4_sentezle(kareler, sure_sn=max(5, sure_sn), fps=24)
         if mp4_bytes:
-            ek_not = " • Gerçek Difüzyon Video için Ayarlar'dan ücretsiz HF_TOKEN ekleyin" if zerogpu_kota_doldu else ""
-            return mp4_bytes, f"Comolokko Sinematik MP4 ({hazir_kare_motor or 'HD Kareler'}{ek_not})"
+            if zerogpu_kota_doldu:
+                return mp4_bytes, f"HD Storyboard ({len(kareler)} Sahne • Günlük ücretsiz ZeroGPU video kotası dolu)"
+            return mp4_bytes, f"HD Storyboard ({len(kareler)} Sahne • {hazir_kare_motor or 'AI Kareler'})"
 
     return None, ""

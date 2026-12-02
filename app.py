@@ -989,8 +989,25 @@ st.markdown("""
 <meta name="apple-mobile-web-app-title" content="Comolokko AI" />
 """, unsafe_allow_html=True)
 
-# Tüm selectbox girişlerini salt-okunur (readonly + inputmode="none") yap:
-# Ne masaüstünde yazıp silme imleci çıkar ne de mobilde klavye açılır!
+# Tüm selectbox girişlerini kesin olarak SADECE TIKLANILABİLİR (salt-okunur) yap:
+# Ne masaüstünde yazıp silme / imleç çıkar ne de mobilde klavye açılır!
+st.markdown(
+    """
+    <style>
+        div[data-baseweb="select"],
+        div[data-baseweb="select"] * {
+            cursor: pointer !important;
+            user-select: none !important;
+            -webkit-user-select: none !important;
+        }
+        div[data-baseweb="select"] input {
+            caret-color: transparent !important;
+            pointer-events: none !important;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 components.html(
     """
     <script>
@@ -998,14 +1015,12 @@ components.html(
         try {
             const win = window.parent;
             const doc = win.document;
-            if (win.__comolokkoSelectLock) {
-                win.__comolokkoSelectLock();
-                return;
-            }
             const kilitle = () => {
                 doc.querySelectorAll('div[data-baseweb="select"] input').forEach((inp) => {
+                    inp.readOnly = true;
                     if (!inp.hasAttribute('readonly')) inp.setAttribute('readonly', 'readonly');
                     if (inp.getAttribute('inputmode') !== 'none') inp.setAttribute('inputmode', 'none');
+                    inp.style.caretColor = 'transparent';
                 });
                 // macOS kullanıcıları için Ctrl+V ipucunu otomatik ⌘V olarak uyarla
                 if (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '')) {
@@ -1016,10 +1031,50 @@ components.html(
                     });
                 }
             };
+            if (!win.__comolokkoSelectKeyGuard) {
+                win.__comolokkoSelectKeyGuard = true;
+                const izinliTuslar = new Set(['ArrowDown', 'ArrowUp', 'Enter', 'Escape', 'Tab', 'Home', 'End']);
+                doc.addEventListener('keydown', (e) => {
+                    const t = e.target;
+                    if (t && t.closest && t.closest('div[data-baseweb="select"]')) {
+                        if (!izinliTuslar.has(e.key)) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            e.stopImmediatePropagation();
+                        }
+                    }
+                }, true);
+                doc.addEventListener('beforeinput', (e) => {
+                    const t = e.target;
+                    if (t && t.closest && t.closest('div[data-baseweb="select"]')) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                    }
+                }, true);
+                doc.addEventListener('paste', (e) => {
+                    const t = e.target;
+                    if (t && t.closest && t.closest('div[data-baseweb="select"]')) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                    }
+                }, true);
+                doc.addEventListener('focusin', (e) => {
+                    const t = e.target;
+                    if (t && t.tagName === 'INPUT' && t.closest && t.closest('div[data-baseweb="select"]')) {
+                        t.readOnly = true;
+                        t.setAttribute('readonly', 'readonly');
+                        t.setAttribute('inputmode', 'none');
+                        t.style.caretColor = 'transparent';
+                    }
+                }, true);
+            }
             win.__comolokkoSelectLock = kilitle;
             kilitle();
-            const obs = new MutationObserver(kilitle);
-            obs.observe(doc.body, { childList: true, subtree: true });
+            if (!win.__comolokkoSelectObs) {
+                const obs = new MutationObserver(kilitle);
+                obs.observe(doc.body, { childList: true, subtree: true });
+                win.__comolokkoSelectObs = obs;
+            }
         } catch (e) {}
     })();
     </script>
@@ -2258,13 +2313,14 @@ def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, st
         temiz = kullanici_istegi
 
     stil_haritasi = {
+        "Doğal (İsteğime Göre)": "bright natural well-lit realistic scene, vivid authentic colors, clear expressive faces and subjects, sharp 8k detail, natural indoor or daylight illumination (NOT dark neon or cyberpunk unless explicitly requested)",
         "Sinematik & Gerçekçi": "bright well-lit cinematic wide shot, photorealistic masterpiece, 8k resolution, vivid natural colors, crisp details, sharp focus, clear subject visibility (NOT dark silhouette)",
         "Cyberpunk": "vibrant cyberpunk aesthetic, glowing neon lights, futuristic city, hyper detailed, crisp lighting, sharp focus",
         "Anime & Manga": "anime masterpiece, Studio Ghibli and Makoto Shinkai style, bright vibrant colors, detailed illustration, clear subject separation",
         "3D Render": "3D Pixar and Unreal Engine 5 octane render, bright studio volumetric lighting, rich textures, expressive characters",
         "Yağlı Boya Tablo": "classical oil painting, rich brush strokes, vibrant gallery lighting, fine art masterpiece, distinct subjects"
     }
-    stil_ek = stil_haritasi.get(stil, stil_haritasi["Sinematik & Gerçekçi"])
+    stil_ek = stil_haritasi.get(stil, stil_haritasi["Doğal (İsteğime Göre)"])
 
     # 0. Kültürel / özel Türk objelerini (saz, bağlama, ince belli çay, simit, kemençe vb.) tespit et
     temiz_low = turkce_kucuk(temiz)
@@ -3205,8 +3261,11 @@ st.markdown(
         }}
         [data-testid="stMain"] [data-baseweb="base-input"]:focus-within,
         [data-testid="stMain"] [data-baseweb="textarea"]:focus-within,
-        [data-testid="stMain"] [data-baseweb="select"] > div:focus-within {{
-            border-color: rgba({aktif_palet["accent_rgb"]}, 0.6) !important;
+        [data-testid="stMain"] [data-baseweb="select"] > div:focus-within,
+        [data-testid="stMain"] [data-baseweb="select"] > div:hover,
+        [data-testid="stMain"] [data-baseweb="select"] > div[aria-expanded="true"] {{
+            border-color: rgba({aktif_palet["accent_rgb"]}, 0.65) !important;
+            box-shadow: 0 0 0 1px rgba({aktif_palet["accent_rgb"]}, 0.22) !important;
         }}
         /* Stüdyo & Ayarlar kart iç boşluklarını ferahlat */
         [data-testid="stMain"] [data-testid="stVerticalBlockBorderWrapper"] {{
@@ -3459,127 +3518,33 @@ if st.session_state.aktif_ekran == "Ayarlar":
                 unsafe_allow_html=True,
             )
 
-    # ── TAB 2: YAPAY ZEKA, MODEL, CANLI SES & ÖZEL TALİMATLAR ───────────────
+    # ── TAB 2: YAPAY ZEKA, MODEL, TOKEN & SES (SADE & FERAH) ────────────────
     with tab_ai:
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
         with st.container(border=True):
-            st.markdown("#### 🧠 Varsayılan Yapay Zeka Modeli")
-            secilen_m = st.selectbox(
-                "Aktif Dil Modeli",
-                options=mevcut_modeller,
-                index=mevcut_modeller.index(st.session_state.secili_model) if st.session_state.secili_model in mevcut_modeller else 0,
-                help="Bulut Gemini/Gemma modelleri 7/24 her yerden çalışır; Yerel (RTX) modelleri doğrudan bilgisayarının ekran kartında çevrimdışı çalışır.",
-                key="ay_model_secici",
-            )
-            if secilen_m != st.session_state.secili_model:
-                st.session_state.secili_model = secilen_m
-                kullanici_ayarlarini_kaydet()
-                _y_m = yerel_ollama_model_adi(secilen_m)
-                if _y_m:
-                    modeli_bellege_isit(_y_m)
-                canli_log_ekle("✦", f"Model: {secilen_m}")
-                st.toast(f"🧠 Model seçildi: {secilen_m}")
-                st.rerun()
-
-            t1, t2, t3 = st.columns(3)
-            with t1:
-                y_turbo = st.toggle(t("turbo_mod", aktif_dil), value=st.session_state.turbo_hiz_modu, key="ay_tog_turbo")
-            with t2:
-                y_web = st.toggle(t("canli_web", aktif_dil), value=st.session_state.web_arama_aktif, key="ay_tog_web")
-            with t3:
-                y_tel = st.toggle(t("telemetri_cubugu", aktif_dil), value=st.session_state.canli_panel_acik, key="ay_tog_tel")
-            if (
-                y_turbo != st.session_state.turbo_hiz_modu
-                or y_web != st.session_state.web_arama_aktif
-                or y_tel != st.session_state.canli_panel_acik
-            ):
-                st.session_state.turbo_hiz_modu = y_turbo
-                st.session_state.web_arama_aktif = y_web
-                st.session_state.canli_panel_acik = y_tel
-                kullanici_ayarlarini_kaydet()
-                st.rerun()
-
-        with st.container(border=True):
-            st.markdown("#### ⚡ Token & Kullanım Limitleri")
-            _token_gun_kontrol()
-            _b_tok = int(st.session_state.get("bugun_token", 0))
-            _b_ist = int(st.session_state.get("bugun_istek", 0))
-            _t_tok = int(st.session_state.get("toplam_token", 0))
-            _m_tok = int(st.session_state.get("max_yanit_token", 65536))
-            _g_lim = int(st.session_state.get("gunluk_token_limiti", 0))
-
-            tk1, tk2, tk3, tk4 = st.columns(4)
-            tk1.metric("📊 Bugün Token", f"{_b_tok:,}".replace(",", "."))
-            tk2.metric("💬 Bugün Mesaj", _b_ist)
-            tk3.metric("🏆 Toplam Token", f"{_t_tok:,}".replace(",", "."))
-            tk4.metric("🎯 Yanıt Limiti", f"{_m_tok:,}".replace(",", "."))
-
-            if _g_lim > 0:
-                oran_tok = min(1.0, _b_tok / max(1, _g_lim))
-                st.progress(oran_tok, text=f"Günlük Kota: {_b_tok:,} / {_g_lim:,} token (%{oran_tok * 100:.1f})".replace(",", "."))
-            else:
-                st.caption("∞ Günlük kişisel limit: **Sınırsız** • Bulut Gemini kotası dolarsa yedek modellere otomatik geçilir.")
-
-            tl_c1, tl_c2, tl_c3 = st.columns([2.2, 2.2, 1.3])
-            with tl_c1:
-                _YANIT_SECENEKLERI = {
-                    2048: "2.048 — Kısa & Hızlı",
-                    4096: "4.096 — Dengeli",
-                    8192: "8.192 — Detaylı",
-                    16384: "16.384 — Uzun Kod & Oyun",
-                    32768: "32.768 — Mega Yanıt",
-                    65536: "65.536 — Maksimum (Varsayılan)",
-                }
-                _yk = list(_YANIT_SECENEKLERI.keys())
-                sec_mt = st.selectbox(
-                    "Tek Yanıt Maksimum Token",
-                    options=_yk,
-                    index=_yk.index(_m_tok) if _m_tok in _yk else len(_yk) - 1,
-                    format_func=lambda k: _YANIT_SECENEKLERI[k],
-                    key="ay_max_yanit_token",
+            st.markdown("##### 🧠 Model & Ses")
+            st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
+            ai_c1, ai_c2 = st.columns(2, gap="large")
+            with ai_c1:
+                secilen_m = st.selectbox(
+                    "Aktif Dil Modeli",
+                    options=mevcut_modeller,
+                    index=mevcut_modeller.index(st.session_state.secili_model) if st.session_state.secili_model in mevcut_modeller else 0,
+                    key="ay_model_secici",
                 )
-                if sec_mt != _m_tok:
-                    st.session_state["max_yanit_token"] = sec_mt
+                if secilen_m != st.session_state.secili_model:
+                    st.session_state.secili_model = secilen_m
                     kullanici_ayarlarini_kaydet()
-                    st.toast(f"🎯 Yanıt token limiti: {sec_mt:,}".replace(",", "."))
+                    _y_m = yerel_ollama_model_adi(secilen_m)
+                    if _y_m:
+                        modeli_bellege_isit(_y_m)
+                    canli_log_ekle("✦", f"Model: {secilen_m}")
+                    st.toast(f"🧠 Model seçildi: {secilen_m}")
                     st.rerun()
-            with tl_c2:
-                _GUNLUK_SECENEKLERI = {
-                    0: "∞ Sınırsız (Önerilen)",
-                    50000: "50.000 token / gün",
-                    100000: "100.000 token / gün",
-                    250000: "250.000 token / gün",
-                    500000: "500.000 token / gün",
-                    1000000: "1.000.000 token / gün",
-                }
-                _gk = list(_GUNLUK_SECENEKLERI.keys())
-                sec_gl = st.selectbox(
-                    "Günlük Kişisel Token Limiti",
-                    options=_gk,
-                    index=_gk.index(_g_lim) if _g_lim in _gk else 0,
-                    format_func=lambda k: _GUNLUK_SECENEKLERI[k],
-                    key="ay_gunluk_token_lim",
-                )
-                if sec_gl != _g_lim:
-                    st.session_state["gunluk_token_limiti"] = sec_gl
-                    kullanici_ayarlarini_kaydet()
-                    st.toast("⚡ Günlük token limiti güncellendi!")
-                    st.rerun()
-            with tl_c3:
-                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
-                if st.button("🔄 Sıfırla", use_container_width=True, key="btn_ay_tok_sifirla", help="Bugünkü token sayacını sıfırla"):
-                    st.session_state["bugun_token"] = 0
-                    st.session_state["bugun_istek"] = 0
-                    kullanici_ayarlarini_kaydet()
-                    st.toast("🔄 Bugünkü token sayacı sıfırlandı!")
-                    st.rerun()
-
-        with st.container(border=True):
-            st.markdown("#### 🎙️ Canlı Ses & Tercüman Varsayılanları")
-            sv1, sv2 = st.columns(2)
-            with sv1:
+            with ai_c2:
                 ses_kodlar = list(SES_PROFILLERI.keys())
                 sec_ses = st.selectbox(
-                    "Canlı Sesli Sohbet Sesi",
+                    "Canlı Ses Profili",
                     options=ses_kodlar,
                     format_func=lambda k: SES_PROFILLERI[k],
                     index=ses_kodlar.index(st.session_state.get("canli_ses_profili", "Aoede")) if st.session_state.get("canli_ses_profili", "Aoede") in ses_kodlar else 0,
@@ -3590,10 +3555,13 @@ if st.session_state.aktif_ekran == "Ayarlar":
                     st.session_state.pop("canli_ses_token", None)
                     kullanici_ayarlarini_kaydet()
                     st.toast(f"🎙️ Ses profili kaydedildi: {sec_ses}")
-            with sv2:
+
+            st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
+            ai_r2_c1, ai_r2_c2 = st.columns([1.2, 1.8], gap="large")
+            with ai_r2_c1:
                 td_kodlar = list(TERCUME_DILLERI.keys())
                 sec_td = st.selectbox(
-                    "Canlı Tercüman Hedef Dili",
+                    "Tercüman Hedef Dili",
                     options=td_kodlar,
                     format_func=lambda k: TERCUME_DILLERI[k],
                     index=td_kodlar.index(st.session_state.get("canli_hedef_dil", "en")) if st.session_state.get("canli_hedef_dil", "en") in td_kodlar else 0,
@@ -3603,94 +3571,206 @@ if st.session_state.aktif_ekran == "Ayarlar":
                     st.session_state["canli_hedef_dil"] = sec_td
                     st.session_state.pop("canli_ses_token", None)
                     kullanici_ayarlarini_kaydet()
-                    st.toast(f"🌍 Tercüman hedef dili kaydedildi: {TERCUME_DILLERI[sec_td]}")
+                    st.toast(f"🌍 Tercüman dili: {TERCUME_DILLERI[sec_td]}")
+            with ai_r2_c2:
+                st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
+                t1, t2, t3 = st.columns(3)
+                with t1:
+                    y_turbo = st.toggle(t("turbo_mod", aktif_dil), value=st.session_state.turbo_hiz_modu, key="ay_tog_turbo")
+                with t2:
+                    y_web = st.toggle(t("canli_web", aktif_dil), value=st.session_state.web_arama_aktif, key="ay_tog_web")
+                with t3:
+                    y_tel = st.toggle(t("telemetri_cubugu", aktif_dil), value=st.session_state.canli_panel_acik, key="ay_tog_tel")
+                if (
+                    y_turbo != st.session_state.turbo_hiz_modu
+                    or y_web != st.session_state.web_arama_aktif
+                    or y_tel != st.session_state.canli_panel_acik
+                ):
+                    st.session_state.turbo_hiz_modu = y_turbo
+                    st.session_state.web_arama_aktif = y_web
+                    st.session_state.canli_panel_acik = y_tel
+                    kullanici_ayarlarini_kaydet()
+                    st.rerun()
 
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
         with st.container(border=True):
-            st.markdown("#### ✍️ Özel Sistem Talimatı (Custom Instructions)")
-            st.caption("Comolokko'nun her sohbette ve canlı görüşmede mutlaka uymasını istediğin kişisel kurallarını yaz.")
+            st.markdown("##### ⚡ Token & Kullanım")
+            _token_gun_kontrol()
+            _b_tok = int(st.session_state.get("bugun_token", 0))
+            _b_ist = int(st.session_state.get("bugun_istek", 0))
+            _t_tok = int(st.session_state.get("toplam_token", 0))
+            _m_tok = int(st.session_state.get("max_yanit_token", 65536))
+            _g_lim = int(st.session_state.get("gunluk_token_limiti", 0))
+
+            _b_tok_s = f"{_b_tok:,}".replace(",", ".")
+            _t_tok_s = f"{_t_tok:,}".replace(",", ".")
+            st.markdown(
+                f"<div style='display:flex;flex-wrap:wrap;gap:14px;color:#b8b5ad;font-size:0.84rem;margin:4px 0 12px 0;'>"
+                f"<span>📊 Bugün: <strong style='color:#f3f2ef;'>{_b_tok_s}</strong> token ({_b_ist} mesaj)</span>"
+                f"<span>•</span>"
+                f"<span>🏆 Toplam: <strong style='color:#f3f2ef;'>{_t_tok_s}</strong> token</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+            if _g_lim > 0:
+                oran_tok = min(1.0, _b_tok / max(1, _g_lim))
+                st.progress(oran_tok, text=f"Günlük Kota: {_b_tok_s} / {_g_lim:,} (%{oran_tok * 100:.1f})".replace(",", "."))
+
+            tl_c1, tl_c2, tl_c3 = st.columns([2.2, 2.2, 1.1], gap="medium")
+            with tl_c1:
+                _YANIT_SECENEKLERI = {
+                    2048: "2.048 — Kısa",
+                    4096: "4.096 — Dengeli",
+                    8192: "8.192 — Detaylı",
+                    16384: "16.384 — Uzun Kod",
+                    32768: "32.768 — Mega",
+                    65536: "65.536 — Maksimum",
+                }
+                _yk = list(_YANIT_SECENEKLERI.keys())
+                sec_mt = st.selectbox(
+                    "Tek Yanıt Limiti",
+                    options=_yk,
+                    index=_yk.index(_m_tok) if _m_tok in _yk else len(_yk) - 1,
+                    format_func=lambda k: _YANIT_SECENEKLERI[k],
+                    key="ay_max_yanit_token",
+                )
+                if sec_mt != _m_tok:
+                    st.session_state["max_yanit_token"] = sec_mt
+                    kullanici_ayarlarini_kaydet()
+                    st.toast(f"🎯 Yanıt limiti: {sec_mt:,}".replace(",", "."))
+                    st.rerun()
+            with tl_c2:
+                _GUNLUK_SECENEKLERI = {
+                    0: "∞ Sınırsız",
+                    50000: "50.000 / gün",
+                    100000: "100.000 / gün",
+                    250000: "250.000 / gün",
+                    500000: "500.000 / gün",
+                    1000000: "1.000.000 / gün",
+                }
+                _gk = list(_GUNLUK_SECENEKLERI.keys())
+                sec_gl = st.selectbox(
+                    "Günlük Limit",
+                    options=_gk,
+                    index=_gk.index(_g_lim) if _g_lim in _gk else 0,
+                    format_func=lambda k: _GUNLUK_SECENEKLERI[k],
+                    key="ay_gunluk_token_lim",
+                )
+                if sec_gl != _g_lim:
+                    st.session_state["gunluk_token_limiti"] = sec_gl
+                    kullanici_ayarlarini_kaydet()
+                    st.toast("⚡ Günlük limit güncellendi!")
+                    st.rerun()
+            with tl_c3:
+                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                if st.button("🔄 Sıfırla", use_container_width=True, key="btn_ay_tok_sifirla"):
+                    st.session_state["bugun_token"] = 0
+                    st.session_state["bugun_istek"] = 0
+                    kullanici_ayarlarini_kaydet()
+                    st.toast("🔄 Sayaç sıfırlandı!")
+                    st.rerun()
+
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
+        _ozel_dolu = bool(str(st.session_state.get("ozel_sistem_talimati", "")).strip())
+        with st.expander("✍️ Özel Sistem Talimatı" + (" (Aktif)" if _ozel_dolu else " (İsteğe Bağlı)"), expanded=False):
             ozel_t_in = st.text_area(
                 "Özel Talimatların",
                 value=st.session_state.get("ozel_sistem_talimati", ""),
-                placeholder="Örn: Bana her zaman kısa, net ve somut örneklerle cevap ver. Kod yazarken açıklamaları Türkçe tut.",
-                height=105,
+                placeholder="Örn: Kısa ve net cevap ver, kod örneklerini Türkçe açıkla.",
+                height=90,
                 label_visibility="collapsed",
                 key="ay_ozel_talimat",
             )
             ot_c1, ot_c2 = st.columns([3, 1])
             with ot_c1:
-                if st.button("💾 Özel Talimatı Kaydet", type="primary", use_container_width=True, key="btn_ay_talimat_kaydet"):
+                if st.button("💾 Kaydet", type="primary", use_container_width=True, key="btn_ay_talimat_kaydet"):
                     st.session_state["ozel_sistem_talimati"] = ozel_t_in.strip()[:1200]
                     kullanici_ayarlarini_kaydet()
-                    st.success("Özel talimatların hesabına kalıcı olarak kaydedildi!")
+                    st.toast("💾 Özel talimat kaydedildi!")
+                    st.rerun()
             with ot_c2:
                 if st.button("Temizle", use_container_width=True, key="btn_ay_talimat_sil"):
                     st.session_state["ozel_sistem_talimati"] = ""
                     kullanici_ayarlarini_kaydet()
                     st.rerun()
 
-    # ── TAB 3: API ANAHTARLARI & SİSTEM DURUMU ──────────────────────────────
+    # ── TAB 3: SİSTEM & API (SADE TEK KART) ─────────────────────────────────
     with tab_api:
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
         with st.container(border=True):
-            st.markdown("#### 📡 Canlı Motor & Bağlantı Durumu")
+            st.markdown("##### 📡 Sistem Durumu & API Anahtarları")
             b_ok, b_etk = bulut_db_durumu()
             gem_ok = bool(gizli_anahtar_al("GEMINI_API_KEY"))
             hf_ok = bool(gizli_anahtar_al("HF_TOKEN"))
             yerel_mod_say = sum(1 for m in mevcut_modeller if yerel_ollama_model_adi(m))
-            sd1, sd2, sd3, sd4 = st.columns(4)
-            sd1.metric("☁️ Bulut DB", "Aktif" if b_ok else "Yerel", b_etk if b_ok else "Disk")
-            sd2.metric("✨ Gemini API", "Bağlı" if gem_ok else "Eksik", "Live + Flash")
-            sd3.metric("🤗 HuggingFace", "Bağlı" if hf_ok else "Eksik", "Görsel/Müzik")
-            sd4.metric("🖥️ RTX Ollama", f"{yerel_mod_say} Model" if yerel_mod_say else "Kapalı", "Yerel GPU")
-
-        with st.container(border=True):
-            st.markdown("#### 🔑 Kişisel API Anahtarları (İsteğe Bağlı)")
-            st.caption("Kendi ücretsiz Gemini veya HuggingFace anahtarını girerek kişisel kotanla yüksek hızda üretim yapabilirsin. Anahtarlar sadece bu oturumda tutulur.")
-            g_key_in = st.text_input(
-                "Gemini API Key (Flash + Live Vision + Translate)",
-                value=st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""),
-                type="password",
-                placeholder="AIza... (aistudio.google.com/apikey)",
-                key="inp_gemini_key",
+            _durum_rozetler = [
+                ("☁️ Bulut DB", "Aktif" if b_ok else "Yerel", b_ok),
+                ("✨ Gemini", "Bağlı" if gem_ok else "Eksik", gem_ok),
+                ("🤗 HuggingFace", "Bağlı" if hf_ok else "Eksik", hf_ok),
+                ("🖥️ RTX Ollama", f"{yerel_mod_say} Model" if yerel_mod_say else "Kapalı", yerel_mod_say > 0),
+            ]
+            rozet_html = "".join(
+                f"<span style='padding:5px 11px;border-radius:99px;font-size:0.78rem;"
+                f"background:rgba({'74,222,128' if ok else '160,160,160'},0.11);"
+                f"border:1px solid rgba({'74,222,128' if ok else '160,160,160'},0.28);"
+                f"color:{'#86efac' if ok else '#9ca3af'};'>{ad}: <strong>{dr}</strong></span>"
+                for ad, dr, ok in _durum_rozetler
             )
-            if g_key_in != st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""):
-                st.session_state["kullanici_anahtar_GEMINI_API_KEY"] = g_key_in.strip()
-                st.session_state.pop("canli_ses_token", None)
-                st.toast("🔑 Gemini API anahtarı güncellendi")
+            st.markdown(f"<div style='display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 16px 0;'>{rozet_html}</div>", unsafe_allow_html=True)
 
-            hf_key_in = st.text_input(
-                "HuggingFace Token (FLUX + Z-Image + MusicGen + Wan)",
-                value=st.session_state.get("kullanici_anahtar_HF_TOKEN", ""),
-                type="password",
-                placeholder="hf_... (huggingface.co/settings/tokens)",
-                key="inp_hf_token",
-            )
-            if hf_key_in != st.session_state.get("kullanici_anahtar_HF_TOKEN", ""):
-                st.session_state["kullanici_anahtar_HF_TOKEN"] = hf_key_in.strip()
-                st.toast("🔑 HuggingFace token güncellendi")
+            ak1, ak2 = st.columns(2, gap="large")
+            with ak1:
+                g_key_in = st.text_input(
+                    "🔑 Gemini API Key (İsteğe Bağlı)",
+                    value=st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""),
+                    type="password",
+                    placeholder="AIza...",
+                    key="inp_gemini_key",
+                )
+                if g_key_in != st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""):
+                    st.session_state["kullanici_anahtar_GEMINI_API_KEY"] = g_key_in.strip()
+                    st.session_state.pop("canli_ses_token", None)
+                    st.toast("🔑 Gemini anahtarı güncellendi")
+            with ak2:
+                hf_key_in = st.text_input(
+                    "🔑 HuggingFace Token (İsteğe Bağlı)",
+                    value=st.session_state.get("kullanici_anahtar_HF_TOKEN", ""),
+                    type="password",
+                    placeholder="hf_...",
+                    key="inp_hf_token",
+                )
+                if hf_key_in != st.session_state.get("kullanici_anahtar_HF_TOKEN", ""):
+                    st.session_state["kullanici_anahtar_HF_TOKEN"] = hf_key_in.strip()
+                    st.toast("🔑 HuggingFace token güncellendi")
 
-    # ── TAB 4: HESAP & VERİ YÖNETİMİ ────────────────────────────────────────
+    # ── TAB 4: HESAP & VERİ (SADE TEK KART) ─────────────────────────────────
     with tab_hesap:
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
         with st.container(border=True):
-            st.markdown("#### 👤 Hesap Özeti")
-            hm1, hm2, hm3, hm4 = st.columns(4)
-            hm1.metric("💬 Sohbetler", len(st.session_state.sohbetler))
-            hm2.metric("🎨 Görseller", len(list(GORSEL_KLASORU.glob("*.png"))))
-            hm3.metric("🎬 Videolar", len(list(VIDEO_KLASORU.glob("*.mp4"))))
-            hm4.metric("🔖 Kitaplık", len(kitaplik_yukle()))
-            st.caption(
-                f"**Kullanıcı:** {aktif_kullanici.get('ad', '-')} • "
-                f"**E-posta:** `{aktif_kullanici.get('eposta', '-')}` • "
-                f"**Sağlayıcı:** `{aktif_kullanici.get('saglayici', '-')}` • "
-                f"**Yetki:** `{'ADMIN' if admin_mi(aktif_kullanici) else 'Üye'}`"
+            st.markdown("##### 👤 Hesap & Yedekleme")
+            _s_say = len(st.session_state.sohbetler)
+            _g_say = len(list(GORSEL_KLASORU.glob("*.png")))
+            _v_say = len(list(VIDEO_KLASORU.glob("*.mp4")))
+            _k_say = len(kitaplik_yukle())
+            st.markdown(
+                f"<div style='color:#d4d2cc;font-size:0.88rem;margin:4px 0 10px 0;'>"
+                f"<strong>{html.escape(aktif_kullanici.get('ad', '-'))}</strong> • "
+                f"<span style='color:#9c9a94;'>{html.escape(aktif_kullanici.get('eposta', '-'))}</span> • "
+                f"<span style='color:{aktif_palet['accent_light']};'>{'ADMIN' if admin_mi(aktif_kullanici) else 'Üye'}</span>"
+                f"</div>"
+                f"<div style='display:flex;flex-wrap:wrap;gap:14px;color:#9c9a94;font-size:0.82rem;margin-bottom:16px;'>"
+                f"<span>💬 {_s_say} Sohbet</span>"
+                f"<span>🎨 {_g_say} Görsel</span>"
+                f"<span>🎬 {_v_say} Video</span>"
+                f"<span>🔖 {_k_say} Kitaplık</span>"
+                f"</div>",
+                unsafe_allow_html=True,
             )
-
-        with st.container(border=True):
-            st.markdown("#### 📦 Yedekleme & Bakım")
-            yb1, yb2 = st.columns(2)
+            yb1, yb2 = st.columns(2, gap="medium")
             with yb1:
                 yedek_json = json.dumps(st.session_state.sohbetler, ensure_ascii=False, indent=2).encode("utf-8")
                 st.download_button(
-                    "📥 Tüm Sohbetleri JSON İndir",
+                    "📥 Sohbetleri Yedekle (JSON)",
                     data=yedek_json,
                     file_name=f"comolokko_sohbet_yedek_{datetime.now().strftime('%Y%m%d')}.json",
                     mime="application/json",
@@ -4742,7 +4822,14 @@ if st.session_state.aktif_ekran == "Videolar":
                 key="vid_t2v_prompt",
             )
             st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
-            vc2, _, vc3 = st.columns([1.8, 1.6, 1.6], gap="medium")
+            vc1_s, vc2, vc3 = st.columns([2.2, 1.3, 1.5], gap="medium")
+            with vc1_s:
+                v_stil = st.selectbox(
+                    "Video Stili",
+                    ["Doğal (İsteğime Göre)", "Sinematik & Gerçekçi", "3D Render", "Anime & Manga", "Cyberpunk"],
+                    index=0,
+                    key="vid_t2v_stil",
+                )
             with vc2:
                 v_sure = st.selectbox("Video Süresi", [3, 4, 5, 6], index=1, format_func=lambda x: f"{x} saniye", key="vid_t2v_sure")
             with vc3:
@@ -4751,10 +4838,10 @@ if st.session_state.aktif_ekran == "Videolar":
 
             if v_uret_btn and v_prompt.strip():
                 with st.status("AI Video Motoru Çalışıyor...", expanded=True) as v_st:
-                    st.write("**Adım 1:** Sahne sinematik İngilizce video promptuna çevriliyor...")
-                    ing_v = gorsel_promptu_ingilizceye_cevir(v_prompt, st.session_state.secili_model, st.session_state.gorsel_stili)
+                    st.write("**Adım 1:** Sahne net İngilizce sinematik video promptuna çevriliyor...")
+                    ing_v = gorsel_promptu_ingilizceye_cevir(v_prompt, st.session_state.secili_model, v_stil)
                     st.code(ing_v, language="text")
-                    st.write("**Adım 2:** Video kareleri / AI difüzyon akışı oluşturuluyor (Veo / LTX-Video / Wan 2.1 / HD MP4)...")
+                    st.write("**Adım 2:** Gerçek AI Video motorları deneniyor (Gemini Omni 1.2 → LTX-2.3 → LTX-2 Turbo → Wan 2.2)...")
                     mp4_bytes, v_motor = video_uret_gelismis(ing_v, kaynak_gorsel=None, sure_sn=v_sure)
                     if mp4_bytes:
                         vyol = videoyu_diske_kaydet(mp4_bytes, v_prompt, motor_adi=v_motor)
@@ -6688,15 +6775,15 @@ if kullanici_girdisi:
             st.session_state.aktif_arac = None
         with st.chat_message("assistant"):
             with st.status("AI Video Motoru Çalışıyor...", expanded=True) as status_kutu:
-                adim_kaydet(f"Video üretim isteği algılandı ({st.session_state.gorsel_stili})", status_kutu)
+                adim_kaydet("Video üretim isteği algılandı (Doğal / İsteğime Göre)", status_kutu)
                 ing_v_prompt = gorsel_promptu_ingilizceye_cevir(
                     kullanici_girdisi,
                     st.session_state.secili_model,
-                    st.session_state.gorsel_stili
+                    "Doğal (İsteğime Göre)"
                 )
                 status_kutu.code(ing_v_prompt, language="text")
                 kaynak_img = yuklenen_resimler[0] if yuklenen_resimler else None
-                adim_kaydet("AI video akışı hazırlanıyor (Google Veo • LTX-Video • Wan 2.1 • HD MP4)...", status_kutu)
+                adim_kaydet("AI video akışı hazırlanıyor (Gemini Omni 1.2 → LTX-2.3 → LTX-2 Turbo → Wan 2.2)...", status_kutu)
 
                 mp4_bytes, v_motor = video_uret_gelismis(ing_v_prompt, kaynak_gorsel=kaynak_img, sure_sn=4)
                 gecen_sure = f"{time.time() - baslangic_zamani:.2f} sn"
