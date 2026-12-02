@@ -1,10 +1,14 @@
 import io
+import os
 import re
+import time
 import html
 import json
 import uuid
 import wave
 import base64
+import socket
+import ipaddress
 import urllib.parse
 from datetime import datetime
 import requests
@@ -12,12 +16,54 @@ from PIL import Image
 from medya_motoru import gizli_anahtar_al
 from bulut_db import bulut_oku, bulut_yaz
 
+MAX_WEB_INDIRME_BAYT = 8 * 1024 * 1024  # 8 MB OOM/DoS üst sınırı
+_HATA_SON_GONDERIM: dict[str, float] = {}
+
+
+def _guvenli_dis_url_mi(url: str) -> bool:
+    """
+    SSRF Kalkanı: Yalnızca genel internete açık http/https adreslerine izin verir.
+    localhost, 127.0.0.1, 169.254.169.254 (bulut metadata), 10.x / 192.168.x / 172.16.x ve IPv6 yerel ağları engeller.
+    """
+    try:
+        parsed = urllib.parse.urlparse(str(url or "").strip())
+        if parsed.scheme not in ("http", "https"):
+            return False
+        host = (parsed.hostname or "").strip().lower()
+        if not host or host in ("localhost", "localhost.localdomain", "metadata.google.internal", "metadata"):
+            return False
+        if host.endswith((".local", ".internal", ".localhost")):
+            return False
+        # Doğrudan IP veya DNS çözümlemesi — dönen TÜM IP adresleri genel (is_global) olmak zorunda!
+        try:
+            ip_obj = ipaddress.ip_address(host)
+            return ip_obj.is_global and not (ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast or ip_obj.is_unspecified)
+        except ValueError:
+            pass
+        bilgiler = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+        if not bilgiler:
+            return False
+        for _, _, _, _, sockaddr in bilgiler:
+            ip_obj = ipaddress.ip_address(sockaddr[0])
+            if not ip_obj.is_global or ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast or ip_obj.is_unspecified:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def _canvas_html_guvenli_temizle(kod: str) -> str:
+    """Canvas önizleme HTML'inin üst Streamlit penceresine (window.parent/top) veya çerezlere erişmesini engeller."""
+    temiz = re.sub(r"\b(?:window\s*\.\s*)?(?:parent|top)\b", "window", kod, flags=re.IGNORECASE)
+    temiz = re.sub(r"\bdocument\s*\.\s*cookie\b", "''", temiz, flags=re.IGNORECASE)
+    return temiz
+
 
 # ==============================================================================
 # 1. CANLI UYGULAMA & OYUN ÖNİZLEME (CLAUDE ARTIFACTS / CANVAS)
 # ==============================================================================
 def canli_html_bloklarini_bul(metin: str) -> list[str]:
-    """Asistan yanıtındaki çalışabilir HTML/CSS/JS bloklarını çıkarır (hem ```html hem çıplak <!DOCTYPE html>)."""
+    """Asistan yanıtındaki çalışabilir HTML/CSS/JS bloklarını çıkarır ve üst pencere erişiminden arındırır."""
     if not metin:
         return []
     gecerli = []
@@ -29,12 +75,12 @@ def canli_html_bloklarini_bul(metin: str) -> list[str]:
         low = temiz.lower()
         if lang.lower() in ("html", "htm") or "<!doctype html" in low or ("<html" in low and "</html>" in low):
             if any(tag in low for tag in ["<html", "<body", "<canvas", "<script", "<style", "<div", "<svg"]):
-                gecerli.append(temiz)
+                gecerli.append(_canvas_html_guvenli_temizle(temiz))
     # 2. Kod çiti olmadan doğrudan <!DOCTYPE html> ... </html> yazıldıysa
     if not gecerli:
         for m in re.findall(r"(<!DOCTYPE\s+html[\s\S]*?</html>)", metin, flags=re.IGNORECASE):
             if len(m.strip()) >= 80:
-                gecerli.append(m.strip())
+                gecerli.append(_canvas_html_guvenli_temizle(m.strip()))
     return gecerli
 
 
@@ -166,33 +212,61 @@ def gemini_youtube_video_analiz(youtube_url: str, kullanici_sorusu: str = "") ->
 
 
 def web_sayfasi_metin_cek(url: str) -> dict:
-    """Herhangi bir web makalesinin veya doğrudan .pdf linkinin temiz metnini çıkarır."""
+    """SSRF ve bellek taşması korumalı web makalesi / .pdf link okuyucu (yalnızca genel internete açık URL'ler, maks 8 MB)."""
     try:
-        r = requests.get(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ComolokkoAI/6.0"},
-            timeout=14,
-        )
-        if r.status_code != 200:
+        mevcut_url = str(url or "").strip()
+        r = None
+        for _ in range(4):
+            if not _guvenli_dis_url_mi(mevcut_url):
+                return {"url": url, "baslik": url, "icerik": ""}
+            r = requests.get(
+                mevcut_url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ComolokkoAI/6.0"},
+                timeout=12,
+                allow_redirects=False,
+                stream=True,
+            )
+            if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("Location"):
+                yeni_hedef = urllib.parse.urljoin(mevcut_url, r.headers["Location"])
+                r.close()
+                mevcut_url = yeni_hedef
+                continue
+            break
+        if r is None or r.status_code != 200:
+            if r is not None:
+                r.close()
             return {"url": url, "baslik": url, "icerik": ""}
-        ct = (r.headers.get("content-type") or "").lower()
-        if "application/pdf" in ct or url.lower().split("?")[0].endswith(".pdf"):
+
+        # Akıştan maksimum 8 MB oku (dev dosya / OOM DoS koruması)
+        tampon = bytearray()
+        try:
+            for parca in r.iter_content(chunk_size=65536):
+                if not parca:
+                    continue
+                tampon.extend(parca)
+                if len(tampon) > MAX_WEB_INDIRME_BAYT:
+                    break
+        finally:
+            ct = (r.headers.get("content-type") or "").lower()
+            r.close()
+        ham_bayt = bytes(tampon)
+
+        if "application/pdf" in ct or mevcut_url.lower().split("?")[0].endswith(".pdf"):
             try:
                 import pypdf
-                rd = pypdf.PdfReader(io.BytesIO(r.content))
+                rd = pypdf.PdfReader(io.BytesIO(ham_bayt))
                 sayfalar = [p.extract_text() or "" for p in rd.pages[:50]]
                 pdf_txt = "\n".join(sayfalar).strip()
-                return {"url": url, "baslik": f"PDF Belgesi ({len(rd.pages)} sayfa)", "icerik": pdf_txt[:32000]}
+                return {"url": mevcut_url, "baslik": f"PDF Belgesi ({len(rd.pages)} sayfa)", "icerik": pdf_txt[:32000]}
             except Exception:
-                return {"url": url, "baslik": url, "icerik": ""}
-        r.encoding = r.apparent_encoding or "utf-8"
-        ham = r.text
+                return {"url": mevcut_url, "baslik": mevcut_url, "icerik": ""}
+        ham = ham_bayt.decode("utf-8", errors="replace")
         m_t = re.search(r"<title[^>]*>(.*?)</title>", ham, flags=re.IGNORECASE | re.DOTALL)
-        baslik = html.unescape(m_t.group(1)).strip() if m_t else url
+        baslik = html.unescape(m_t.group(1)).strip() if m_t else mevcut_url
         temiz = re.sub(r"<(script|style|noscript|nav|footer|header|svg)[^>]*>.*?</\1>", " ", ham, flags=re.IGNORECASE | re.DOTALL)
         temiz = re.sub(r"<[^>]+>", " ", temiz)
         temiz = html.unescape(re.sub(r"\s+", " ", temiz)).strip()
-        return {"url": url, "baslik": baslik[:120], "icerik": temiz[:18000]}
+        return {"url": mevcut_url, "baslik": baslik[:120], "icerik": temiz[:18000]}
     except Exception:
         return {"url": url, "baslik": url, "icerik": ""}
 
@@ -659,10 +733,20 @@ ADMIN_EPOSTALAR = {
 
 
 def admin_mi(kullanici: dict | None) -> bool:
+    """
+    Admin yetkisini YALNIZCA doğrulanmış Google OAuth oturumuna veya yerel Windows sahibi profiline verir.
+    Doğrulanmamış şifreli e-posta kayıtları asla admin yetkisi alamaz!
+    """
     if not kullanici:
         return False
     ep = str(kullanici.get("eposta", "")).strip().lower()
-    return ep in ADMIN_EPOSTALAR or kullanici.get("uid") == "local_owner"
+    saglayici = str(kullanici.get("saglayici", "")).strip().lower()
+    uid = str(kullanici.get("uid", "")).strip()
+    if saglayici == "google" and ep in {"erayturhan.336@gmail.com", "erayturhan.117@gmail.com"}:
+        return True
+    if saglayici == "local" and uid == "local_owner" and os.name == "nt":
+        return True
+    return False
 
 
 def hata_raporlarini_yukle() -> list[dict]:
@@ -685,17 +769,24 @@ def hata_raporu_gonder(
     sorulan_soru: str = "",
     ai_yaniti: str = "",
     ekran: str = "Sohbet",
-) -> dict:
-    """Kullanıcının bildirdiği hatayı tam bağlamıyla (soru + bozuk yanıt + ekran) Firebase'e kaydeder."""
+) -> dict | None:
+    """Kullanıcının bildirdiği hatayı anti-spam hız sınırlamasıyla Firebase'e kaydeder."""
+    kimlik_k = (kullanici_eposta or kullanici_ad or "anonim").strip().lower()
+    simdi = time.time()
+    son = _HATA_SON_GONDERIM.get(kimlik_k, 0.0)
+    if simdi - son < 15:
+        return None
+    _HATA_SON_GONDERIM[kimlik_k] = simdi
+
     liste = hata_raporlarini_yukle()
     rapor = {
         "id": uuid.uuid4().hex[:8],
         "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
         "durum": "acik",
-        "kullanici": kullanici_ad or "Anonim",
-        "eposta": kullanici_eposta or "",
-        "kategori": kategori or "Genel Hata",
-        "ekran": ekran or "Sohbet",
+        "kullanici": (kullanici_ad or "Anonim")[:50],
+        "eposta": (kullanici_eposta or "")[:100],
+        "kategori": (kategori or "Genel Hata")[:60],
+        "ekran": (ekran or "Sohbet")[:40],
         "aciklama": (aciklama or "").strip()[:1500],
         "sorulan_soru": (sorulan_soru or "").strip()[:1200],
         "ai_yaniti": (ai_yaniti or "").strip()[:2000],

@@ -8,14 +8,15 @@ from pathlib import Path
 from datetime import datetime
 
 
-# Kesinlikle engellenecek yıkıcı sistem komutları (LLM halüsinasyonuna karşı sert güvenlik kalkanı)
+# Kesinlikle engellenecek yıkıcı, gizlenmiş veya kalıcılık kuran sistem komutları (sert güvenlik kalkanı)
 YASAKLI_DESENLER = [
     r"\bformat\s+[a-z]:",
     r"\bdiskpart\b",
     r"\brm\s+-rf\s+/",
     r"\bdel\s+/[sqf]+\s+[a-z]:[\\/]",
     r"\bremove-item\b.*-recurse.*\b[a-z]:[\\/](\s|$|windows|users[\\/]?\s*$)",
-    r"\breg\s+delete\s+hklm",
+    r"\breg\s+(delete|add)\s+hklm",
+    r"\breg\s+add\b.*\\run\b",
     r"\bbcdedit\b",
     r"\bcipher\s+/w",
     r"\bshutdown\s+/s",
@@ -23,9 +24,33 @@ YASAKLI_DESENLER = [
     r"\brestart-computer\b",
     r"\bmkfs\b",
     r"\bnet\s+user\b",
+    r"\bnew-localuser\b",
     r"\btakeown\b",
     r"\bicacls\b.*:f",
+    r"(?:^|\s)-(?:e|ec|enc|encodedcommand)\s+[a-z0-9+/=]{12,}",
+    r"\b(?:iex|invoke-expression)\b",
+    r"\b(?:downloadstring|downloadfile|net\.webclient)\b",
+    r"\b(?:certutil|bitsadmin)\b.*(?:-urlcache|/transfer)",
+    r"\b(?:set-mppreference|add-mppreference)\b",
+    r"\bschtasks\s+/create\b",
+    r"secrets\.toml",
 ]
+
+
+def _dosya_yazma_guvenli_mi(yol_s: str) -> tuple[bool, str]:
+    """Sistem klasörlerine, Windows başlangıç klasörüne ve secrets.toml'a yazmayı engeller."""
+    try:
+        cozulen = str(Path(yol_s).resolve()).lower()
+    except Exception:
+        return False, "Geçersiz dosya yolu."
+    yasakli_yollar = [
+        "\\windows\\", "/windows/", "system32", "syswow64",
+        "\\program files", "\\programdata\\",
+        "\\start menu\\programs\\startup", "\\.streamlit\\", "secrets.toml",
+    ]
+    if any(y in cozulen for y in yasakli_yollar):
+        return False, "Güvenlik Kalkanı: Sistem, başlangıç veya gizli yapılandırma klasörüne yazma engellendi."
+    return True, "Uygun"
 
 
 def pc_komutu_guvenli_mi(komut: str) -> tuple[bool, str]:
@@ -134,9 +159,10 @@ def pc_eylem_planla(kullanici_istegi: str, llm_fn=None) -> dict | None:
                         komut_ozetleri.append(k)
                     elif tip == "dosya_yaz":
                         yol = str(ad.get("yol", "")).strip()
-                        if any(yasak in yol.lower() for yasak in ["c:\\windows", "c:/windows", "system32"]):
+                        d_ok, d_neden = _dosya_yazma_guvenli_mi(yol)
+                        if not d_ok:
                             hepsi_guvenli = False
-                            guvenlik_notu = "Sistem klasörüne yazma engellendi."
+                            guvenlik_notu = d_neden
                         komut_ozetleri.append(f"# Dosya Yaz: {yol}")
                     elif tip == "ekran_goruntusu_analiz":
                         komut_ozetleri.append(f"# Ekran Görüntüsü Al ve Vision Analiz Et: {ad.get('soru', kullanici_istegi)}")
@@ -205,8 +231,9 @@ def pc_plani_calistir(plan: dict, llm_fn=None) -> dict:
         if tip == "dosya_yaz":
             yol_s = str(ad.get("yol", "")).strip()
             icerik = str(ad.get("icerik", ""))
-            if any(yasak in yol_s.lower() for yasak in ["c:\\windows", "c:/windows", "system32"]):
-                sonuclar.append({"baslik": ad_baslik, "basarili": False, "cikti": "", "hata": "Sistem klasörüne yazma engellendi."})
+            d_ok, d_neden = _dosya_yazma_guvenli_mi(yol_s)
+            if not d_ok:
+                sonuclar.append({"baslik": ad_baslik, "basarili": False, "cikti": "", "hata": d_neden})
                 tum_basarili = False
                 continue
             try:

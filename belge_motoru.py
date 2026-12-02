@@ -347,15 +347,20 @@ def json_to_xlsx_bytes(tablo_verisi: dict) -> bytes:
     header_fill = PatternFill("solid", fgColor="D97757")
     header_font = Font(bold=True, color="FFFFFF", size=11)
 
+    def _excel_hucre_guvenli(deger):
+        if isinstance(deger, str) and deger and deger[0] in ("=", "+", "-", "@", "\t", "\r"):
+            return "'" + deger
+        return deger
+
     for c_i, col_name in enumerate(basliklar, 1):
-        cell = ws.cell(row=1, column=c_i, value=str(col_name))
+        cell = ws.cell(row=1, column=c_i, value=_excel_hucre_guvenli(str(col_name)))
         cell.fill = header_fill
         cell.font = header_font
         cell.alignment = Alignment(horizontal="center", vertical="center")
 
     for r_i, row in enumerate(satirlar, 2):
         for c_i, val in enumerate(row, 1):
-            ws.cell(row=r_i, column=c_i, value=val)
+            ws.cell(row=r_i, column=c_i, value=_excel_hucre_guvenli(val))
 
     for col in ws.columns:
         max_len = max((len(str(c.value or "")) for c in col), default=12)

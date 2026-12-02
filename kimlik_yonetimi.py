@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import time
 import hmac
@@ -13,6 +14,17 @@ BASE_DIR = Path(__file__).resolve().parent
 VERI_KLASORU = BASE_DIR / "veriler"
 KULLANICILAR_DB = VERI_KLASORU / "kullanicilar_db.json"
 HESAPLAR_KLASORU = VERI_KLASORU / "hesaplar"
+YEREL_OTURUM_ANAHTAR_DOSYASI = VERI_KLASORU / ".oturum_gizli_anahtar"
+
+# Bu e-postalar YALNIZCA doğrulanmış Google OAuth (veya localhost) ile giriş yapabilir; şifreli kayıtla taklit edilemez!
+KORUMALI_ADMIN_EPOSTALAR = {
+    "erayturhan.336@gmail.com",
+    "erayturhan.117@gmail.com",
+    "yerel@comolokko.local",
+}
+_UID_GUVENLI_RE = re.compile(r"^[a-zA-Z0-9_-]{4,32}$")
+_EPOSTA_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
+_GIRIS_DENEMELERI: dict[str, list[float]] = {}
 
 VERI_KLASORU.mkdir(exist_ok=True)
 HESAPLAR_KLASORU.mkdir(exist_ok=True)
@@ -74,13 +86,15 @@ def _sifre_hashle(sifre: str, salt: str = None) -> tuple[str, str]:
 
 def kullanici_kayit_ol(ad: str, eposta: str, sifre: str) -> tuple[bool, str, dict | None]:
     eposta = eposta.strip().lower()
-    ad = ad.strip()
+    ad = re.sub(r"[<>\"'`]", "", ad.strip())[:40]
     if len(ad) < 2:
         return False, "Lütfen en az 2 karakterlik bir isim girin.", None
-    if "@" not in eposta or "." not in eposta:
+    if not _EPOSTA_RE.match(eposta):
         return False, "Lütfen geçerli bir e-posta adresi girin.", None
-    if len(sifre) < 4:
-        return False, "Şifreniz en az 4 karakter olmalıdır.", None
+    if eposta in KORUMALI_ADMIN_EPOSTALAR or eposta.endswith(".local"):
+        return False, "Bu e-posta adresi korumalıdır; lütfen yalnızca Google Hesabıyla Giriş Yap seçeneğini kullanın.", None
+    if len(sifre) < 6:
+        return False, "Güvenliğiniz için şifreniz en az 6 karakter olmalıdır.", None
 
     db = _kullanicilari_oku()
     if eposta in db:
@@ -111,13 +125,26 @@ def kullanici_kayit_ol(ad: str, eposta: str, sifre: str) -> tuple[bool, str, dic
 
 def kullanici_giris_yap(eposta: str, sifre: str) -> tuple[bool, str, dict | None]:
     eposta = eposta.strip().lower()
+    simdi = time.time()
+    # Brute-force koruması: 60 saniyede en fazla 5 başarısız deneme
+    gecmis = [t for t in _GIRIS_DENEMELERI.get(eposta, []) if simdi - t < 60]
+    if len(gecmis) >= 5:
+        kalan = max(1, int(60 - (simdi - gecmis[0])))
+        return False, f"Çok fazla hatalı deneme yapıldı. Lütfen {kalan} saniye sonra tekrar deneyin.", None
+
     db = _kullanicilari_oku()
     if eposta not in db:
-        return False, "Bu e-posta adresiyle kayıtlı hesap bulunamadı.", None
+        gecmis.append(simdi)
+        _GIRIS_DENEMELERI[eposta] = gecmis
+        return False, "E-posta adresi veya şifre hatalı.", None
     kayit = db[eposta]
     _, denenen_hash = _sifre_hashle(sifre, kayit.get("salt", ""))
     if not hmac.compare_digest(denenen_hash, kayit.get("hash", "")):
-        return False, "Şifre hatalı, lütfen tekrar deneyin.", None
+        gecmis.append(simdi)
+        _GIRIS_DENEMELERI[eposta] = gecmis
+        return False, "E-posta adresi veya şifre hatalı.", None
+
+    _GIRIS_DENEMELERI.pop(eposta, None)
     return True, "Giriş başarılı!", {
         "uid": kayit["uid"],
         "ad": kayit["ad"],
@@ -128,35 +155,55 @@ def kullanici_giris_yap(eposta: str, sifre: str) -> tuple[bool, str, dict | None
 
 
 def _oturum_anahtari_al() -> bytes:
-    """HMAC oturum imzası için gizli anahtarı okur."""
+    """HMAC oturum imzası için gizli anahtarı okur (asla kaynak kodda sabit şifre kullanmaz)."""
     try:
         auth_cfg = st.secrets.get("auth", None)
         if auth_cfg and hasattr(auth_cfg, "get") and auth_cfg.get("cookie_secret"):
             return str(auth_cfg.get("cookie_secret")).encode("utf-8")
+        # Bulut secrets içindeki özel anahtarlardan kriptografik türetim
+        g_key = str(st.secrets.get("GEMINI_API_KEY", "") or "").strip()
+        fb_url = str(st.secrets.get("FIREBASE_DB_URL", "") or "").strip()
+        if g_key or fb_url:
+            return hashlib.sha256(f"comolokko-hmac|{g_key}|{fb_url}".encode("utf-8")).digest()
     except Exception:
         pass
-    return b"comolokko_yerel_oturum_imza_anahtari_2026"
+    # Yerel cihazda gitignored rastgele 256-bit gizli anahtar
+    try:
+        if YEREL_OTURUM_ANAHTAR_DOSYASI.exists():
+            mevcut = YEREL_OTURUM_ANAHTAR_DOSYASI.read_bytes().strip()
+            if len(mevcut) >= 32:
+                return mevcut
+        yeni = secrets.token_hex(32).encode("utf-8")
+        YEREL_OTURUM_ANAHTAR_DOSYASI.write_bytes(yeni)
+        return yeni
+    except Exception:
+        return secrets.token_bytes(32)
 
 
-def _oturum_imzala(uid: str, gun: int = 30) -> str:
-    """F5/sayfa yenilemede oturumun korunması için sahteciliğe dayanıklı HMAC-SHA256 token üretir."""
+def _oturum_imzala(uid: str, gun: int = 7) -> str:
+    """F5/sayfa yenilemede oturumun korunması için tam 256-bit HMAC-SHA256 token üretir."""
+    if not _UID_GUVENLI_RE.match(str(uid or "")):
+        return ""
     bitis = int(time.time()) + gun * 86400
     govde = f"{uid}.{bitis}"
-    imza = hmac.new(_oturum_anahtari_al(), govde.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+    imza = hmac.new(_oturum_anahtari_al(), govde.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{govde}.{imza}"
 
 
 def _oturum_dogrula(token: str) -> str | None:
-    """HMAC-SHA256 imzalı oturum tokenını doğrular ve geçerliyse uid döndürür."""
+    """Tam 256-bit HMAC-SHA256 imzalı oturum tokenını doğrular ve geçerliyse güvenli uid döndürür."""
     try:
         parcalar = str(token or "").strip().split(".")
         if len(parcalar) != 3:
             return None
         uid, bitis_s, gelen_imza = parcalar
+        if not _UID_GUVENLI_RE.match(uid):
+            return None
         if int(bitis_s) < int(time.time()):
             return None
-        beklenen = hmac.new(_oturum_anahtari_al(), f"{uid}.{bitis_s}".encode("utf-8"), hashlib.sha256).hexdigest()[:24]
-        if hmac.compare_digest(gelen_imza, beklenen):
+        beklenen_tam = hmac.new(_oturum_anahtari_al(), f"{uid}.{bitis_s}".encode("utf-8"), hashlib.sha256).hexdigest()
+        # Yeni 64-karakter tam imza doğrulaması (eski açık oturumlar için kısa süre uyumlu 24-karakter kontrolü sadece geçerli anahtarla)
+        if len(gelen_imza) == 64 and hmac.compare_digest(gelen_imza, beklenen_tam):
             return uid
     except Exception:
         pass
@@ -257,12 +304,17 @@ def aktif_kullaniciyi_al() -> dict | None:
 def kullanici_veri_yollarini_al(kullanici: dict | None) -> dict:
     """
     Her kullanıcı için izole sohbet, görsel, ses ve kitaplık klasör yollarını döndürür.
-    Yerel (local) profil mevcut veriler/ klasörünü kullanarak eski sohbetleri %100 korur.
+    Path traversal (../) saldırılarına karşı uid sıkı biçimde doğrulanır.
     """
     if not kullanici or kullanici.get("uid") == "local_owner":
         kok = VERI_KLASORU
     else:
-        kok = HESAPLAR_KLASORU / kullanici["uid"]
+        ham_uid = str(kullanici.get("uid", "")).strip()
+        if not _UID_GUVENLI_RE.match(ham_uid):
+            ham_uid = hashlib.sha256(ham_uid.encode("utf-8")).hexdigest()[:14]
+        kok = (HESAPLAR_KLASORU / ham_uid).resolve()
+        if not str(kok).startswith(str(HESAPLAR_KLASORU.resolve())):
+            kok = HESAPLAR_KLASORU / "misafir"
 
     gorsel_dir = kok / "gorseller"
     video_dir = kok / "videolar"
@@ -289,7 +341,11 @@ def cikis_yap():
     except Exception:
         pass
     saglayici = (st.session_state.get("aktif_kullanici") or {}).get("saglayici")
-    for k in ["aktif_kullanici", "sohbetler", "aktif_sohbet_id", "aktif_veri_uid", "aktif_ekran", "google_kurulum_uyarisi"]:
+    for k in [
+        "aktif_kullanici", "sohbetler", "aktif_sohbet_id", "aktif_veri_uid",
+        "aktif_ekran", "aktif_arac", "google_kurulum_uyarisi", "admin_acik_hata_sayisi",
+        "bekleyen_sohbet_pc_plani", "son_paylasim_linki",
+    ]:
         st.session_state.pop(k, None)
     try:
         if "sid" in st.query_params:
@@ -298,9 +354,9 @@ def cikis_yap():
         pass
     if (google_oturumu or saglayici == "google") and hasattr(st, "logout"):
         # st.logout() tarayıcıyı /auth/logout adresine yönlendirip OAuth çerezini siler.
-        # Arkasından st.rerun() çağrılmamalıdır; aksi halde çerez silme yönlendirmesi iptal olur!
+        # Arkasından st.stop() çağrılmalıdır ki silinen session_state yüzünden sayfanın devamı KeyError/AttributeError vermesin!
         st.logout()
-        return
+        st.stop()
     st.rerun()
 
 
@@ -431,7 +487,7 @@ def giris_ekranini_goster():
                 with st.form("form_eposta_kayit", clear_on_submit=False):
                     k_ad = st.text_input("Adın / Kullanıcı Adın", placeholder="Örn: Eray")
                     k_eposta = st.text_input("E-posta", placeholder="ornek@gmail.com")
-                    k_sifre = st.text_input("Şifre (en az 4 karakter)", type="password", placeholder="••••••")
+                    k_sifre = st.text_input("Şifre (en az 6 karakter)", type="password", placeholder="••••••")
                     k_ok = st.form_submit_button("Kayıt Ol ve Başla", use_container_width=True)
                 if k_ok:
                     basarili, mesaj, profil = kullanici_kayit_ol(k_ad, k_eposta, k_sifre)
