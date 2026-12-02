@@ -748,9 +748,61 @@ st.markdown("""
             max-width: 38px !important;
         }
         .main .stButton > button {
-            min-height: 42px !important;
+            min-height: 38px !important;
             font-size: 0.82rem !important;
-            padding: 0.5rem 0.75rem !important;
+            padding: 0.42rem 0.72rem !important;
+        }
+        /* Mobilde mesaj altı aksiyon butonları (Sesli Oku, Kaydet, PDF, Sorun Bildir, Yeniden Üret) aşağı uzamasın — tek kompakt satırda yan yana dizilsin! */
+        .stChatMessage div[data-testid="stHorizontalBlock"] {
+            display: flex !important;
+            flex-direction: row !important;
+            flex-wrap: wrap !important;
+            align-items: center !important;
+            gap: 6px !important;
+            margin-top: 4px !important;
+        }
+        .stChatMessage div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"],
+        .stChatMessage div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+            flex: 0 0 auto !important;
+            width: auto !important;
+            min-width: 0 !important;
+        }
+        .stChatMessage div[data-testid="stHorizontalBlock"] button {
+            min-height: 30px !important;
+            height: 30px !important;
+            padding: 0.2rem 0.58rem !important;
+            font-size: 0.74rem !important;
+            border-radius: 8px !important;
+            width: auto !important;
+            white-space: nowrap !important;
+        }
+        .stChatMessage div[data-testid="stExpander"] summary {
+            padding: 0.32rem 0.65rem !important;
+            font-size: 0.75rem !important;
+        }
+        /* Mobilde sohbet üst çubuğu (Paylaş, İndir, Temizle, ⋮) ve Stüdyo/Keşfet üst menüsü yan yana kompakt pill olsun */
+        .comolokko-hub-bar div[data-testid="stHorizontalBlock"],
+        .main div[data-testid="stHorizontalBlock"]:has(button[data-testid="stPopoverButton"]) {
+            display: flex !important;
+            flex-direction: row !important;
+            flex-wrap: wrap !important;
+            align-items: center !important;
+            gap: 6px !important;
+        }
+        .comolokko-hub-bar div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"],
+        .comolokko-hub-bar div[data-testid="stHorizontalBlock"] > div[data-testid="column"],
+        .main div[data-testid="stHorizontalBlock"]:has(button[data-testid="stPopoverButton"]) > div[data-testid="stColumn"],
+        .main div[data-testid="stHorizontalBlock"]:has(button[data-testid="stPopoverButton"]) > div[data-testid="column"] {
+            flex: 0 0 auto !important;
+            width: auto !important;
+            min-width: 0 !important;
+        }
+        .comolokko-hub-bar button,
+        .main div[data-testid="stHorizontalBlock"]:has(button[data-testid="stPopoverButton"]) button {
+            min-height: 32px !important;
+            padding: 0.25rem 0.65rem !important;
+            font-size: 0.76rem !important;
+            width: auto !important;
         }
     }
     /* iOS Safari: Mesaj kutusuna dokunulduğunda istenmeyen ekran yakınlaştırmasını (auto-zoom) önler */
