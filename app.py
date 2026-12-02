@@ -90,6 +90,7 @@ from mega_ozellikler import (
     hafiza_sil,
     hafiza_otomatik_tara,
     hafiza_sistem_eki,
+    gecmis_sohbetlerden_baglam_bul,
     karakterleri_yukle,
     ozel_karakter_olustur,
     ozel_karakter_sil,
@@ -3275,6 +3276,15 @@ if st.session_state.aktif_ekran == "CanliSes":
         _hf_canli = hafiza_sistem_eki(aktif_kullanici["uid"], kullanici_yollari["kok"])
         if _hf_canli:
             canli_sistem += _hf_canli
+        _gecmis_canli = gecmis_sohbetlerden_baglam_bul(
+            "",
+            st.session_state.get("sohbetler") or {},
+            "",
+            max_ozet_sohbet=5,
+            max_detay_sohbet=0,
+        )
+        if _gecmis_canli:
+            canli_sistem += _gecmis_canli
         _ozel_t_canli = str(st.session_state.get("ozel_sistem_talimati", "")).strip()
         if _ozel_t_canli:
             canli_sistem += f"\nKullanıcının özel tercihleri: {_ozel_t_canli}"
@@ -6332,10 +6342,11 @@ if kullanici_girdisi:
 
         adim_kaydet("Yanıt akışı başlatılıyor...", None)
 
-        # Otomatik Kişisel Hafıza Taraması (ChatGPT Memory)
+        # Otomatik Kişisel Hafıza Taraması (Hitap Tercihi + Tercihler + Kişisel Bilgiler)
         _yeni_hafiza_not = hafiza_otomatik_tara(aktif_kullanici["uid"], kullanici_yollari["kok"], kullanici_girdisi)
         if _yeni_hafiza_not:
-            adim_kaydet(f"🧠 Kalıcı hafızaya eklendi: {_yeni_hafiza_not[:60]}", None)
+            adim_kaydet(f"🧠 Kişisel hafızaya kaydedildi: {_yeni_hafiza_not[:75]}", None)
+            st.toast(f"🧠 Kişisel hafızaya kaydedildi: {_yeni_hafiza_not[:65]}")
 
         aktif_sistem_metni = SISTEM_PROMPTLARI.get(st.session_state.sohbet_modu, SISTEM_PROMPTLARI["Sohbet"])
         if aktif_dil != "tr":
@@ -6351,6 +6362,15 @@ if kullanici_girdisi:
         _hafiza_ek = hafiza_sistem_eki(aktif_kullanici["uid"], kullanici_yollari["kok"])
         if _hafiza_ek:
             aktif_sistem_metni += _hafiza_ek
+        _gecmis_baglam = gecmis_sohbetlerden_baglam_bul(
+            st.session_state.aktif_sohbet_id,
+            st.session_state.get("sohbetler") or {},
+            kullanici_girdisi,
+        )
+        if _gecmis_baglam:
+            aktif_sistem_metni += _gecmis_baglam
+            if "DETAYLI GEÇMİŞ SOHBET ALINTILARI" in _gecmis_baglam:
+                adim_kaydet("🧠 Kişisel geçmiş sohbet hafızası tarandı", None)
         _ozel_t_sohbet = str(st.session_state.get("ozel_sistem_talimati", "")).strip()
         if _ozel_t_sohbet:
             aktif_sistem_metni += f"\n\n[KULLANICININ ÖZEL SİSTEM TALİMATI]:\n{_ozel_t_sohbet}"

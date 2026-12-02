@@ -520,8 +520,12 @@ def muzik_uret(kullanici_tarifi: str, tur_adi: str = "✨ Serbest (İsteğime G�
 
 
 # ==============================================================================
-# 2. KALICI KİŞİSEL HAFIZA (CHATGPT MEMORY — FİREBASE + YEREL)
+# 2. KALICI KİŞİSEL HAFIZA & KİŞİYE ÖZEL GEÇMİŞ SOHBET HATIRLAMA (FİREBASE + YEREL)
 # ==============================================================================
+def _tr_kucuk(metin: str) -> str:
+    return (metin or "").replace("İ", "i").replace("I", "ı").lower()
+
+
 def _hafiza_dosya_yolu(kok_klasor: Path) -> Path:
     return kok_klasor / "kisisel_hafiza.json"
 
@@ -543,9 +547,13 @@ def hafiza_yukle(uid: str, kok_klasor: Path) -> list[dict]:
 
 
 def hafiza_kaydet(uid: str, kok_klasor: Path, liste: list[dict]):
-    temiz = liste[:40]
+    temiz = liste[:60]
     try:
-        _hafiza_dosya_yolu(kok_klasor).write_text(json.dumps(temiz, ensure_ascii=False, indent=2), encoding="utf-8")
+        yol = _hafiza_dosya_yolu(kok_klasor)
+        yol.parent.mkdir(parents=True, exist_ok=True)
+        tmp_yol = yol.with_suffix(".json.tmp")
+        tmp_yol.write_text(json.dumps(temiz, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp_yol, yol)
     except Exception:
         pass
     if uid and uid != "local_owner":
@@ -555,12 +563,14 @@ def hafiza_kaydet(uid: str, kok_klasor: Path, liste: list[dict]):
             pass
 
 
-def hafiza_ekle(uid: str, kok_klasor: Path, not_metni: str) -> tuple[bool, list[dict]]:
+def hafiza_ekle(uid: str, kok_klasor: Path, not_metni: str, on_ek_degistir: str | None = None) -> tuple[bool, list[dict]]:
     metin = (not_metni or "").strip()[:240]
     if len(metin) < 3:
         return False, hafiza_yukle(uid, kok_klasor)
     liste = hafiza_yukle(uid, kok_klasor)
-    if any(x.get("metin", "").lower() == metin.lower() for x in liste):
+    if on_ek_degistir:
+        liste = [x for x in liste if not str(x.get("metin", "")).startswith(on_ek_degistir)]
+    if any(_tr_kucuk(str(x.get("metin", ""))) == _tr_kucuk(metin) for x in liste):
         return False, liste
     liste.insert(0, {
         "id": uuid.uuid4().hex[:8],
@@ -577,40 +587,314 @@ def hafiza_sil(uid: str, kok_klasor: Path, hid: str) -> list[dict]:
     return liste
 
 
+_GECERSIZ_HITAP_KELIMELERI = {
+    "ne", "nasıl", "neden", "niye", "kim", "nerede", "hangi", "bir", "şey", "bi", "birşey",
+    "yardım", "yaz", "yap", "ver", "söyle", "anlat", "kod", "pdf", "göster", "bunu", "şunu",
+    "onu", "evet", "hayır", "yok", "var", "tamam", "olur", "lütfen", "bak", "gel", "git",
+    "merhaba", "selam", "teşekkür", "sağol", "artık", "bundan", "sonra", "hep", "her",
+}
+
+
+def _hitap_temizle(ham: str) -> str:
+    aday = re.sub(r'^[\s"\'«»`*.,!?;:-]+|[\s"\'«»`*.,!?;:-]+$', "", (ham or "").strip())
+    aday = re.sub(r"\s+", " ", aday)
+    if not aday or len(aday) < 2 or len(aday) > 28:
+        return ""
+    kelimeler = aday.split()
+    if len(kelimeler) > 3:
+        return ""
+    if _tr_kucuk(kelimeler[0]) in _GECERSIZ_HITAP_KELIMELERI:
+        return ""
+    if any(_tr_kucuk(k) in {"deme", "etme", "değil", "mısın", "misin", "musun", "müsün"} for k in kelimeler):
+        return ""
+    return aday
+
+
 def hafiza_otomatik_tara(uid: str, kok_klasor: Path, kullanici_mesaji: str) -> str | None:
-    """Kullanıcının kendisi hakkında verdiği net kişisel bilgileri otomatik algılayıp kalıcı hafızaya ekler."""
+    """
+    Kullanıcının hitap tercihlerini ('bana kralım de'), açık hatırlatma/kural komutlarını
+    ve kişisel bilgilerini otomatik algılayıp SADECE o kullanıcının kalıcı hafızasına ekler.
+    """
     m = (kullanici_mesaji or "").strip()
-    if len(m) < 8 or len(m) > 260:
+    if len(m) < 6 or len(m) > 420:
         return None
-    desenler = [
-        r"(?:bunu\s+hatırla|unutma|aklında\s+tut|hafızana\s+kaydet)\s*[:,-]?\s*(.+)",
-        r"(?:benim\s+adım|adım)\s+([A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:\s+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?)",
-        r"(?:ben\s+)([a-zçğıöşüA-ZÇĞİÖŞÜ\s]{3,40}\s+(?:okuyorum|öğrencisiyim|mühendisiyim|geliştiricisiyim|çalışıyorum))",
-        r"(?:my name is)\s+([A-Za-z]{2,24})",
-        r"(?:remember that)\s+(.+)",
+    eklenenler: list[str] = []
+
+    # 1A. Hitap tercihini iptal etme ("bana artık kralım deme" / "bana patron diye hitap etme")
+    iptal_es = re.search(
+        r"\bbana\s+(?:artık\s+|bundan\s+sonra\s+)?[^.!?\n]{1,28}?\s*(?:diye\s+(?:hitap\s+etme|seslenme|çağırma)|deme)\b",
+        m,
+        flags=re.IGNORECASE,
+    )
+    if iptal_es:
+        mevcut = hafiza_yukle(uid, kok_klasor)
+        yeni_liste = [x for x in mevcut if not str(x.get("metin", "")).startswith("[Hitap Tercihi]")]
+        if len(yeni_liste) != len(mevcut):
+            hafiza_kaydet(uid, kok_klasor, yeni_liste)
+            eklenenler.append("Özel hitap tercihi kaldırıldı")
+
+    # 1B. Hitap / Lakap tercihi ("bana kralım de", "bundan sonra bana patron diye hitap et", "hitabın cano olsun", "call me boss")
+    if not iptal_es:
+        hitap_desenleri = [
+            r"\b(?:bundan\s+sonra\s+|artık\s+|her\s+zaman\s+|lütfen\s+)?bana\s+[\"']?([A-ZÇĞİÖŞÜa-zçğıöşü0-9\s\-]{2,28}?)[\"']?\s+diye\s+(?:hitap\s+et|seslen|çağır)(?:\s+lütfen|\s+olur\s+mu|\s+tamam\s+mı)?(?:$|[\s,!.?;:])",
+            r"\b(?:bundan\s+sonra\s+|artık\s+|her\s+zaman\s+|lütfen\s+)?bana\s+[\"']?([A-ZÇĞİÖŞÜa-zçğıöşü0-9\s\-]{2,26}?)[\"']?\s+de(?:$|[\s,!.?;:]|\s+(?:lütfen|tamam|olur|anlaştık))",
+            r"\b(?:bana\s+)?hitabın\s+[\"']?([A-ZÇĞİÖŞÜa-zçğıöşü0-9\s\-]{2,26}?)[\"']?\s+olsun\b",
+            r"\b(?:always\s+)?(?:call\s+me|address\s+me\s+as)\s+[\"']?([A-Za-z0-9\s\-]{2,26}?)[\"']?(?:$|[,!.?;])",
+        ]
+        for hd in hitap_desenleri:
+            hes = re.search(hd, m, flags=re.IGNORECASE)
+            if hes:
+                hitap = _hitap_temizle(hes.group(1))
+                if hitap:
+                    hitap_not = f"[Hitap Tercihi] Kullanıcıya tüm sohbetlerde her zaman '{hitap}' şeklinde hitap et."
+                    eklendi, _ = hafiza_ekle(uid, kok_klasor, hitap_not, on_ek_degistir="[Hitap Tercihi]")
+                    if eklendi:
+                        eklenenler.append(f"Hitap: '{hitap}'")
+                    break
+
+    # 2. Açık Hatırlatma & Kalıcı Davranış Tercihleri
+    acik_desenler = [
+        r"(?:bunu\s+hatırla|bunu\s+unutma|unutma|aklında\s+tut|hafızana\s+(?:kaydet|yaz|ekle)|bunu\s+hafızana\s+al)\s*[:,-]?\s*([^\n]{5,200})",
+        r"\b(bundan\s+sonra\s+(?:hep|her\s+zaman|bana)\s+[^\n.!?]{5,180})",
+        r"\b(her\s+zaman\s+(?:kısa|uzun|detaylı|maddeli|türkçe|ingilizce|samimi|resmi|kod|örnek|adım\s+adım)[^\n.!?]{2,150})",
+        r"\b(?:remember\s+that|keep\s+in\s+mind\s+that|from\s+now\s+on)\s+([^\n.!?]{5,180})",
     ]
-    for d in desenler:
-        es = re.search(d, m, flags=re.IGNORECASE)
-        if es:
-            yakalanan = es.group(0).strip().rstrip(".")
+    for ad in acik_desenler:
+        aes = re.search(ad, m, flags=re.IGNORECASE)
+        if aes:
+            yakalanan = aes.group(1).strip().rstrip(".,;")
+            # Hitap komutuyla aynı cümleyi ikinci kez ekleme
+            if len(yakalanan) >= 5 and not any(k in _tr_kucuk(yakalanan) for k in ["diye hitap et", "diye seslen", "bana kralım de"]):
+                eklendi, _ = hafiza_ekle(uid, kok_klasor, f"[Tercih/Not] {yakalanan}")
+                if eklendi:
+                    eklenenler.append(yakalanan[:80])
+                break
+
+    # 3. Kişisel Bilgiler (Ad, bölüm/okul/meslek, şehir, proje, hedef, favori)
+    kisisel_desenler = [
+        r"\b((?:benim\s+adım|adım)\s+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24}(?:\s+[A-ZÇĞİÖŞÜa-zçğıöşü]{2,24})?)",
+        r"\b(ben\s+[a-zçğıöşüA-ZÇĞİÖŞÜ0-9\s']{3,48}\s+(?:okuyorum|öğrencisiyim|mühendisiyim|geliştiricisiyim|çalışıyorum|yaşıyorum))",
+        r"\b((?:bölümüm|okulum|üniversitem|mesleğim|memleketim|projem|hedefim|en\s+sevdiğim\s+\w+|favori\s+\w+|tuttuğum\s+takım)\s+[^\n.!?,]{2,80})",
+        r"\b(my\s+name\s+is\s+[A-Za-z]{2,24}(?:\s+[A-Za-z]{2,24})?)",
+    ]
+    for kd in kisisel_desenler:
+        if len(eklenenler) >= 2:
+            break
+        kes = re.search(kd, m, flags=re.IGNORECASE)
+        if kes:
+            yakalanan = kes.group(1).strip().rstrip(".,;")
             if len(yakalanan) >= 5:
                 eklendi, _ = hafiza_ekle(uid, kok_klasor, yakalanan)
                 if eklendi:
-                    return yakalanan
-    return None
+                    eklenenler.append(yakalanan[:80])
+
+    return " • ".join(eklenenler) if eklenenler else None
 
 
 def hafiza_sistem_eki(uid: str, kok_klasor: Path) -> str:
     liste = hafiza_yukle(uid, kok_klasor)
     if not liste:
         return ""
-    satirlar = [f"- {x.get('metin', '')}" for x in liste[:20] if x.get("metin")]
+    satirlar = [f"- {x.get('metin', '')}" for x in liste[:25] if x.get("metin")]
     if not satirlar:
         return ""
-    return (
-        "\n\n[KULLANICI HAKKINDA KALICI KİŞİSEL HAFIZA — Doğal şekilde hatırla ve yanıtlarını buna göre kişiselleştir]:\n"
-        + "\n".join(satirlar)
+    hitap_var = any(str(x.get("metin", "")).startswith("[Hitap Tercihi]") for x in liste[:25])
+    ek_kural = (
+        "\n⚠️ ÖNCELİKLİ HİTAP KURALI: Yukarıda '[Hitap Tercihi]' kayıtlı olduğu için varsayılan nötr hitap kuralını "
+        "bu kullanıcı özelinde GEÇERSİZ KIL ve TÜM sohbetlerde (yeni sohbetler dahil) mutlaka bu kullanıcının seçtiği hitapla konuş!"
+        if hitap_var
+        else ""
     )
+    return (
+        "\n\n[KULLANICIYA ÖZEL KALICI HAFIZA — Sadece bu hesaba aittir. Tüm sohbetlerde doğal şekilde hatırla ve yanıtlarını buna göre kişiselleştir]:\n"
+        + "\n".join(satirlar)
+        + ek_kural
+    )
+
+
+_TR_STOPWORDS = {
+    "bir", "veya", "için", "ile", "ama", "fakat", "lakin", "ancak", "çünkü", "bana", "benim",
+    "senin", "bizim", "sizin", "onun", "bunu", "şunu", "onu", "bunlar", "şunlar", "nedir",
+    "nasıl", "neden", "niye", "kim", "hangi", "nerede", "misin", "mısın", "musun", "müsün",
+    "olur", "oldu", "olsun", "tamam", "lütfen", "daha", "gibi", "kadar", "olan", "olarak",
+    "hakkında", "yapar", "yaptı", "yapalım", "istiyorum", "merhaba", "selam", "hey", "naber",
+    "nasılsın", "evet", "hayır", "yok", "var", "şey", "çok", "biraz", "şimdi", "burada",
+    "oradan", "buradan", "the", "and", "for", "with", "that", "this", "from", "about", "what",
+}
+
+_GECMIS_ATIF_TETIKLEYICILERI = (
+    "geçen", "önceki", "diğer sohbet", "başka sohbet", "eski sohbet", "daha önce",
+    "dün", "hatırlıyor", "hatırla", "bahsettiğim", "yaptığımız", "konuştuğumuz",
+    "hazırladığımız", "oluşturduğumuz", "yazdığımız", "çözdüğümüz", "devam edelim",
+    "kaldığımız", "söylemiştim", "demiştim", "istemiştim", "ne konuştuk", "ne yaptık",
+    "hakkımda", "beni tanıyor", "son sohbet", "önceden", "geçenki", "az önce", "başka bir sohbette",
+)
+
+
+def _sohbet_mesaj_metni(icerik) -> str:
+    """Metin veya multimodal (liste) sohbet mesajından temiz düz metin çıkarır."""
+    if isinstance(icerik, str):
+        return icerik
+    if isinstance(icerik, list):
+        parcalar = []
+        for item in icerik:
+            if not isinstance(item, dict):
+                continue
+            tur = item.get("type")
+            if tur == "text" and item.get("text"):
+                parcalar.append(str(item["text"]))
+            elif tur == "file" and item.get("file_name"):
+                parcalar.append(f"[Eklenen dosya: {item['file_name']}]")
+            elif tur in ("image", "image_url"):
+                parcalar.append("[Eklenen görsel]")
+        return " ".join(parcalar)
+    return str(icerik or "")
+
+
+def _ozet_metin_temizle(metin: str, max_len: int = 180) -> str:
+    """Dev HTML/kod bloklarını kısaltıp okunaklı tek satır özet üretir."""
+    s = str(metin or "")
+    s = re.sub(r"```html[\s\S]*?```", " [Canlı HTML/Canvas uygulaması üretildi] ", s, flags=re.IGNORECASE)
+    s = re.sub(r"```[\w+-]*[\s\S]*?```", " [kod bloğu] ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    if len(s) > max_len:
+        s = s[: max_len - 1].rstrip() + "…"
+    return s
+
+
+def _sohbet_tarih_anahtari(tarih_str: str) -> float:
+    try:
+        return datetime.strptime(str(tarih_str or "").strip(), "%d.%m.%Y %H:%M").timestamp()
+    except Exception:
+        return 0.0
+
+
+def gecmis_sohbetlerden_baglam_bul(
+    aktif_sohbet_id: str,
+    tum_sohbetler: dict,
+    kullanici_sorusu: str,
+    max_ozet_sohbet: int = 8,
+    max_detay_sohbet: int = 2,
+) -> str:
+    """
+    SADECE oturum açmış aktif kullanıcının kendi geçmiş sohbetlerini tarar (aktif sohbet hariç).
+    - Son sohbetlerin kısa 1 satırlık fihristini verir (kullanıcı eski bir işe atıf yaparsa hemen tanısın).
+    - Kullanıcının sorusu geçmiş sohbetlerle kelime/kök bazlı eşleşirse veya geçmişe açık atıf varsa,
+      en ilgili 1-2 geçmiş sohbetten temizlenmiş detaylı özet alıntıları ekler.
+    """
+    if not isinstance(tum_sohbetler, dict) or not tum_sohbetler:
+        return ""
+
+    gecmis_liste = []
+    for sira, (sid, sdata) in enumerate(tum_sohbetler.items()):
+        if sid == aktif_sohbet_id or not isinstance(sdata, dict):
+            continue
+        mesajlar = sdata.get("mesajlar") or []
+        if not isinstance(mesajlar, list) or not mesajlar:
+            continue
+        gecmis_liste.append((sid, sdata, _sohbet_tarih_anahtari(sdata.get("tarih", "")), sira))
+
+    if not gecmis_liste:
+        return ""
+
+    # En yeniden eskiye sırala
+    gecmis_liste.sort(key=lambda x: (x[2], x[3]), reverse=True)
+
+    # 1. Kısa fihrist (son max_ozet_sohbet sohbet)
+    fihrist_satirlari = []
+    for sid, sdata, _, _ in gecmis_liste[:max_ozet_sohbet]:
+        baslik = _ozet_metin_temizle(sdata.get("baslik", "Sohbet"), 55)
+        tarih = str(sdata.get("tarih", "")).strip() or "Eski"
+        mesajlar = sdata.get("mesajlar", [])
+        ilk_u = next((_ozet_metin_temizle(_sohbet_mesaj_metni(m.get("content", "")), 85) for m in mesajlar if m.get("role") == "user"), "")
+        son_a = ""
+        for m in reversed(mesajlar):
+            if m.get("role") == "assistant":
+                son_a = _ozet_metin_temizle(_sohbet_mesaj_metni(m.get("content", "")), 90)
+                break
+        satir = f"- [{tarih}] {baslik}"
+        if ilk_u:
+            satir += f" | İstek: {ilk_u}"
+        if son_a:
+            satir += f" | Sonuç: {son_a}"
+        fihrist_satirlari.append(satir)
+
+    # 2. Sorgu eşleştirme + geçmişe açık atıf kontrolü
+    soru_kucuk = _tr_kucuk(kullanici_sorusu or "")
+    acik_atif_var = any(t in soru_kucuk for t in _GECMIS_ATIF_TETIKLEYICILERI)
+    kelimeler = [
+        k for k in re.findall(r"[a-zçğıöşü0-9]{3,}", soru_kucuk)
+        if k not in _TR_STOPWORDS
+    ]
+    # Tekrarları koruyarak benzersizleştir
+    kelimeler = list(dict.fromkeys(kelimeler))[:12]
+
+    skorlu: list[tuple[int, float, int, dict]] = []
+    if kelimeler or acik_atif_var:
+        for idx, (sid, sdata, ts, _) in enumerate(gecmis_liste[:25]):
+            baslik_k = _tr_kucuk(sdata.get("baslik", ""))
+            metin_parcalari = [
+                _ozet_metin_temizle(_sohbet_mesaj_metni(m.get("content", "")), 260)
+                for m in (sdata.get("mesajlar") or [])[-8:]
+            ]
+            govde_k = _tr_kucuk(" ".join(metin_parcalari))
+            skor = 0
+            for k in kelimeler:
+                kok = k[:5] if len(k) >= 6 else k
+                if k in baslik_k or (len(kok) >= 5 and kok in baslik_k):
+                    skor += 3
+                elif k in govde_k or (len(kok) >= 5 and kok in govde_k):
+                    skor += 1
+            if skor >= 2:
+                skorlu.append((skor, ts, idx, sdata))
+
+    skorlu.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    secilen_sohbetler: list[dict] = [item[3] for item in skorlu[:max_detay_sohbet]]
+
+    # Kullanıcı açıkça "geçen yaptığımız / dün konuştuğumuz / ne yaptık" dediyse ama kelime eşleşmesi azsa en son 1-2 sohbeti ekle
+    if acik_atif_var and len(secilen_sohbetler) < max_detay_sohbet:
+        for _, sdata, _, _ in gecmis_liste[:max_detay_sohbet]:
+            if sdata not in secilen_sohbetler:
+                secilen_sohbetler.append(sdata)
+            if len(secilen_sohbetler) >= max_detay_sohbet:
+                break
+
+    detay_bloklari = []
+    toplam_detay_karakter = 0
+    for sdata in secilen_sohbetler:
+        baslik = _ozet_metin_temizle(sdata.get("baslik", "Sohbet"), 60)
+        tarih = str(sdata.get("tarih", "")).strip() or "Eski"
+        mesajlar = (sdata.get("mesajlar") or [])[-6:]
+        satirlar = [f"### [{tarih}] {baslik}"]
+        for m in mesajlar:
+            rol = "Kullanıcı" if m.get("role") == "user" else "Comolokko"
+            lim = 190 if rol == "Kullanıcı" else 230
+            temiz_m = _ozet_metin_temizle(_sohbet_mesaj_metni(m.get("content", "")), lim)
+            if temiz_m:
+                satirlar.append(f"  {rol}: {temiz_m}")
+        blok = "\n".join(satirlar)
+        if toplam_detay_karakter + len(blok) > 1500:
+            blok = blok[: max(200, 1500 - toplam_detay_karakter)] + "…"
+        detay_bloklari.append(blok)
+        toplam_detay_karakter += len(blok)
+        if toplam_detay_karakter >= 1500:
+            break
+
+    cikti = (
+        "\n\n[KULLANICININ KENDİ ÖNCEKİ SOHBETLERİNDEN KİŞİSEL HAFIZA — SADECE BU HESABA AİTTİR]:\n"
+        "Son sohbetler fihristi:\n"
+        + "\n".join(fihrist_satirlari)
+    )
+    if detay_bloklari:
+        cikti += "\n\nDETAYLI GEÇMİŞ SOHBET ALINTILARI:\n" + "\n\n".join(detay_bloklari)
+
+    cikti += (
+        "\n\nGEÇMİŞ SOHBET HAFIZA KURALLARI:\n"
+        "- Kullanıcı başka bir sohbette yaptığı işleme, projeye, koda veya verdiği bilgiye atıfta bulunursa bu geçmiş hafızayı kullanarak kaldığı yerden doğal biçimde devam et.\n"
+        "- Mevcut soru geçmiş sohbetlerle alakasızsa bu bölümü zorla konuya dahil etme.\n"
+        "- ÖNEMLİ: Eski bir sohbette dosya/görsel eklenmiş olsa bile, kullanıcı ŞU ANKİ sohbette yeni dosya göndermediyse ASLA 'gönderdiğin dosya/fotoğraf' deme!"
+    )
+    return cikti
 
 
 # ==============================================================================
