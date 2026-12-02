@@ -629,37 +629,89 @@ st.markdown("""
         border-bottom: 1px solid rgba(255, 255, 255, 0.07);
     }
     @media (max-width: 768px) {
+        html, body, [data-testid="stAppViewContainer"], .stApp {
+            overflow-x: hidden !important;
+        }
+        [data-testid="stToolbarActions"],
+        [data-testid="stActionButtonIcon"] {
+            display: none !important;
+        }
         .main .block-container {
             max-width: 100% !important;
             padding-left: 0.75rem !important;
             padding-right: 0.75rem !important;
-            padding-top: 0.6rem !important;
-            padding-bottom: 120px !important;
+            padding-top: 3.4rem !important;
+            padding-bottom: 145px !important;
+        }
+        /* Karşılama başlığı ve alt başlık — üst barla çakışmaz, ekrana tam oturur */
+        .claude-hero {
+            padding: 12px 6px 14px 6px !important;
+        }
+        .claude-hero-title {
+            font-size: 1.62rem !important;
+            line-height: 1.24 !important;
+            margin-bottom: 8px !important;
+        }
+        .claude-hero-sub {
+            font-size: 0.82rem !important;
+            margin-bottom: 16px !important;
+            line-height: 1.45 !important;
+        }
+        /* Alt mesaj kutusu — sağa kaymadan tam ortalanmış ve Streamlit Cloud rozetinin üstünde */
+        div[data-testid="stBottom"] {
+            left: 0 !important;
+            right: 0 !important;
+            width: 100% !important;
+            padding-left: 0.65rem !important;
+            padding-right: 0.65rem !important;
+            padding-bottom: 58px !important;
+            padding-top: 8px !important;
+        }
+        div[data-testid="stBottom"] > div,
+        div[data-testid="stBottomBlockContainer"] {
+            width: 100% !important;
+            max-width: 100% !important;
+            padding-left: 0 !important;
+            padding-right: 0 !important;
+            margin: 0 !important;
         }
         div[data-testid="stChatInput"] {
-            left: 50% !important;
-            width: calc(100% - 16px) !important;
+            position: static !important;
+            left: auto !important;
+            right: auto !important;
+            bottom: auto !important;
+            transform: none !important;
+            width: 100% !important;
             max-width: 100% !important;
-            bottom: 18px !important;
+            margin: 0 auto !important;
         }
+        div[data-testid="stChatInput"] > div {
+            padding: 5px 8px !important;
+            border-radius: 16px !important;
+        }
+        div[data-testid="stChatInput"] textarea {
+            font-size: 0.88rem !important;
+            line-height: 1.35 !important;
+            padding-left: 6px !important;
+            padding-right: 6px !important;
+        }
+        /* Mobilde alt bilgi yazısını gizle (Streamlit Cloud rozetiyle çakışmasın) */
         .ag-footer-note {
-            left: 50% !important;
-            font-size: 0.64rem !important;
-            max-width: 94vw !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
+            display: none !important;
         }
-        .ag-hero-greeting {
-            font-size: 1.75rem !important;
-            line-height: 1.25 !important;
+        .stChatMessage {
+            padding: 0.8rem 0.9rem !important;
+            font-size: 0.91rem !important;
+            border-radius: 12px !important;
         }
         section[data-testid="stSidebar"] {
             width: 82vw !important;
             max-width: 300px !important;
         }
-        .stButton > button {
-            min-height: 40px !important;
-            font-size: 0.85rem !important;
+        .main .stButton > button {
+            min-height: 42px !important;
+            font-size: 0.82rem !important;
+            padding: 0.5rem 0.75rem !important;
         }
     }
 </style>
@@ -5270,7 +5322,9 @@ components.html("""
                 e.stopPropagation();
                 e.stopImmediatePropagation();
                 const rect = uploadEl.getBoundingClientRect();
-                menu.style.left = rect.left + 'px';
+                const maxSol = Math.max(10, window.parent.innerWidth - 285);
+                menu.style.left = Math.max(10, Math.min(rect.left, maxSol)) + 'px';
+                menu.style.maxWidth = 'calc(100vw - 20px)';
                 menu.style.bottom = (window.parent.innerHeight - rect.top + 10) + 'px';
                 menu.classList.toggle('gorunur');
                 return;
