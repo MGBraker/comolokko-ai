@@ -726,6 +726,27 @@ st.markdown("""
             width: 82vw !important;
             max-width: 300px !important;
         }
+        /* Mobilde sol menüdeki yan yana kolonları (Stüdyo/Keşfet ve Sohbet + Sil 🗑️) alta düşürme! */
+        section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] {
+            display: flex !important;
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            align-items: center !important;
+            gap: 6px !important;
+        }
+        section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"],
+        section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+            flex: 1 1 0% !important;
+            width: auto !important;
+            min-width: 0 !important;
+        }
+        section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:has(button[kind="tertiary"]),
+        section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:has(button[kind="tertiary"]) {
+            flex: 0 0 38px !important;
+            width: 38px !important;
+            min-width: 38px !important;
+            max-width: 38px !important;
+        }
         .main .stButton > button {
             min-height: 42px !important;
             font-size: 0.82rem !important;
