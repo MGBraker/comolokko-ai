@@ -2960,7 +2960,7 @@ with st.sidebar:
         if bulut_aktif and aktif_kullanici.get("uid") != "local_owner":
             saglayici_etiket += f" • ☁️ {bulut_etiket}"
         admin_rozet = (
-            "<span style='margin-left:6px;padding:1px 6px;border-radius:6px;background:rgba(217,119,87,0.22);color:#f59e7f;font-size:0.62rem;font-weight:700;letter-spacing:0.04em;'>ADMIN</span>"
+            "<span class='comolokko-admin-badge' style='margin-left:6px;padding:1px 6px;border-radius:6px;background:rgba(217,119,87,0.22);color:#f59e7f;font-size:0.62rem;font-weight:700;letter-spacing:0.04em;'>ADMIN</span>"
             if kullanici_admin else ""
         )
         _foto_url = str(aktif_kullanici.get("foto") or "").strip()
@@ -2968,11 +2968,11 @@ with st.sidebar:
         avatar_html = (
             f"<img src='{html.escape(_foto_url, quote=True)}' style='width:30px;height:30px;border-radius:50%;object-fit:cover;border:1px solid rgba(255,255,255,0.2);' />"
             if _foto_guvenli
-            else f"<div style='width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#d97757,#a855f7);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:0.82rem;'>{html.escape((aktif_kullanici.get('ad') or 'U')[0].upper())}</div>"
+            else f"<div class='comolokko-user-avatar' style='width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#d97757,#a855f7);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:0.82rem;'>{html.escape((aktif_kullanici.get('ad') or 'U')[0].upper())}</div>"
         )
         st.markdown(
             f"""
-            <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);margin:6px 0 6px 0;">
+            <div class="comolokko-user-card" style="display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);margin:6px 0 6px 0;">
                 {avatar_html}
                 <div style="overflow:hidden;">
                     <div style="color:#f3f2ef;font-size:0.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{html.escape(aktif_kullanici.get('ad', 'Kullanıcı'))}{admin_rozet}</div>
@@ -3015,94 +3015,222 @@ if st.session_state.pop("_mobil_sidebar_kapat", False):
 TEMA_PALETLERI = {
     "Sinematik & Gerçekçi": {
         "bg": "#131312",
+        "bg_rgb": "19, 19, 18",
         "sb": "#0e0e0d",
+        "sb_rgb": "14, 14, 13",
+        "surface": "#1b1b19",
+        "surface_hover": "#232320",
+        "border": "rgba(255, 255, 255, 0.09)",
         "accent": "#d97757",
         "accent_rgb": "217, 119, 87",
         "accent_light": "#f59e7f",
+        "accent_btn_fg": "#ffffff",
         "secondary_rgb": "99, 102, 241",
-        "orb_grad": "linear-gradient(135deg, #d97757, #a855f7)"
+        "orb_grad": "linear-gradient(135deg, #d97757, #a855f7)",
     },
     "Cyberpunk": {
         "bg": "#080b12",
-        "sb": "#05070c",
+        "bg_rgb": "8, 11, 18",
+        "sb": "#05070d",
+        "sb_rgb": "5, 7, 13",
+        "surface": "#0f1522",
+        "surface_hover": "#151e30",
+        "border": "rgba(0, 229, 255, 0.14)",
         "accent": "#00e5ff",
         "accent_rgb": "0, 229, 255",
         "accent_light": "#67e8f9",
+        "accent_btn_fg": "#041118",
         "secondary_rgb": "217, 70, 239",
-        "orb_grad": "linear-gradient(135deg, #00e5ff, #d946ef)"
+        "orb_grad": "linear-gradient(135deg, #00e5ff, #d946ef)",
     },
     "Anime & Manga": {
         "bg": "#140e14",
-        "sb": "#0e090e",
+        "bg_rgb": "20, 14, 20",
+        "sb": "#0e090f",
+        "sb_rgb": "14, 9, 15",
+        "surface": "#1d141e",
+        "surface_hover": "#271b28",
+        "border": "rgba(244, 63, 94, 0.16)",
         "accent": "#f43f5e",
         "accent_rgb": "244, 63, 94",
         "accent_light": "#fda4af",
+        "accent_btn_fg": "#ffffff",
         "secondary_rgb": "168, 85, 247",
-        "orb_grad": "linear-gradient(135deg, #f43f5e, #c084fc)"
+        "orb_grad": "linear-gradient(135deg, #f43f5e, #c084fc)",
     },
     "3D Render": {
         "bg": "#0c1017",
-        "sb": "#080b10",
+        "bg_rgb": "12, 16, 23",
+        "sb": "#080b11",
+        "sb_rgb": "8, 11, 17",
+        "surface": "#131926",
+        "surface_hover": "#1a2234",
+        "border": "rgba(99, 102, 241, 0.17)",
         "accent": "#6366f1",
         "accent_rgb": "99, 102, 241",
         "accent_light": "#a5b4fc",
+        "accent_btn_fg": "#ffffff",
         "secondary_rgb": "14, 165, 233",
-        "orb_grad": "linear-gradient(135deg, #6366f1, #0ea5e9)"
+        "orb_grad": "linear-gradient(135deg, #6366f1, #0ea5e9)",
     },
     "Yağlı Boya Tablo": {
         "bg": "#14110c",
+        "bg_rgb": "20, 17, 12",
         "sb": "#0f0c08",
+        "sb_rgb": "15, 12, 8",
+        "surface": "#1d1811",
+        "surface_hover": "#272017",
+        "border": "rgba(245, 158, 11, 0.16)",
         "accent": "#f59e0b",
         "accent_rgb": "245, 158, 11",
         "accent_light": "#fcd34d",
+        "accent_btn_fg": "#1a1204",
         "secondary_rgb": "180, 83, 9",
-        "orb_grad": "linear-gradient(135deg, #f59e0b, #b45309)"
-    }
+        "orb_grad": "linear-gradient(135deg, #f59e0b, #b45309)",
+    },
 }
 
 aktif_palet = TEMA_PALETLERI.get(st.session_state.gorsel_stili, TEMA_PALETLERI["Sinematik & Gerçekçi"])
 st.markdown(
     f"""
     <style>
+        /* Ana arka plan & yumuşak çok katmanlı tema geçişi */
         html, body, [data-testid="stAppViewContainer"], .stApp {{
             background-color: {aktif_palet["bg"]} !important;
             background-image:
-                radial-gradient(ellipse 80% 45% at 50% -12%, rgba({aktif_palet["accent_rgb"]}, 0.14), transparent),
-                radial-gradient(ellipse 60% 35% at 85% 5%, rgba({aktif_palet["secondary_rgb"]}, 0.10), transparent) !important;
+                radial-gradient(ellipse 85% 48% at 50% -12%, rgba({aktif_palet["accent_rgb"]}, 0.15) 0%, rgba({aktif_palet["accent_rgb"]}, 0.04) 48%, transparent 78%),
+                radial-gradient(ellipse 65% 40% at 88% 8%, rgba({aktif_palet["secondary_rgb"]}, 0.11) 0%, transparent 72%),
+                radial-gradient(ellipse 60% 35% at 12% 95%, rgba({aktif_palet["accent_rgb"]}, 0.06) 0%, transparent 70%) !important;
+            background-attachment: fixed !important;
+            transition: background-color 0.25s ease !important;
         }}
-        section[data-testid="stSidebar"] {{
+        header[data-testid="stHeader"],
+        section.main,
+        [data-testid="stMain"],
+        [data-testid="stMainBlockContainer"] {{
+            background: transparent !important;
+            background-color: transparent !important;
+        }}
+
+        /* Sol Sidebar & Alt Sabit Footer — sıfır renk kopukluğu! */
+        section[data-testid="stSidebar"],
+        section[data-testid="stSidebar"] > div:first-child {{
             background-color: {aktif_palet["sb"]} !important;
+            background-image: linear-gradient(180deg, rgba({aktif_palet["accent_rgb"]}, 0.05) 0%, transparent 24%, transparent 100%) !important;
+            border-right: 1px solid {aktif_palet["border"]} !important;
         }}
-        .sb-brand-orb {{
+        section[data-testid="stSidebar"] div[data-testid="stVerticalBlock"] > div:has(> .st-key-sb_alt_sabit),
+        section[data-testid="stSidebar"] .st-key-sb_alt_sabit {{
+            background: {aktif_palet["sb"]} !important;
+            border-top: 1px solid {aktif_palet["border"]} !important;
+        }}
+        @media (min-width: 769px) and (min-height: 760px) {{
+            section[data-testid="stSidebar"] div[data-testid="stVerticalBlock"] > div:has(> .st-key-sb_alt_sabit),
+            section[data-testid="stSidebar"] .st-key-sb_alt_sabit {{
+                background: linear-gradient(180deg, rgba({aktif_palet["sb_rgb"]}, 0) 0%, rgba({aktif_palet["sb_rgb"]}, 0.94) 18%, {aktif_palet["sb"]} 100%) !important;
+                border-top: none !important;
+            }}
+        }}
+
+        /* Marka logosu, kullanıcı kartı & ADMIN rozeti */
+        .sb-brand-orb, .comolokko-user-avatar {{
             background: {aktif_palet["orb_grad"]} !important;
-            box-shadow: 0 2px 12px rgba({aktif_palet["accent_rgb"]}, 0.45) !important;
+            box-shadow: 0 2px 12px rgba({aktif_palet["accent_rgb"]}, 0.42) !important;
+        }}
+        .comolokko-admin-badge {{
+            background: rgba({aktif_palet["accent_rgb"]}, 0.20) !important;
+            color: {aktif_palet["accent_light"]} !important;
+            border: 1px solid rgba({aktif_palet["accent_rgb"]}, 0.35) !important;
+        }}
+        .comolokko-user-card {{
+            background: {aktif_palet["surface"]} !important;
+            border: 1px solid {aktif_palet["border"]} !important;
+        }}
+
+        /* Sidebar arama kutusu & tüm ikincil buton yüzeyleri */
+        section[data-testid="stSidebar"] .st-key-sb_arama_kutu [data-baseweb="base-input"],
+        section[data-testid="stSidebar"] .st-key-sb_arama_kutu [data-baseweb="input"] {{
+            background-color: {aktif_palet["surface"]} !important;
+            border: 1px solid {aktif_palet["border"]} !important;
+        }}
+        section[data-testid="stSidebar"] .st-key-sb_arama_kutu [data-baseweb="base-input"]:focus-within {{
+            border-color: rgba({aktif_palet["accent_rgb"]}, 0.55) !important;
         }}
         section[data-testid="stSidebar"] .stButton > button[kind="primary"] {{
-            background: linear-gradient(135deg, rgba({aktif_palet["accent_rgb"]}, 0.20), rgba({aktif_palet["accent_rgb"]}, 0.08)) !important;
+            background: linear-gradient(135deg, rgba({aktif_palet["accent_rgb"]}, 0.22), rgba({aktif_palet["accent_rgb"]}, 0.08)) !important;
             border: 1px solid rgba({aktif_palet["accent_rgb"]}, 0.45) !important;
             color: {aktif_palet["accent_light"]} !important;
         }}
         section[data-testid="stSidebar"] .stButton > button[kind="primary"]:hover {{
-            background: linear-gradient(135deg, rgba({aktif_palet["accent_rgb"]}, 0.30), rgba({aktif_palet["accent_rgb"]}, 0.14)) !important;
-            border-color: rgba({aktif_palet["accent_rgb"]}, 0.65) !important;
+            background: linear-gradient(135deg, rgba({aktif_palet["accent_rgb"]}, 0.32), rgba({aktif_palet["accent_rgb"]}, 0.14)) !important;
+            border-color: rgba({aktif_palet["accent_rgb"]}, 0.68) !important;
         }}
+        section[data-testid="stSidebar"] .st-key-sb_studyo_kesfet .stButton > button,
+        .main .stButton > button:not([kind="primary"]),
+        [data-testid="stMain"] .stButton > button:not([kind="primary"]) {{
+            background-color: {aktif_palet["surface"]} !important;
+            border: 1px solid {aktif_palet["border"]} !important;
+        }}
+        section[data-testid="stSidebar"] .st-key-sb_studyo_kesfet .stButton > button:hover,
+        .main .stButton > button:not([kind="primary"]):hover,
+        [data-testid="stMain"] .stButton > button:not([kind="primary"]):hover {{
+            background-color: {aktif_palet["surface_hover"]} !important;
+            border-color: rgba({aktif_palet["accent_rgb"]}, 0.52) !important;
+        }}
+        .main .stButton > button[kind="primary"],
+        [data-testid="stMain"] .stButton > button[kind="primary"] {{
+            background-color: {aktif_palet["accent"]} !important;
+            border-color: {aktif_palet["accent"]} !important;
+            color: {aktif_palet["accent_btn_fg"]} !important;
+        }}
+
+        /* Alt Mesaj Çubuğu (stBottom + iç container'lar) — keskin şerit tamamen kaldırıldı! */
+        div[data-testid="stBottom"] {{
+            background: linear-gradient(180deg, rgba({aktif_palet["bg_rgb"]}, 0) 0%, rgba({aktif_palet["bg_rgb"]}, 0.85) 36%, {aktif_palet["bg"]} 100%) !important;
+            background-color: transparent !important;
+        }}
+        div[data-testid="stBottom"] > div,
+        div[data-testid="stBottomBlockContainer"] {{
+            background: transparent !important;
+            background-color: transparent !important;
+        }}
+        div[data-testid="stChatInput"] > div {{
+            background-color: {aktif_palet["surface"]} !important;
+            border: 1px solid {aktif_palet["border"]} !important;
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba({aktif_palet["accent_rgb"]}, 0.06) !important;
+        }}
+        div[data-testid="stChatInput"] > div:focus-within {{
+            border-color: rgba({aktif_palet["accent_rgb"]}, 0.65) !important;
+            box-shadow: 0 10px 36px rgba(0, 0, 0, 0.65), 0 0 0 2px rgba({aktif_palet["accent_rgb"]}, 0.18) !important;
+        }}
+        div[data-testid="stChatInput"] button[data-testid="stChatInputSubmitButton"] {{
+            background-color: {aktif_palet["accent"]} !important;
+            color: {aktif_palet["accent_btn_fg"]} !important;
+        }}
+        div[data-testid="stChatInput"] button[data-testid="stChatInputSubmitButton"] svg {{
+            color: {aktif_palet["accent_btn_fg"]} !important;
+            fill: {aktif_palet["accent_btn_fg"]} !important;
+        }}
+
+        /* Mesaj kartları, telemetri, sekmeler ve diğer yüzeyler */
         .ag-pill-accent, .claude-hero-Sparkle {{
             background: rgba({aktif_palet["accent_rgb"]}, 0.14) !important;
             color: {aktif_palet["accent_light"]} !important;
             border-color: rgba({aktif_palet["accent_rgb"]}, 0.35) !important;
         }}
-        .main .stButton > button:hover {{
-            border-color: rgba({aktif_palet["accent_rgb"]}, 0.5) !important;
+        .ag-telemetry-bar,
+        [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]),
+        div[data-testid="stExpander"] {{
+            background-color: {aktif_palet["surface"]} !important;
+            border-color: {aktif_palet["border"]} !important;
         }}
-        div[data-testid="stBottom"] {{
-            background: linear-gradient(180deg, transparent 0%, {aktif_palet["bg"]} 45%) !important;
+        [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {{
+            background-color: transparent !important;
+            border: none !important;
         }}
-        div[data-testid="stChatInput"] > div:focus-within {{
-            border-color: rgba({aktif_palet["accent_rgb"]}, 0.6) !important;
-            box-shadow: 0 10px 36px rgba(0, 0, 0, 0.65), 0 0 0 2px rgba({aktif_palet["accent_rgb"]}, 0.15) !important;
-        }}
-        div[data-testid="stChatInput"] button[data-testid="stChatInputSubmitButton"] {{
+        .ag-live-dot {{
             background-color: {aktif_palet["accent"]} !important;
+            box-shadow: 0 0 8px rgba({aktif_palet["accent_rgb"]}, 0.7) !important;
         }}
     </style>
     """,
