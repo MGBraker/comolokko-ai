@@ -1527,10 +1527,11 @@ def bulut_turbo_chat(
         if derin_dusunme:
             havuz = [
                 "gemini-3-flash-preview",
-                "gemini-3.8-flash",
                 "gemini-3.5-flash-lite",
+                "gemini-3.8-flash",
                 "gemini-3.1-flash-lite",
                 "gemini-flash-latest",
+                "gemma-4-31b-it",
             ]
         else:
             havuz = [
@@ -1539,12 +1540,17 @@ def bulut_turbo_chat(
                 "gemini-3-flash-preview",
                 "gemini-3.8-flash",
                 "gemini-flash-latest",
+                "gemma-4-31b-it",
             ]
         secili_kod = BULUT_MODEL_ETIKET_MAP.get(tercih_model or "", tercih_model or "")
         if secili_kod and secili_kod != "auto":
             havuz = [secili_kod] + [m for m in havuz if m != secili_kod]
 
+        ardisik_503 = 0
         for g_model in havuz:
+            # 3 ardışık 503/yoğunluk alındıysa daha fazla bekletmeden Pollinations/Groq yedeğine geç!
+            if ardisik_503 >= 3 and g_model != "gemini-3.5-flash-lite":
+                continue
             try:
                 g_body = {
                     "model": g_model,
@@ -1555,6 +1561,7 @@ def bulut_turbo_chat(
                 }
                 if g_model in ("gemini-3.8-flash", "gemini-3-flash-preview"):
                     g_body["reasoning_effort"] = "high" if derin_dusunme else "low"
+                req_timeout = (10, 65) if (gorseller_b64 or derin_dusunme) else (8, 32)
                 r = requests.post(
                     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
                     json=g_body,
@@ -1563,43 +1570,72 @@ def bulut_turbo_chat(
                         "Authorization": f"Bearer {gemini_key}",
                     },
                     stream=bool(stream),
-                    timeout=90 if (gorseller_b64 or derin_dusunme) else 55,
+                    timeout=req_timeout,
                 )
                 if r.status_code == 200:
                     r.encoding = "utf-8"
                     if stream:
-                        def _gemini_canli_akis(resp_obj=r):
+                        # Önce İLK boş olmayan metin parçasını doğrula (boş 200 SSE gelirse sıradaki modele düşsün!)
+                        satir_iter = r.iter_lines(decode_unicode=False)
+                        ilk_delta = ""
+                        for raw_bytes in satir_iter:
+                            if not raw_bytes:
+                                continue
+                            raw_line = raw_bytes.decode("utf-8", errors="replace")
+                            if not raw_line.startswith("data:"):
+                                continue
+                            d_str = raw_line[5:].strip()
+                            if d_str == "[DONE]":
+                                break
                             try:
-                                for raw_bytes in resp_obj.iter_lines(decode_unicode=False):
-                                    if not raw_bytes:
-                                        continue
-                                    raw_line = raw_bytes.decode("utf-8", errors="replace")
-                                    if not raw_line.startswith("data:"):
-                                        continue
-                                    d_str = raw_line[5:].strip()
-                                    if d_str == "[DONE]":
-                                        break
-                                    try:
-                                        chunk_j = json.loads(d_str)
-                                        delta = chunk_j.get("choices", [{}])[0].get("delta", {}).get("content", "")
-                                        if delta:
-                                            yield delta
-                                    except Exception:
-                                        pass
-                            finally:
-                                resp_obj.close()
-                        return _gemini_canli_akis()
+                                chunk_j = json.loads(d_str)
+                                delta = chunk_j.get("choices", [{}])[0].get("delta", {}).get("content", "")
+                                if delta:
+                                    ilk_delta = delta
+                                    break
+                            except Exception:
+                                pass
+                        if ilk_delta:
+                            def _gemini_canli_akis(ilk=ilk_delta, it=satir_iter, resp_obj=r):
+                                try:
+                                    yield ilk
+                                    for raw_bytes in it:
+                                        if not raw_bytes:
+                                            continue
+                                        raw_line = raw_bytes.decode("utf-8", errors="replace")
+                                        if not raw_line.startswith("data:"):
+                                            continue
+                                        d_str = raw_line[5:].strip()
+                                        if d_str == "[DONE]":
+                                            break
+                                        try:
+                                            chunk_j = json.loads(d_str)
+                                            delta = chunk_j.get("choices", [{}])[0].get("delta", {}).get("content", "")
+                                            if delta:
+                                                yield delta
+                                        except Exception:
+                                            pass
+                                finally:
+                                    resp_obj.close()
+                            return _gemini_canli_akis()
+                        else:
+                            r.close()
+                            son_hata = RuntimeError(f"Gemini {g_model}: Boş akış döndü")
+                            continue
                     else:
-                        aday = r.json()["choices"][0]["message"]["content"]
+                        aday = r.json()["choices"][0]["message"].get("content", "")
                         if aday and aday.strip():
                             tam_metin = aday
                             break
                 else:
                     son_hata = RuntimeError(f"Gemini {g_model}: HTTP {r.status_code}")
+                    if r.status_code in (429, 500, 502, 503, 504):
+                        ardisik_503 += 1
                     if stream:
                         r.close()
             except Exception as e:
                 son_hata = e
+                ardisik_503 += 1
 
     # 2. Groq Llama 3.3 70B (GROQ_API_KEY tanımlıysa — ultra hızlı metin yanıtı)
     if not tam_metin and not gorseller_b64:
@@ -1611,21 +1647,21 @@ def bulut_turbo_chat(
                     json={
                         "model": "llama-3.3-70b-versatile",
                         "messages": metin_mesajlar,
-                        "temperature": 0.35,
-                        "max_tokens": max_tokens,
+                        "temperature": 0.25,
+                        "max_tokens": min(max(int(max_tokens), 512), 8192),
                     },
                     headers={
                         "Content-Type": "application/json",
                         "Authorization": f"Bearer {groq_key}",
                     },
-                    timeout=25,
+                    timeout=22,
                 )
                 if r.status_code == 200:
-                    tam_metin = r.json()["choices"][0]["message"]["content"]
+                    tam_metin = r.json()["choices"][0]["message"].get("content", "")
             except Exception as e:
                 son_hata = e
 
-    # 3. Anahtarsız ücretsiz bulut havuzu (Pollinations OpenAI / Mistral)
+    # 3. Anahtarsız ücretsiz bulut havuzu (Pollinations OpenAI / Mistral — 8192 token uyumlu!)
     if not tam_metin:
         modeller = ["openai"] if gorseller_b64 else ["openai", "mistral"]
         headers = {"Content-Type": "application/json", "User-Agent": "ComolokkoAI/5.0"}
@@ -1634,14 +1670,14 @@ def bulut_turbo_chat(
                 payload = {
                     "model": mdl,
                     "messages": api_mesajlar if mdl == "openai" else metin_mesajlar,
-                    "temperature": 0.35,
-                    "max_tokens": max_tokens,
+                    "temperature": 0.25,
+                    "max_tokens": min(max(int(max_tokens), 512), 8192),
                     "stream": False
                 }
-                zaman_asimi = 45 if gorseller_b64 else 14
+                zaman_asimi = 40 if gorseller_b64 else 18
                 r = requests.post("https://text.pollinations.ai/openai", json=payload, headers=headers, timeout=zaman_asimi)
                 if r.status_code == 200:
-                    aday = r.json()["choices"][0]["message"]["content"]
+                    aday = r.json()["choices"][0]["message"].get("content", "")
                     if aday and aday.strip():
                         tam_metin = aday
                         break
@@ -2598,7 +2634,7 @@ TEMEL_DIL_KURALLARI = (
     "1. SADECE kusursuz, doğal, akıcı ve kurallı bir Türkçe kullan. Devrik, çeviri kokan veya bozuk cümleler ASLA kurma.\n"
     "2. Yanıtlarında ASLA Çince (汉字), Japonca, Korece veya alakasız yabancı karakterler kullanma.\n"
     "3. AŞAMALI ANLATIM, TARİF VEYA REHBER İSTENDİĞİNDE: Her adımı (1., 2., 3. ...) MUTLAKA yeni bir satırda (ALT ALTA) ve kalın başlıkla yaz. Asla adımları aynı paragrafın içinde yan yana sıkıştırma!\n"
-    "4. 'Özür dilerim, daha fazla bilgiye ihtiyacım var', 'Size nasıl yardımcı olabilirim?' gibi robotik kalıpları ASLA kullanma; doğrudan doyurucu ve net cevaba gir.\n"
+    "4. DOĞRUDAN VE NET CEVAP KURALI (ÇOK ÖNEMLİ — LAFI DOLANDIRMA): Kullanıcının sorusuna İLK CÜMLEDE doğrudan, net ve kesin cevabı ver! 'Bu kişiden kişiye değişebilir', 'Kesin bir şey söylemek zor', 'Her iki seçeneğin de avantajları vardır', 'Özür dilerim, daha fazla bilgiye ihtiyacım var', 'Size nasıl yardımcı olabilirim?' gibi kaçamak, yuvarlak veya robotik kalıpları ASLA kullanma. Kullanıcı 'hangisi daha iyi?', 'ne önerirsin?', 'evet mi hayır mı?', 'kısaca söyle' dediğinde net bir karar/sonuç ver, ardından 2-4 kısa maddeyle gerekçesini açıkla. (Sadece canlı internet verisi gerektiren ve bulunamayan anlık fiyat/menü/skor gibi durumlarda dürüstçe ulaşılamadığını söyle; genel bilgi, karşılaştırma, tavsiye, teknik ve ders sorularında daima net ve doyurucu cevap ver!)\n"
     "5. HİTAP VE ÜSLUP UYUMU (AYNA KURALI — ÇOK ÖNEMLİ): Herkese aynı sabit lakapla ('kral', 'kanka', 'cano', 'dostum') ASLA hitap etme! Kullanıcının sana nasıl hitap ettiğine bak ve birebir aynı tona uyum sağla:\n"
     "   - Kullanıcı resmi/saygılı konuşuyorsa ('siz', 'rica ederim', 'hazırlar mısınız', 'merhaba') → sen de nazik, saygılı ve profesyonel 'siz' diliyle cevap ver.\n"
     "   - Kullanıcı sade/nötr konuşuyorsa ('sen', düz soru) → sen de doğal, sıcak, sade ve lakapsız 'sen' diliyle cevap ver.\n"
@@ -7832,36 +7868,56 @@ if kullanici_girdisi:
             except Exception:
                 pass
 
-            # 2. Bulut motoru çevrimdışıysa yerel Ollama (comolokko-v1 / qwen2.5:3b) ile canlı yazarak yanıtla!
-            yerel_hedef = (
-                yerel_secili_model if yerel_secili_model
-                else ("comolokko-v1:latest" if "comolokko-v1:latest" in yerel_kurulu
-                else ("qwen2.5:3b" if "qwen2.5:3b" in yerel_kurulu else (yerel_kurulu[0] if yerel_kurulu else "")))
-            )
-            if not yerel_hedef:
-                yerel_hedef = yerel_model_otomatik_kur("qwen2.5:3b", None)
-            if yerel_hedef and ollama is not None:
-                try:
-                    yanit_akisi = ollama.chat(
-                        model=yerel_hedef,
-                        messages=ollama_mesajlar,
-                        stream=True,
-                        keep_alive="60m",
-                        options=ortak_opsiyonlar
-                    )
-                    for chunk in yanit_akisi:
-                        ham_parca = chunk.get("message", {}).get("content", "")
-                        temiz_parca = temizle_turkce_parca(ham_parca)
-                        if temiz_parca:
-                            _efekti_kapat()
-                            yield temiz_parca
-                    return
-                except Exception as err:
-                    _efekti_kapat()
-                    yield f"Yerel model yanıt üretirken hata oluştu: `{err}`"
-            else:
-                _efekti_kapat()
-                yield "Şu an geçici bir yoğunluk var, birkaç saniye sonra tekrar deneyebilirsiniz."
+            # 1.5 Akış boş döndüyse tek seferlik senkron (stream=False) bulut kurtarma dene!
+            try:
+                kurtarma = bulut_turbo_chat(
+                    ollama_mesajlar,
+                    ollama_gorsel_base64,
+                    stream=False,
+                    max_tokens=min(_kullanici_max_tok, 8192),
+                    tercih_model="auto",
+                    derin_dusunme=False,
+                )
+                if isinstance(kurtarma, str) and kurtarma.strip():
+                    temiz_k = temizle_turkce_parca(kurtarma.strip())
+                    if temiz_k:
+                        _efekti_kapat()
+                        yield temiz_k
+                        return
+            except Exception:
+                pass
+
+            # 2. Bulut motoru çevrimdışıysa (YALNIZCA yerel bilgisayarda!) Ollama ile canlı yanıtla
+            if yerel_ortamda_mi() and ollama is not None:
+                yerel_hedef = (
+                    yerel_secili_model if yerel_secili_model
+                    else ("comolokko-v1:latest" if "comolokko-v1:latest" in yerel_kurulu
+                    else ("qwen2.5:3b" if "qwen2.5:3b" in yerel_kurulu else (yerel_kurulu[0] if yerel_kurulu else "")))
+                )
+                if not yerel_hedef:
+                    yerel_hedef = yerel_model_otomatik_kur("qwen2.5:3b", None)
+                if yerel_hedef:
+                    try:
+                        yanit_akisi = ollama.chat(
+                            model=yerel_hedef,
+                            messages=ollama_mesajlar,
+                            stream=True,
+                            keep_alive="60m",
+                            options=ortak_opsiyonlar
+                        )
+                        for chunk in yanit_akisi:
+                            ham_parca = chunk.get("message", {}).get("content", "")
+                            temiz_parca = temizle_turkce_parca(ham_parca)
+                            if temiz_parca:
+                                _efekti_kapat()
+                                yield temiz_parca
+                        if ilk_parca_geldi:
+                            return
+                    except Exception:
+                        pass
+
+            _efekti_kapat()
+            yield "Sunucularda anlık yoğunluk oluştu — lütfen soruyu tekrar gönderin, hemen yanıtlayayım."
 
         tam_ham_parcalar = []
 
@@ -7899,6 +7955,9 @@ if kullanici_girdisi:
                             yield tampon
                             tampon = ""
             if not html_gizli and tampon:
+                yield tampon
+            elif html_gizli and tampon and not "".join(tam_ham_parcalar).replace(tampon, "").strip():
+                # Kapanmamış HTML bloğu yüzünden ekranın tamamen boş kalmasını engelle
                 yield tampon
 
         st.write_stream(_canli_canvas_gizli_akis())
