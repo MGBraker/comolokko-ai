@@ -351,7 +351,7 @@ def kayit_dogrulama_kodunu_onayla(eposta: str, girilen_kod: str) -> tuple[bool, 
         "eposta_dogrulandi": True,
         "olusturma": datetime.now().strftime("%d.%m.%Y %H:%M"),
     }
-    db[eposta] = {**profil, "salt": paket["salt"], "sifre_hash": paket["sifre_hash"]}
+    db[eposta] = {**profil, "salt": paket["salt"], "hash": paket["sifre_hash"], "sifre_hash": paket["sifre_hash"]}
     _kullanicilari_kaydet(db)
     st.session_state.pop("_bekleyen_eposta_kayit", None)
     try:
@@ -477,7 +477,8 @@ def kullanici_giris_yap(eposta: str, sifre: str) -> tuple[bool, str, dict | None
         return False, "E-posta adresi veya şifre hatalı.", None
     kayit = db[eposta]
     _, denenen_hash = _sifre_hashle(sifre, kayit.get("salt", ""))
-    if not hmac.compare_digest(denenen_hash, kayit.get("hash", "")):
+    kayitli_hash = kayit.get("hash") or kayit.get("sifre_hash") or ""
+    if not kayitli_hash or not hmac.compare_digest(denenen_hash, kayitli_hash):
         gecmis.append(simdi)
         _GIRIS_DENEMELERI[eposta] = gecmis
         return False, "E-posta adresi veya şifre hatalı.", None
@@ -570,9 +571,53 @@ def _oturumu_sunucuda_iptal_et(uid: str):
             pass
 
 
-def _tarayici_cerez_ayarla(token: str, max_age_sn: int = 259200):
-    """Oturum tokenını URL'ye ASLA koymadan tarayıcı çerezine (SameSite=Lax; Secure) yazar."""
+_CEREZ_V2_JS = """
+export default function(component) {
+    const d = component.data || {};
+    if (!d.name) return;
+    try {
+        const isHttps = window.location.protocol === 'https:';
+        const sec = isHttps ? '; Secure' : '';
+        if (d.action === 'delete') {
+            document.cookie = d.name + '=; Path=/; Max-Age=0; SameSite=Lax' + sec;
+        } else if (d.action === 'set' && d.value) {
+            const maxAgePart = (typeof d.maxAge === 'number' && d.maxAge > 0) ? ('; Max-Age=' + Math.floor(d.maxAge)) : '';
+            document.cookie = d.name + '=' + d.value + '; Path=/' + maxAgePart + '; SameSite=Lax' + sec;
+        }
+    } catch (e) {}
+}
+"""
+_CEREZ_V2_BILESEN = None
+try:
+    if hasattr(st, "components") and hasattr(st.components, "v2") and hasattr(st.components.v2, "component"):
+        _CEREZ_V2_BILESEN = st.components.v2.component("comolokko_auth_cookie_v2", js=_CEREZ_V2_JS)
+except Exception:
+    _CEREZ_V2_BILESEN = None
+
+
+def _tarayici_cerez_ayarla(token: str, max_age_sn: int | None = 2592000):
+    """
+    Oturum tokenını URL'ye ASLA koymadan gerçek ana sayfa çerezine (SameSite=Lax; Secure) yazar.
+    Streamlit 1.67+ st.components.v2 kullanarak cross-origin iframe kısıtını sıfırlar!
+    max_age_sn=None veya 0 ise tarayıcı kapanana kadar geçerli oturum çerezi yazar.
+    """
     guvenli_tok = re.sub(r"[^a-zA-Z0-9._-]", "", str(token or ""))
+    if _CEREZ_V2_BILESEN is not None:
+        try:
+            _CEREZ_V2_BILESEN(
+                data={
+                    "name": OTURUM_CEREZ_ADI,
+                    "action": "delete" if not guvenli_tok else "set",
+                    "value": guvenli_tok,
+                    "maxAge": int(max_age_sn) if (max_age_sn and max_age_sn > 0) else 0,
+                },
+                key=f"ck_v2_{'del' if not guvenli_tok else 'set'}_{int(time.time() * 1000) % 100000}",
+            )
+            return
+        except Exception:
+            pass
+    # Eski Streamlit sürümleri için yedek
+    max_part = f"; Max-Age={int(max_age_sn)}" if (max_age_sn and max_age_sn > 0) else ("; Max-Age=0" if not guvenli_tok else "")
     components.html(
         f"""
         <script>
@@ -581,7 +626,7 @@ def _tarayici_cerez_ayarla(token: str, max_age_sn: int = 259200):
                 const doc = window.parent.document;
                 const isHttps = window.parent.location.protocol === 'https:';
                 const sec = isHttps ? '; Secure' : '';
-                doc.cookie = "{OTURUM_CEREZ_ADI}={guvenli_tok}; Path=/; Max-Age={int(max_age_sn)}; SameSite=Lax" + sec;
+                doc.cookie = "{OTURUM_CEREZ_ADI}={guvenli_tok}; Path=/{max_part}; SameSite=Lax" + sec;
             }} catch (e) {{}}
         }})();
         </script>
@@ -595,9 +640,9 @@ def _tarayici_cerez_sil():
     _tarayici_cerez_ayarla("", max_age_sn=0)
 
 
-def _oturum_imzala(uid: str, gun: int = 3) -> str:
+def _oturum_imzala(uid: str, gun: int = 30) -> str:
     """
-    F5/sayfa yenilemede çerez tabanlı oturum için tam 256-bit HMAC-SHA256 imzalı,
+    Sayfa yenileme ve tekrar girişlerde çerez tabanlı kalıcı oturum için tam 256-bit HMAC-SHA256 imzalı,
     üretim zamanı (iat_ms) ve rastgele kimlik (jti) içeren iptal edilebilir token üretir.
     """
     if not _UID_GUVENLI_RE.match(str(uid or "")):
@@ -641,17 +686,20 @@ def _oturum_dogrula(token: str) -> str | None:
     return None
 
 
-def oturumu_kalici_yap(profil: dict):
+def oturumu_kalici_yap(profil: dict, beni_hatirla: bool = True):
     """
     Oturumu güvenli biçimde kaydeder. URL adres çubuğuna ASLA `sid` tokenı yazmaz!
-    - Google OAuth zaten Streamlit'in imzalı HttpOnly OIDC çerezini kullanır.
-    - E-posta / Yerel oturumlar yalnızca tarayıcı çerezinde (SameSite=Lax; Secure) tutulur.
+    - `beni_hatirla=True`: 30 günlük kalıcı imzalı tarayıcı çerezi (çıkış yapmadıkça tekrar siteye girince doğrudan sohbete açılır).
+    - `beni_hatirla=False`: Tarayıcı kapanana kadar geçerli oturum çerezi.
+    - Misafir hesapları (`guest_...`) Firebase'i kirletmez, yalnızca oturum süresince izole çalışır.
     """
     st.session_state["aktif_kullanici"] = profil
     st.session_state.pop("_cerez_sil_bekliyor", None)
     uid = profil.get("uid", "")
     saglayici = profil.get("saglayici", "eposta")
-    if uid and uid != "local_owner":
+    misafir_mi = (saglayici == "guest" or str(uid).startswith("guest_"))
+
+    if uid and uid != "local_owner" and not misafir_mi:
         try:
             bulut_yaz(f"profil_{uid}", {
                 "uid": uid,
@@ -668,31 +716,34 @@ def oturumu_kalici_yap(profil: dict):
             del st.query_params["sid"]
     except Exception:
         pass
-    # Google OAuth kendi HttpOnly çerezini kullanır; yalnızca e-posta/local için imzalı çerez yaz
-    if uid and saglayici != "google":
-        tok = _oturum_imzala(uid)
+    if uid:
+        sure_gun = 1 if (misafir_mi or not beni_hatirla) else 30
+        max_age = 0 if (misafir_mi or not beni_hatirla) else (30 * 86400)
+        tok = _oturum_imzala(uid, gun=sure_gun)
         if tok:
-            st.session_state["_cerez_yaz_bekliyor"] = tok
+            st.session_state["_cerez_yaz_bekliyor"] = {"token": tok, "max_age": max_age}
 
 
 def aktif_kullaniciyi_al() -> dict | None:
     """
-    1) URL'de eski `?sid=` parametresi geldiyse ANINDA siler ve ASLA kabul etmez (link kopyalama güvenliği!).
+    1) URL'de eski `?sid=` parametresi geldiyse ANINDA siler ve ASLA kabul etmez.
     2) Önce Streamlit native Google OIDC oturumunu (`st.user.is_logged_in`) kontrol eder.
     3) Yoksa session_state içindeki aktif oturumu döndürür.
-    4) Sayfa yenilendiyse (F5) yalnızca tarayıcı çerezindeki (`comolokko_sid`) iptal edilmemiş imzalı tokenı doğrular!
+    4) Site kapatılıp tekrar açıldıysa (veya F5 yapıldıysa) tarayıcı çerezindeki (`comolokko_sid`)
+       çıkışta iptal edilmemiş 256-bit HMAC imzalı tokenla kullanıcıyı doğrudan sohbete alır!
     """
-    # Adres çubuğunda kopyalanmış eski/sızmış `?sid=` parametresi varsa sil ve ASLA oturum açma!
     try:
         if "sid" in st.query_params:
             del st.query_params["sid"]
     except Exception:
         pass
 
-    # Bekleyen çerez yazma/silme işlemini tarayıcıya uygula
-    bekleyen_tok = st.session_state.pop("_cerez_yaz_bekliyor", None)
-    if bekleyen_tok:
-        _tarayici_cerez_ayarla(bekleyen_tok)
+    # Bekleyen çerez yazma/silme işlemini ana sayfa DOM'una (CCv2) uygula
+    bekleyen_cerez = st.session_state.pop("_cerez_yaz_bekliyor", None)
+    if isinstance(bekleyen_cerez, dict) and bekleyen_cerez.get("token"):
+        _tarayici_cerez_ayarla(bekleyen_cerez["token"], max_age_sn=bekleyen_cerez.get("max_age", 2592000))
+    elif isinstance(bekleyen_cerez, str) and bekleyen_cerez:
+        _tarayici_cerez_ayarla(bekleyen_cerez)
     if st.session_state.pop("_cerez_sil_bekliyor", False):
         _tarayici_cerez_sil()
 
@@ -710,7 +761,7 @@ def aktif_kullaniciyi_al() -> dict | None:
                 "foto": foto,
             }
             if st.session_state.get("aktif_kullanici", {}).get("uid") != uid:
-                oturumu_kalici_yap(profil)
+                oturumu_kalici_yap(profil, beni_hatirla=True)
             else:
                 st.session_state["aktif_kullanici"] = profil
             return profil
@@ -720,7 +771,7 @@ def aktif_kullaniciyi_al() -> dict | None:
     if st.session_state.get("aktif_kullanici"):
         return st.session_state["aktif_kullanici"]
 
-    # F5 / Yenileme kurtarma: YALNIZCA tarayıcı çerezindeki (URL'de olmayan!) ve çıkışta iptal edilmemiş tokenı doğrula
+    # Tekrar giriş / F5 kurtarma: Çıkış yapılmamış imzalı çerez varsa giriş ekranını ATLA!
     try:
         cerezler = getattr(st.context, "cookies", None) or {}
         cerez_tok = cerezler.get(OTURUM_CEREZ_ADI)
@@ -737,12 +788,18 @@ def aktif_kullaniciyi_al() -> dict | None:
                     }
                     st.session_state["aktif_kullanici"] = profil
                     return profil
-                # Google hesapları asla çerez yedeğiyle değil yalnızca doğrulanmış Google OIDC ile açılabilir
-                if uid.startswith("g_"):
-                    _tarayici_cerez_sil()
-                    return None
+                if uid.startswith("guest_"):
+                    profil = {
+                        "uid": uid,
+                        "ad": "Misafir",
+                        "eposta": "",
+                        "saglayici": "guest",
+                        "foto": "",
+                    }
+                    st.session_state["aktif_kullanici"] = profil
+                    return profil
                 bulut_p = bulut_oku(f"profil_{uid}")
-                if isinstance(bulut_p, dict) and bulut_p.get("uid") == uid and bulut_p.get("saglayici") != "google":
+                if isinstance(bulut_p, dict) and bulut_p.get("uid") == uid:
                     st.session_state["aktif_kullanici"] = bulut_p
                     return bulut_p
                 db = _kullanicilari_oku()
@@ -758,7 +815,6 @@ def aktif_kullaniciyi_al() -> dict | None:
                         st.session_state["aktif_kullanici"] = profil
                         return profil
             else:
-                # Geçersiz veya çıkış yapılmış eski çerezi temizle
                 _tarayici_cerez_sil()
     except Exception:
         pass
@@ -977,11 +1033,16 @@ def giris_ekranini_goster():
                 with st.form("form_eposta_giris", clear_on_submit=False):
                     g_eposta = st.text_input("E-posta", placeholder="ornek@gmail.com")
                     g_sifre = st.text_input("Şifre", type="password", placeholder="••••••")
-                    g_ok = st.form_submit_button("Giriş Yap", use_container_width=True)
+                    g_beni_hatirla = st.checkbox(
+                        "Beni hatırla (Çıkış yapmadıkça tekrar giriş ekranına dönme)",
+                        value=True,
+                        key="chk_eposta_beni_hatirla",
+                    )
+                    g_ok = st.form_submit_button("Giriş Yap", type="primary", use_container_width=True)
                 if g_ok:
                     basarili, mesaj, profil = kullanici_giris_yap(g_eposta, g_sifre)
                     if basarili and profil:
-                        oturumu_kalici_yap(profil)
+                        oturumu_kalici_yap(profil, beni_hatirla=bool(g_beni_hatirla))
                         st.toast(f"Hoş geldin {profil['ad']}!")
                         st.rerun()
                     else:
@@ -1029,6 +1090,26 @@ def giris_ekranini_goster():
                             st.rerun()
                         else:
                             st.error(mesaj)
+
+            st.markdown('<div class="login-divider">hesapsız hızlı deneme</div>', unsafe_allow_html=True)
+            if st.button(
+                "👤 Misafir Olarak Devam Et",
+                use_container_width=True,
+                key="btn_misafir_giris",
+                help="Kayıt olmadan hemen dene — sohbetlerin yalnızca bu tarayıcı oturumu boyunca izole tutulur.",
+            ):
+                oturumu_kalici_yap(
+                    {
+                        "uid": f"guest_{secrets.token_hex(6)}",
+                        "ad": "Misafir",
+                        "eposta": "",
+                        "saglayici": "guest",
+                        "foto": "",
+                    },
+                    beni_hatirla=False,
+                )
+                st.toast("👋 Misafir oturumu başlatıldı!")
+                st.rerun()
 
             if yerel_ortamda_mi():
                 st.markdown('<div class="login-divider">bilgisayarında hızlı erişim</div>', unsafe_allow_html=True)

@@ -531,7 +531,7 @@ def _hafiza_dosya_yolu(kok_klasor: Path) -> Path:
 
 
 def hafiza_yukle(uid: str, kok_klasor: Path) -> list[dict]:
-    if uid and uid != "local_owner":
+    if uid and uid != "local_owner" and not str(uid).startswith("guest_"):
         bulut = bulut_oku(f"hafiza_{uid}")
         if isinstance(bulut, list):
             return bulut
@@ -556,7 +556,7 @@ def hafiza_kaydet(uid: str, kok_klasor: Path, liste: list[dict]):
         os.replace(tmp_yol, yol)
     except Exception:
         pass
-    if uid and uid != "local_owner":
+    if uid and uid != "local_owner" and not str(uid).startswith("guest_"):
         try:
             bulut_yaz(f"hafiza_{uid}", temiz)
         except Exception:
