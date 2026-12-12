@@ -1498,6 +1498,8 @@ def kitapliga_ekle(baslik: str, icerik: str, tur: str = "Yanıt"):
 
 BULUT_AI_MODELLERI = [
     ("Comolokko Otomatik (En İyi & Hızlı)", "auto"),
+    # ── Anahtarsız / Hazır Ücretsiz Modeller ──
+    ("OpenAI GPT-6 Luna (Ücretsiz • Anahtarsız)", "pollinations:openai-fast"),
     ("Gemini 3.8 Flash (En Yeni Amiral Gemisi)", "gemini-3.8-flash"),
     ("Gemini 3.7 Flash (Yeni Nesil Akıl Yürütme)", "gemini-3.7-flash"),
     ("Gemini 3.6 Flash (Kod & Analiz)", "gemini-3.6-flash"),
@@ -1505,6 +1507,20 @@ BULUT_AI_MODELLERI = [
     ("Gemini 3.5 Flash-Lite (Ultra Hızlı)", "gemini-3.5-flash-lite"),
     ("Gemma 4 31B (Google Açık Amiral)", "gemma-4-31b-it"),
     ("Gemma 4 26B A4B (Ultra Hızlı MoE)", "gemma-4-26b-a4b-it"),
+    # ── Anthropic Claude (Anthropic veya OpenRouter Anahtarıyla) ──
+    ("Claude Opus 5.5 (Anthropic Amiral)", "anthropic:claude-opus-5.5"),
+    ("Claude Sonnet 5.5 (Kod & Sohbet Lideri)", "anthropic:claude-sonnet-5.5"),
+    ("Claude Fable 5.2 (Derin Muhakeme)", "anthropic:claude-fable-5.2"),
+    # ── OpenAI GPT-6 & Codex (OpenAI veya OpenRouter Anahtarıyla) ──
+    ("OpenAI GPT-5.3 Codex (Kodlama Uzmanı)", "openai:gpt-5.3-codex"),
+    ("OpenAI GPT-6.3 Astra (Amiral Akıl Yürütme)", "openai:gpt-6.3-astra"),
+    ("OpenAI GPT-6.2 Sol (Ajan & Kodlama)", "openai:gpt-6.2-sol"),
+    # ── DeepSeek, Qwen, NVIDIA, Meta & Groq ──
+    ("DeepSeek V4.1 Flash (Akıl & Kod)", "deepseek:deepseek-v4.1-flash"),
+    ("Qwen 4 Max (Çok Dilli & Kod)", "openrouter:qwen/qwen4-max"),
+    ("NVIDIA Nemotron 3 Ultra 550B (OpenRouter Ücretsiz)", "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free"),
+    ("Meta Muse Ember 1.1 (OpenRouter Ücretsiz)", "openrouter:meta/muse-ember-1.1:free"),
+    ("Groq Llama 3.3 70B (Ultra Hızlı Ücretsiz)", "groq:llama-3.3-70b-versatile"),
 ]
 BULUT_MODEL_ETIKET_MAP = {etiket: kod for etiket, kod in BULUT_AI_MODELLERI}
 
@@ -1625,10 +1641,265 @@ def bulut_turbo_chat(
 
     tam_metin = ""
     son_hata = None
+    secili_kod = BULUT_MODEL_ETIKET_MAP.get(tercih_model or "", tercih_model or "")
+    harici_uyari_notu = ""
+
+    def _openai_uyumlu_cagir(base_url: str, api_key: str, model_id: str, mesaj_list: list, extra_hdr: dict | None = None, tok_cap: int = 8192, timeout_sn: int = 45):
+        hdrs = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+        if extra_hdr:
+            hdrs.update(extra_hdr)
+        body = {
+            "model": model_id,
+            "messages": mesaj_list,
+            "temperature": 0.15 if derin_dusunme else 0.25,
+            "max_tokens": min(max(int(max_tokens), 512), tok_cap),
+            "stream": bool(stream),
+        }
+        r = requests.post(base_url, json=body, headers=hdrs, stream=bool(stream), timeout=(10, timeout_sn))
+        if r.status_code != 200:
+            raise RuntimeError(f"{model_id}: HTTP {r.status_code}")
+        r.encoding = "utf-8"
+        if stream:
+            it = r.iter_lines(decode_unicode=False)
+            ilk = ""
+            for rb in it:
+                if not rb:
+                    continue
+                rl = rb.decode("utf-8", errors="replace")
+                if not rl.startswith("data:"):
+                    continue
+                ds = rl[5:].strip()
+                if ds == "[DONE]":
+                    break
+                try:
+                    d = json.loads(ds).get("choices", [{}])[0].get("delta", {}).get("content", "")
+                    if d:
+                        ilk = d
+                        break
+                except Exception:
+                    pass
+            if not ilk:
+                r.close()
+                raise RuntimeError(f"{model_id}: Boş akış")
+            def _gen(f=ilk, iterator=it, resp=r):
+                try:
+                    yield f
+                    for rb in iterator:
+                        if not rb:
+                            continue
+                        rl = rb.decode("utf-8", errors="replace")
+                        if not rl.startswith("data:"):
+                            continue
+                        ds = rl[5:].strip()
+                        if ds == "[DONE]":
+                            break
+                        try:
+                            d = json.loads(ds).get("choices", [{}])[0].get("delta", {}).get("content", "")
+                            if d:
+                                yield d
+                        except Exception:
+                            pass
+                finally:
+                    resp.close()
+            return _gen()
+        aday = r.json()["choices"][0]["message"].get("content", "")
+        if aday and aday.strip():
+            return aday
+        raise RuntimeError(f"{model_id}: Boş yanıt")
+
+    def _anthropic_cagir(api_key: str, model_id: str):
+        sys_txt = "\n\n".join(m["content"] for m in metin_mesajlar if m["role"] == "system")
+        anth_msgs = [m for m in metin_mesajlar if m["role"] != "system"]
+        if not anth_msgs:
+            anth_msgs = [{"role": "user", "content": "Merhaba"}]
+        body = {
+            "model": model_id,
+            "max_tokens": min(max(int(max_tokens), 512), 8192),
+            "temperature": 0.15 if derin_dusunme else 0.25,
+            "messages": anth_msgs,
+            "stream": bool(stream),
+        }
+        if sys_txt:
+            body["system"] = sys_txt
+        hdrs = {
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+        }
+        r = requests.post("https://api.anthropic.com/v1/messages", json=body, headers=hdrs, stream=bool(stream), timeout=(10, 55))
+        if r.status_code != 200:
+            raise RuntimeError(f"Anthropic {model_id}: HTTP {r.status_code}")
+        r.encoding = "utf-8"
+        if stream:
+            it = r.iter_lines(decode_unicode=False)
+            ilk = ""
+            for rb in it:
+                if not rb:
+                    continue
+                rl = rb.decode("utf-8", errors="replace")
+                if not rl.startswith("data:"):
+                    continue
+                try:
+                    ev = json.loads(rl[5:].strip())
+                    if ev.get("type") == "content_block_delta":
+                        d = (ev.get("delta") or {}).get("text", "")
+                        if d:
+                            ilk = d
+                            break
+                except Exception:
+                    pass
+            if not ilk:
+                r.close()
+                raise RuntimeError(f"Anthropic {model_id}: Boş akış")
+            def _agen(f=ilk, iterator=it, resp=r):
+                try:
+                    yield f
+                    for rb in iterator:
+                        if not rb:
+                            continue
+                        rl = rb.decode("utf-8", errors="replace")
+                        if not rl.startswith("data:"):
+                            continue
+                        try:
+                            ev = json.loads(rl[5:].strip())
+                            if ev.get("type") == "content_block_delta":
+                                d = (ev.get("delta") or {}).get("text", "")
+                                if d:
+                                    yield d
+                        except Exception:
+                            pass
+                finally:
+                    resp.close()
+            return _agen()
+        bloklar = r.json().get("content") or []
+        met = "".join(b.get("text", "") for b in bloklar if isinstance(b, dict) and b.get("type") == "text").strip()
+        if met:
+            return met
+        raise RuntimeError(f"Anthropic {model_id}: Boş yanıt")
+
+    # 0. ÖZEL ÇOKLU SAĞLAYICI YÖNLENDİRME (Claude • OpenAI GPT/Codex • DeepSeek • OpenRouter • Groq • Ücretsiz GPT-6 Luna)
+    _or_key = _gizli_anahtar_oku("OPENROUTER_API_KEY")
+    _or_hdr = {"HTTP-Referer": "https://comolokko-ai.streamlit.app", "X-Title": "Comolokko AI"}
+
+    if secili_kod.startswith("pollinations:"):
+        pol_m = secili_kod.split(":", 1)[1]
+        try:
+            r = requests.post(
+                "https://text.pollinations.ai/openai",
+                json={
+                    "model": pol_m,
+                    "messages": api_mesajlar if gorseller_b64 else metin_mesajlar,
+                    "temperature": 0.25,
+                    "max_tokens": min(max(int(max_tokens), 512), 8192),
+                    "stream": False,
+                },
+                headers={"Content-Type": "application/json", "User-Agent": "ComolokkoAI/6.0"},
+                timeout=30,
+            )
+            if r.status_code == 200:
+                aday = r.json()["choices"][0]["message"].get("content", "")
+                if aday and aday.strip():
+                    tam_metin = aday.strip()
+        except Exception as e:
+            son_hata = e
+
+    elif secili_kod.startswith("anthropic:"):
+        c_mdl = secili_kod.split(":", 1)[1]
+        anth_key = _gizli_anahtar_oku("ANTHROPIC_API_KEY")
+        if anth_key:
+            try:
+                res = _anthropic_cagir(anth_key, c_mdl)
+                if stream:
+                    return res
+                tam_metin = res
+            except Exception as e:
+                son_hata = e
+        if not tam_metin and _or_key:
+            try:
+                res = _openai_uyumlu_cagir("https://openrouter.ai/api/v1/chat/completions", _or_key, f"anthropic/{c_mdl}", api_mesajlar, _or_hdr, tok_cap=16384)
+                if stream:
+                    return res
+                tam_metin = res
+            except Exception as e:
+                son_hata = e
+        if not tam_metin and not (anth_key or _or_key):
+            harici_uyari_notu = f"*(ℹ️ `{tercih_model}` için **Ayarlar → Sistem & API** kısmına Anthropic veya OpenRouter anahtarı ekleyebilirsin; şu an ücretsiz aktif motorla yanıtlıyorum.)*\n\n"
+
+    elif secili_kod.startswith("openai:"):
+        o_mdl = secili_kod.split(":", 1)[1]
+        o_key = _gizli_anahtar_oku("OPENAI_API_KEY")
+        if o_key:
+            try:
+                res = _openai_uyumlu_cagir("https://api.openai.com/v1/chat/completions", o_key, o_mdl, api_mesajlar, tok_cap=16384)
+                if stream:
+                    return res
+                tam_metin = res
+            except Exception as e:
+                son_hata = e
+        if not tam_metin and _or_key:
+            try:
+                res = _openai_uyumlu_cagir("https://openrouter.ai/api/v1/chat/completions", _or_key, f"openai/{o_mdl}", api_mesajlar, _or_hdr, tok_cap=16384)
+                if stream:
+                    return res
+                tam_metin = res
+            except Exception as e:
+                son_hata = e
+        if not tam_metin and not (o_key or _or_key):
+            harici_uyari_notu = f"*(ℹ️ `{tercih_model}` için **Ayarlar → Sistem & API** kısmına OpenAI veya OpenRouter anahtarı ekleyebilirsin; şu an ücretsiz aktif motorla yanıtlıyorum.)*\n\n"
+
+    elif secili_kod.startswith("deepseek:"):
+        ds_mdl = secili_kod.split(":", 1)[1]
+        ds_key = _gizli_anahtar_oku("DEEPSEEK_API_KEY")
+        if ds_key:
+            try:
+                ds_direct = "deepseek-reasoner" if derin_dusunme else "deepseek-chat"
+                res = _openai_uyumlu_cagir("https://api.deepseek.com/v1/chat/completions", ds_key, ds_direct, metin_mesajlar, tok_cap=8192)
+                if stream:
+                    return res
+                tam_metin = res
+            except Exception as e:
+                son_hata = e
+        if not tam_metin and _or_key:
+            try:
+                res = _openai_uyumlu_cagir("https://openrouter.ai/api/v1/chat/completions", _or_key, f"deepseek/{ds_mdl}", metin_mesajlar, _or_hdr, tok_cap=16384)
+                if stream:
+                    return res
+                tam_metin = res
+            except Exception as e:
+                son_hata = e
+        if not tam_metin and not (ds_key or _or_key):
+            harici_uyari_notu = f"*(ℹ️ `{tercih_model}` için **Ayarlar → Sistem & API** kısmına DeepSeek veya OpenRouter anahtarı ekleyebilirsin; şu an ücretsiz aktif motorla yanıtlıyorum.)*\n\n"
+
+    elif secili_kod.startswith("openrouter:"):
+        or_mdl = secili_kod.split(":", 1)[1]
+        if _or_key:
+            try:
+                res = _openai_uyumlu_cagir("https://openrouter.ai/api/v1/chat/completions", _or_key, or_mdl, api_mesajlar, _or_hdr, tok_cap=16384)
+                if stream:
+                    return res
+                tam_metin = res
+            except Exception as e:
+                son_hata = e
+        else:
+            harici_uyari_notu = f"*(ℹ️ `{tercih_model}` için **Ayarlar → Sistem & API** kısmına ücretsiz OpenRouter anahtarı ekleyebilirsin; şu an ücretsiz aktif motorla yanıtlıyorum.)*\n\n"
+
+    elif secili_kod.startswith("groq:"):
+        gq_mdl = secili_kod.split(":", 1)[1]
+        gq_key = _gizli_anahtar_oku("GROQ_API_KEY")
+        if gq_key:
+            try:
+                res = _openai_uyumlu_cagir("https://api.groq.com/openai/v1/chat/completions", gq_key, gq_mdl, metin_mesajlar, tok_cap=8192)
+                if stream:
+                    return res
+                tam_metin = res
+            except Exception as e:
+                son_hata = e
+        else:
+            harici_uyari_notu = f"*(ℹ️ `{tercih_model}` için **Ayarlar → Sistem & API** kısmına ücretsiz Groq anahtarı ekleyebilirsin; şu an ücretsiz aktif motorla yanıtlıyorum.)*\n\n"
 
     # 1. Google Gemini 3.5–3.8 & Gemma 4 Havuzu (Eski 3.0/3.1/2.x modelleri temizlendi!)
     gemini_key = _gizli_anahtar_oku("GEMINI_API_KEY")
-    if gemini_key:
+    if not tam_metin and gemini_key:
         if derin_dusunme:
             havuz = [
                 "gemini-3.8-flash",
@@ -1649,8 +1920,7 @@ def bulut_turbo_chat(
                 "gemma-4-26b-a4b-it",
                 "gemma-4-31b-it",
             ]
-        secili_kod = BULUT_MODEL_ETIKET_MAP.get(tercih_model or "", tercih_model or "")
-        if secili_kod and secili_kod != "auto":
+        if secili_kod and secili_kod != "auto" and ":" not in secili_kod:
             havuz = [secili_kod] + [m for m in havuz if m != secili_kod]
 
         ardisik_503 = 0
@@ -1703,8 +1973,10 @@ def bulut_turbo_chat(
                             except Exception:
                                 pass
                         if ilk_delta:
-                            def _gemini_canli_akis(ilk=ilk_delta, it=satir_iter, resp_obj=r):
+                            def _gemini_canli_akis(ilk=ilk_delta, it=satir_iter, resp_obj=r, not_basi=harici_uyari_notu):
                                 try:
+                                    if not_basi:
+                                        yield not_basi
                                     yield ilk
                                     for raw_bytes in it:
                                         if not raw_bytes:
@@ -1798,6 +2070,8 @@ def bulut_turbo_chat(
     # Gemma 4 gibi modeller <thought>...</thought> iç düşünce bloğu döndürürse temizle
     if tam_metin:
         tam_metin = re.sub(r"<thought>.*?</thought>", "", tam_metin, flags=re.S).strip()
+        if harici_uyari_notu:
+            tam_metin = harici_uyari_notu + tam_metin
 
     if not tam_metin:
         raise RuntimeError(f"Bulut motoru yanıt üretemedi: {son_hata}")
@@ -4477,11 +4751,22 @@ if st.session_state.aktif_ekran == "Ayarlar":
             st.markdown("##### 📡 Sistem Durumu & API Anahtarları")
             b_ok, b_etk = bulut_db_durumu()
             gem_ok = bool(gizli_anahtar_al("GEMINI_API_KEY"))
+            anth_ok = bool(gizli_anahtar_al("ANTHROPIC_API_KEY"))
+            oai_ok = bool(gizli_anahtar_al("OPENAI_API_KEY"))
+            or_ok = bool(gizli_anahtar_al("OPENROUTER_API_KEY"))
+            ds_ok = bool(gizli_anahtar_al("DEEPSEEK_API_KEY"))
+            gq_ok = bool(gizli_anahtar_al("GROQ_API_KEY"))
             hf_ok = bool(gizli_anahtar_al("HF_TOKEN"))
             yerel_mod_say = sum(1 for m in mevcut_modeller if yerel_ollama_model_adi(m))
             _durum_rozetler = [
                 ("☁️ Bulut DB", "Aktif" if b_ok else "Yerel", b_ok),
                 ("✨ Gemini", "Bağlı" if gem_ok else "Eksik", gem_ok),
+                ("🆓 GPT-6 Luna", "Hazır", True),
+                ("🟠 Claude", "Bağlı" if (anth_ok or or_ok) else "Anahtar Yok", anth_ok or or_ok),
+                ("🤖 OpenAI / Codex", "Bağlı" if (oai_ok or or_ok) else "Anahtar Yok", oai_ok or or_ok),
+                ("🌐 OpenRouter", "Bağlı" if or_ok else "Eksik", or_ok),
+                ("🐋 DeepSeek", "Bağlı" if (ds_ok or or_ok) else "Anahtar Yok", ds_ok or or_ok),
+                ("⚡ Groq", "Bağlı" if gq_ok else "Eksik", gq_ok),
                 ("🤗 HuggingFace", "Bağlı" if hf_ok else "Eksik", hf_ok),
                 ("🖥️ RTX Ollama", f"{yerel_mod_say} Model" if yerel_mod_say else "Kapalı", yerel_mod_say > 0),
             ]
@@ -4492,32 +4777,35 @@ if st.session_state.aktif_ekran == "Ayarlar":
                 f"color:{'#86efac' if ok else '#9ca3af'};'>{ad}: <strong>{dr}</strong></span>"
                 for ad, dr, ok in _durum_rozetler
             )
-            st.markdown(f"<div style='display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 16px 0;'>{rozet_html}</div>", unsafe_allow_html=True)
+            st.markdown(f"<div style='display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px 0;'>{rozet_html}</div>", unsafe_allow_html=True)
+            st.caption("💡 **İpucu:** Tek bir **OpenRouter** anahtarıyla hem **Claude Opus/Sonnet 5.5**, hem **OpenAI GPT-5.3 Codex / GPT-6.3 Astra**, hem **DeepSeek V4.1 / Qwen 4 Max** hem de ücretsiz **Nemotron 550B / Meta Muse** modellerini tek seferde açabilirsin!")
 
-            ak1, ak2 = st.columns(2, gap="large")
-            with ak1:
-                g_key_in = st.text_input(
-                    "🔑 Gemini API Key (İsteğe Bağlı)",
-                    value=st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""),
-                    type="password",
-                    placeholder="AIza...",
-                    key="inp_gemini_key",
-                )
-                if g_key_in != st.session_state.get("kullanici_anahtar_GEMINI_API_KEY", ""):
-                    st.session_state["kullanici_anahtar_GEMINI_API_KEY"] = g_key_in.strip()
-                    st.session_state.pop("canli_ses_token", None)
-                    st.toast("🔑 Gemini anahtarı güncellendi")
-            with ak2:
-                hf_key_in = st.text_input(
-                    "🔑 HuggingFace Token (İsteğe Bağlı)",
-                    value=st.session_state.get("kullanici_anahtar_HF_TOKEN", ""),
-                    type="password",
-                    placeholder="hf_...",
-                    key="inp_hf_token",
-                )
-                if hf_key_in != st.session_state.get("kullanici_anahtar_HF_TOKEN", ""):
-                    st.session_state["kullanici_anahtar_HF_TOKEN"] = hf_key_in.strip()
-                    st.toast("🔑 HuggingFace token güncellendi")
+            _anahtar_alanlari = [
+                ("GEMINI_API_KEY", "✨ Gemini API Key", "AIza..."),
+                ("OPENROUTER_API_KEY", "🌐 OpenRouter API Key (Claude+Codex+DeepSeek+Ücretsiz)", "sk-or-v1-..."),
+                ("ANTHROPIC_API_KEY", "🟠 Anthropic Claude API Key", "sk-ant-..."),
+                ("OPENAI_API_KEY", "🤖 OpenAI (GPT-6 / Codex) API Key", "sk-proj-..."),
+                ("DEEPSEEK_API_KEY", "🐋 DeepSeek API Key", "sk-..."),
+                ("GROQ_API_KEY", "⚡ Groq API Key (Ücretsiz Ultra Hızlı)", "gsk_..."),
+                ("HF_TOKEN", "🤗 HuggingFace Token (FLUX.2 / LTX-2.3 / Wan 2.2)", "hf_..."),
+            ]
+            for i_ak in range(0, len(_anahtar_alanlari), 2):
+                ak_cols = st.columns(2, gap="large")
+                for col_ak, (k_env, k_etk, k_ph) in zip(ak_cols, _anahtar_alanlari[i_ak:i_ak + 2]):
+                    with col_ak:
+                        ss_k = f"kullanici_anahtar_{k_env}"
+                        v_in = st.text_input(
+                            k_etk,
+                            value=st.session_state.get(ss_k, ""),
+                            type="password",
+                            placeholder=k_ph,
+                            key=f"inp_{k_env.lower()}",
+                        )
+                        if v_in != st.session_state.get(ss_k, ""):
+                            st.session_state[ss_k] = v_in.strip()
+                            if k_env == "GEMINI_API_KEY":
+                                st.session_state.pop("canli_ses_token", None)
+                            st.toast(f"🔑 {k_etk} güncellendi")
 
     # ── TAB 4: HESAP & VERİ (SADE TEK KART) ─────────────────────────────────
     with tab_hesap:
