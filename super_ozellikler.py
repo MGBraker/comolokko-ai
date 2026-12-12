@@ -348,11 +348,11 @@ def youtube_ve_link_baglami_cek(metin: str) -> tuple[str, list[str]]:
 
 
 # ==============================================================================
-# 3. GERÇEK DOĞAL TÜRKÇE SES (GEMINI 2.5 FLASH PREVIEW TTS)
+# 3. GERÇEK DOĞAL TÜRKÇE SES (GEMINI 3.8 FLASH TTS)
 # ==============================================================================
 def gemini_dogal_ses_uret(metin: str, ses_adi: str = "Aoede", dil: str = "tr") -> bytes | None:
     """
-    Google Gemini 2.5 Flash Preview TTS ile seçili dilde doğal insan sesinde WAV üretir.
+    Google Gemini 3.8 Flash TTS (ve Lite TTS) ile seçili dilde doğal insan sesinde WAV üretir.
     Dönüş: WAV bytes | None
     """
     api_key = gizli_anahtar_al("GEMINI_API_KEY")
@@ -363,38 +363,39 @@ def gemini_dogal_ses_uret(metin: str, ses_adi: str = "Aoede", dil: str = "tr") -
     temiz = re.sub(r"\s+", " ", temiz).strip()[:750]
     if len(temiz) < 2:
         return None
-    try:
-        tts_on_yazi = dil_bilgisi(dil).get("tts_talimat", "Aşağıdaki metni doğal, akıcı ve sıcak bir tonla seslendir:")
-        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent"
-        body = {
-            "contents": [{"parts": [{"text": f"{tts_on_yazi}\n{temiz}"}]}],
-            "generationConfig": {
-                "responseModalities": ["AUDIO"],
-                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": ses_adi}}},
-            },
-        }
-        r = requests.post(url, json=body, headers={"x-goog-api-key": api_key}, timeout=30)
-        if r.status_code == 200:
-            parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
-            for p in parts:
-                inl = p.get("inlineData") or p.get("inline_data")
-                if inl and inl.get("data"):
-                    raw_pcm = base64.b64decode(inl["data"])
-                    mime = str(inl.get("mimeType") or "").lower()
-                    if "wav" in mime:
-                        return raw_pcm
-                    # PCM 16-bit 24kHz mono -> WAV sarmalama
-                    rate_m = re.search(r"rate=(\d+)", mime)
-                    sample_rate = int(rate_m.group(1)) if rate_m else 24000
-                    buf = io.BytesIO()
-                    with wave.open(buf, "wb") as wf:
-                        wf.setnchannels(1)
-                        wf.setsampwidth(2)
-                        wf.setframerate(sample_rate)
-                        wf.writeframes(raw_pcm)
-                    return buf.getvalue()
-    except Exception:
-        pass
+    tts_on_yazi = dil_bilgisi(dil).get("tts_talimat", "Aşağıdaki metni doğal, akıcı ve sıcak bir tonla seslendir:")
+    body = {
+        "contents": [{"parts": [{"text": f"{tts_on_yazi}\n{temiz}"}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": ses_adi}}},
+        },
+    }
+    for tts_mdl in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview"):
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{tts_mdl}:generateContent"
+            r = requests.post(url, json=body, headers={"x-goog-api-key": api_key}, timeout=25)
+            if r.status_code == 200:
+                parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                for p in parts:
+                    inl = p.get("inlineData") or p.get("inline_data")
+                    if inl and inl.get("data"):
+                        raw_pcm = base64.b64decode(inl["data"])
+                        mime = str(inl.get("mimeType") or "").lower()
+                        if "wav" in mime:
+                            return raw_pcm
+                        # PCM 16-bit 24kHz mono -> WAV sarmalama
+                        rate_m = re.search(r"rate=(\d+)", mime)
+                        sample_rate = int(rate_m.group(1)) if rate_m else 24000
+                        buf = io.BytesIO()
+                        with wave.open(buf, "wb") as wf:
+                            wf.setnchannels(1)
+                            wf.setsampwidth(2)
+                            wf.setframerate(sample_rate)
+                            wf.writeframes(raw_pcm)
+                        return buf.getvalue()
+        except Exception:
+            pass
     return None
 
 

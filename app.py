@@ -1255,10 +1255,11 @@ def temizle_turkce_parca(parca: str) -> str:
     return CJK_REGEX.sub("", parca)
 
 def temizle_turkce_metin(metin: str) -> str:
-    """Üretim bittikten sonra noktalama ve boşluk hatalarını düzeltir."""
+    """Üretim bittikten sonra noktalama, iç düşünce etiketi ve boşluk hatalarını düzeltir."""
     if not metin:
         return ""
-    temiz = CJK_REGEX.sub("", metin)
+    temiz = re.sub(r"<thought>[\s\S]*?</thought>", "", metin)
+    temiz = CJK_REGEX.sub("", temiz)
     parcalar = re.split(r"(```[\s\S]*?```)", temiz)
     sonuc = []
     for p in parcalar:
@@ -1497,11 +1498,13 @@ def kitapliga_ekle(baslik: str, icerik: str, tur: str = "Yanıt"):
 
 BULUT_AI_MODELLERI = [
     ("Comolokko Otomatik (En İyi & Hızlı)", "auto"),
-    ("Gemini 3 Flash (Akıl Yürütme & Kod)", "gemini-3-flash-preview"),
-    ("Gemini 3.5 Flash-Lite (Yeni Nesil Seri)", "gemini-3.5-flash-lite"),
-    ("Gemini 3.1 Flash-Lite (Ultra Hızlı)", "gemini-3.1-flash-lite"),
-    ("Gemini 3.8 Flash (Amiral Gemisi)", "gemini-3.8-flash"),
-    ("Gemma 4 31B (Google Açık Model)", "gemma-4-31b-it"),
+    ("Gemini 3.8 Flash (En Yeni Amiral Gemisi)", "gemini-3.8-flash"),
+    ("Gemini 3.7 Flash (Yeni Nesil Akıl Yürütme)", "gemini-3.7-flash"),
+    ("Gemini 3.6 Flash (Kod & Analiz)", "gemini-3.6-flash"),
+    ("Gemini 3.5 Flash (Dengeli Pro)", "gemini-3.5-flash"),
+    ("Gemini 3.5 Flash-Lite (Ultra Hızlı)", "gemini-3.5-flash-lite"),
+    ("Gemma 4 31B (Google Açık Amiral)", "gemma-4-31b-it"),
+    ("Gemma 4 26B A4B (Ultra Hızlı MoE)", "gemma-4-26b-a4b-it"),
 ]
 BULUT_MODEL_ETIKET_MAP = {etiket: kod for etiket, kod in BULUT_AI_MODELLERI}
 
@@ -1623,25 +1626,27 @@ def bulut_turbo_chat(
     tam_metin = ""
     son_hata = None
 
-    # 1. Google Gemini / Gemma Havuzu (Canlı 200-OK doğrulamalı modeller öncelikli!)
+    # 1. Google Gemini 3.5–3.8 & Gemma 4 Havuzu (Eski 3.0/3.1/2.x modelleri temizlendi!)
     gemini_key = _gizli_anahtar_oku("GEMINI_API_KEY")
     if gemini_key:
         if derin_dusunme:
             havuz = [
-                "gemini-3-flash-preview",
-                "gemini-3.5-flash-lite",
                 "gemini-3.8-flash",
-                "gemini-3.1-flash-lite",
-                "gemini-flash-latest",
+                "gemini-3.7-flash",
+                "gemini-3.6-flash",
+                "gemini-3.5-flash",
+                "gemini-3.5-flash-lite",
                 "gemma-4-31b-it",
+                "gemma-4-26b-a4b-it",
             ]
         else:
             havuz = [
                 "gemini-3.5-flash-lite",
-                "gemini-3.1-flash-lite",
-                "gemini-3-flash-preview",
                 "gemini-3.8-flash",
-                "gemini-flash-latest",
+                "gemini-3.7-flash",
+                "gemini-3.6-flash",
+                "gemini-3.5-flash",
+                "gemma-4-26b-a4b-it",
                 "gemma-4-31b-it",
             ]
         secili_kod = BULUT_MODEL_ETIKET_MAP.get(tercih_model or "", tercih_model or "")
@@ -1651,7 +1656,7 @@ def bulut_turbo_chat(
         ardisik_503 = 0
         for g_model in havuz:
             # 3 ardışık 503/yoğunluk alındıysa daha fazla bekletmeden Pollinations/Groq yedeğine geç!
-            if ardisik_503 >= 3 and g_model != "gemini-3.5-flash-lite":
+            if ardisik_503 >= 3 and g_model not in ("gemini-3.5-flash-lite", "gemma-4-26b-a4b-it"):
                 continue
             try:
                 g_body = {
@@ -1661,7 +1666,7 @@ def bulut_turbo_chat(
                     "max_tokens": min(max(int(max_tokens), 512), 65536),
                     "stream": bool(stream),
                 }
-                if g_model in ("gemini-3.8-flash", "gemini-3-flash-preview"):
+                if g_model in ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"):
                     g_body["reasoning_effort"] = "high" if derin_dusunme else "low"
                 req_timeout = (10, 65) if (gorseller_b64 or derin_dusunme) else (8, 32)
                 r = requests.post(
@@ -1763,10 +1768,10 @@ def bulut_turbo_chat(
             except Exception as e:
                 son_hata = e
 
-    # 3. Anahtarsız ücretsiz bulut havuzu (Pollinations OpenAI / Mistral — 8192 token uyumlu!)
+    # 3. Anahtarsız ücretsiz bulut havuzu (Pollinations GPT-6 Luna / openai-fast — eski Gemma 2 & Llama 3.2 kaldırıldı!)
     if not tam_metin:
-        modeller = ["openai"] if gorseller_b64 else ["openai", "mistral"]
-        headers = {"Content-Type": "application/json", "User-Agent": "ComolokkoAI/5.0"}
+        modeller = ["openai"] if gorseller_b64 else ["openai-fast", "openai"]
+        headers = {"Content-Type": "application/json", "User-Agent": "ComolokkoAI/6.0"}
         for mdl in modeller:
             try:
                 payload = {
@@ -1790,91 +1795,9 @@ def bulut_turbo_chat(
             except Exception as e:
                 son_hata = e
 
-    # 4. HuggingFace Gemma-2-9B-IT (Ücretsiz Gradio Sohbet Yedeği)
-    if not tam_metin:
-        try:
-            gemma_base = "https://huggingface-projects-gemma-2-9b-it.hf.space"
-            son_soru = "\n".join(
-                f"{'Sistem' if m['role']=='system' else ('Kullanıcı' if m['role']=='user' else 'Asistan')}: {m['content']}"
-                for m in metin_mesajlar[-5:]
-            )
-            hf_h = {"Content-Type": "application/json"}
-            hf_t = _gizli_anahtar_oku("HF_TOKEN")
-            if hf_t:
-                hf_h["Authorization"] = f"Bearer {hf_t}"
-            cr = requests.post(
-                f"{gemma_base}/gradio_api/call/generate",
-                json={"data": [son_soru, min(max_tokens, 700), 0.5, 0.9, 50, 1.15]},
-                headers=hf_h,
-                timeout=10,
-            )
-            if cr.status_code == 200 and cr.json().get("event_id"):
-                eid = cr.json()["event_id"]
-                sr = requests.get(f"{gemma_base}/gradio_api/call/generate/{eid}", headers=hf_h, stream=True, timeout=22)
-                last_ev = ""
-                t0 = time.time()
-                for line in sr.iter_lines(decode_unicode=True):
-                    if time.time() - t0 > 22:
-                        break
-                    if not line:
-                        continue
-                    if line.startswith("event:"):
-                        last_ev = line.lower()
-                    elif line.startswith("data:") and "complete" in last_ev:
-                        parsed = json.loads(line[5:].strip())
-                        if isinstance(parsed, list) and parsed and isinstance(parsed[0], str) and parsed[0].strip():
-                            tam_metin = parsed[0].strip()
-                        break
-                    elif line.startswith("data:") and "error" in last_ev:
-                        break
-                sr.close()
-        except Exception as e:
-            son_hata = e
-
-    # 5. AI Horde Dağıtık Ücretsiz LLM Ağı (Qwen 3.8 Flash / Llama 3.2 — IP hız limiti yok!)
-    if not tam_metin:
-        try:
-            chatml_parcalari = []
-            for m in metin_mesajlar[-6:]:
-                rol = m["role"]
-                icerik = str(m["content"])[:1500]
-                chatml_parcalari.append(f"<|im_start|>{rol}\n{icerik}<|im_end|>")
-            chatml_parcalari.append("<|im_start|>assistant\n")
-            horde_prompt = "\n".join(chatml_parcalari)
-
-            horde_key = _gizli_anahtar_oku("HORDE_API_KEY") or "0000000000"
-            h_headers = {"apikey": horde_key, "Client-Agent": "ComolokkoAI:5.0:cloud"}
-            h_payload = {
-                "prompt": horde_prompt,
-                "params": {
-                    "max_context_length": 2048,
-                    "max_length": min(max_tokens, 380),
-                    "temperature": 0.55,
-                    "top_p": 0.9,
-                    "stop_sequence": ["<|im_end|>", "<|im_start|>", "\nUser:", "\nKullanıcı:"],
-                },
-                "models": [
-                    "Qwen/Qwen3.8-Flash-Next",
-                    "koboldcpp/Llama-3.2-3B-Instruct-Q4_K_M",
-                    "koboldcpp/L3-8B-Stheno-v3.2",
-                    "koboldcpp/Llama-3.2-1B-Instruct",
-                ],
-            }
-            hr = requests.post("https://stablehorde.net/api/v2/generate/text/async", json=h_payload, headers=h_headers, timeout=10)
-            if hr.status_code == 202 and hr.json().get("id"):
-                hid = hr.json()["id"]
-                for _ in range(30):
-                    time.sleep(1.2)
-                    st_r = requests.get(f"https://stablehorde.net/api/v2/generate/text/status/{hid}", timeout=8).json()
-                    if st_r.get("done"):
-                        gens = st_r.get("generations", [])
-                        if gens and gens[0].get("text"):
-                            aday = gens[0]["text"].split("<|im_end|>")[0].strip()
-                            if aday:
-                                tam_metin = aday
-                        break
-        except Exception as e:
-            son_hata = e
+    # Gemma 4 gibi modeller <thought>...</thought> iç düşünce bloğu döndürürse temizle
+    if tam_metin:
+        tam_metin = re.sub(r"<thought>.*?</thought>", "", tam_metin, flags=re.S).strip()
 
     if not tam_metin:
         raise RuntimeError(f"Bulut motoru yanıt üretemedi: {son_hata}")
@@ -3091,7 +3014,7 @@ def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, st
         {
             "role": "system",
             "content": (
-                "You are an expert AI image & video prompt engineer for Qwen-Image, Z-Image-Turbo, Gemini Imagen, and FLUX. "
+                "You are an expert AI image & video prompt engineer for FLUX.2, Z-Image-Turbo, Qwen-Image-2512, Gemini 3 Pro Image, and LTX-2.3. "
                 "Convert the user's Turkish request into a vivid, brightly lit, anatomically accurate English visual prompt (2 sentences max). "
                 "CRITICAL RULES:\n"
                 "1. Keep ALL subjects, people, animals, cultural objects, and actions 100% faithful to the Turkish request.\n"
@@ -5678,7 +5601,7 @@ if st.session_state.aktif_ekran == "DerinArastirma":
         with dr2:
             dr_btn = st.button("Araştırmayı Başlat", icon=":material/travel_explore:", type="primary", use_container_width=True, key="btn_dr_go")
         if dr_btn and dr_konu.strip():
-            with st.status("Derin Araştırma Motoru Çalışıyor (Çoklu Web Taraması + Gemini 3 Flash)...", expanded=True) as drst:
+            with st.status("Derin Araştırma Motoru Çalışıyor (Çoklu Web Taraması + Gemini 3.8 Flash)...", expanded=True) as drst:
                 st.write("• Araştırma sorusu alt sorgulara bölünüyor ve canlı kaynaklar paralel taranıyor...")
                 dr_sonuc = derin_arastirma_raporu_uret(dr_konu, web_ara_fn=webde_ara, llm_fn=bulut_turbo_chat, dil_talimati=aktif_dil_bilgi["ai_talimat"])
                 if dr_sonuc:
@@ -5957,7 +5880,7 @@ if st.session_state.aktif_ekran == "Videolar":
             Video Stüdyosu & AI Klip Motoru
         </h2>
         <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:20px;">
-            Metinden veya yüklediğin fotoğraftan yapay zeka destekli sinematik MP4 videolar üret (Google Veo • LTX-Video • Wan 2.1 • HD Sinematik Motor).
+            Metinden veya yüklediğin fotoğraftan yapay zeka destekli sinematik MP4 videolar üret (Gemini Omni 1.2 Flash • LTX-2.3 • LTX-2 Turbo • Wan 2.2 Fast 14B).
         </p>
         """,
         unsafe_allow_html=True
@@ -5993,7 +5916,7 @@ if st.session_state.aktif_ekran == "Videolar":
                 with st.status("Görsel Yapay Zeka ile Videoya Dönüştürülüyor...", expanded=True) as hv_st:
                     ing_hv = gorsel_promptu_ingilizceye_cevir(hizli_hareket, st.session_state.secili_model, st.session_state.gorsel_stili)
                     st.code(ing_hv, language="text")
-                    st.write("**Adım 2:** LTX-Video / Wan 2.1 / HD Sinematik MP4 motoru çalışıyor...")
+                    st.write("**Adım 2:** Gemini Omni 1.2 Flash / LTX-2.3 / LTX-2 Turbo / Wan 2.2 Fast motoru çalışıyor...")
                     mp4_bytes, v_motor = video_uret_gelismis(ing_hv, kaynak_gorsel=kaynak_hizli_pil, sure_sn=hizli_sure)
                     if mp4_bytes:
                         vyol = videoyu_diske_kaydet(mp4_bytes, f"I2V: {hizli_hareket}", motor_adi=v_motor)
@@ -8552,9 +8475,9 @@ if kullanici_girdisi:
         kullanilacak_model = st.session_state.secili_model
         # HTML Canvas oyun/uygulama üretimi & düzenlemesinde otomatik amiral gemisi akıl yürütme+kod modeline geç!
         if canvas_gorevi_mi and kullanilacak_model == "Comolokko Otomatik (En İyi & Hızlı)":
-            kullanilacak_model = "Gemini 3 Flash (Akıl Yürütme & Kod)"
+            kullanilacak_model = "Gemini 3.8 Flash (En Yeni Amiral Gemisi)"
             derin_mod_aktif = True
-            adim_kaydet("⚡ Canvas kod/oyun görevi algılandı → Gemini 3 Flash (Derin Kodlama) seçildi.", None)
+            adim_kaydet("⚡ Canvas kod/oyun görevi algılandı → Gemini 3.8 Flash (Derin Kodlama) seçildi.", None)
         yerel_secili_model = yerel_ollama_model_adi(kullanilacak_model)
         baglam_boyutu = 4096 if st.session_state.turbo_hiz_modu else 8192
         _kullanici_max_tok = int(st.session_state.get("max_yanit_token", 65536))

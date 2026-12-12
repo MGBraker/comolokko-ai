@@ -140,14 +140,14 @@ def _gradio_medya_url_bul(obj, base_url: str) -> str | None:
 # 1. ÇOK KATMANLI AMİRAL GEMİSİ GÖRSEL ÜRETİM MOTORU
 # ==============================================================================
 def _gemini_gorsel_uret(ingilizce_prompt: str, oran: str = "1:1") -> tuple[Image.Image | None, str]:
-    """GEMINI_API_KEY varsa Google'ın amiral gemisi Gemini Image / Imagen motoruyla görsel üretir."""
+    """GEMINI_API_KEY varsa Google'ın en yeni Gemini 3 Pro Image / 3.1 Flash Image motorlarıyla görsel üretir."""
     api_key = gizli_anahtar_al("GEMINI_API_KEY")
     if not api_key:
         return None, ""
 
-    # A) Gemini 3.1 Flash Image / 3 Pro Image (Native Multimodal Generation)
+    # En yeni Google Native Image modelleri (eski Imagen 3 kaldırıldı!)
     g_headers = {"x-goog-api-key": api_key}
-    for model_ad in ["gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "gemini-3-pro-image"]:
+    for model_ad in ["gemini-3-pro-image", "gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "nano-banana-pro-preview"]:
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_ad}:generateContent"
             body = {
@@ -163,24 +163,11 @@ def _gemini_gorsel_uret(ingilizce_prompt: str, oran: str = "1:1") -> tuple[Image
                         if inline and inline.get("data"):
                             raw = base64.b64decode(inline["data"])
                             return Image.open(io.BytesIO(raw)).convert("RGB"), f"Google {model_ad}"
+            elif r.status_code == 429:
+                # Ücretsiz kota doluysa diğer Gemini görsel modellerinde boşuna bekleme
+                break
         except Exception:
             pass
-
-    # B) Imagen 3 (REST predict)
-    try:
-        url = "https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict"
-        body = {
-            "instances": [{"prompt": ingilizce_prompt}],
-            "parameters": {"sampleCount": 1, "aspectRatio": oran},
-        }
-        r = requests.post(url, json=body, headers=g_headers, timeout=45)
-        if r.status_code == 200:
-            preds = r.json().get("predictions", [])
-            if preds and preds[0].get("bytesBase64Encoded"):
-                raw = base64.b64decode(preds[0]["bytesBase64Encoded"])
-                return Image.open(io.BytesIO(raw)).convert("RGB"), "Google Imagen 3"
-    except Exception:
-        pass
     return None, ""
 
 
@@ -228,6 +215,18 @@ def gorsel_uret_gelismis(
 
     hf_havuz = [
         (
+            "FLUX.2-klein-9B (Black Forest Labs)",
+            "https://black-forest-labs-flux-2-klein-9b.hf.space",
+            "/generate",
+            lambda s: [ingilizce_prompt, [], "Distilled (4 steps)", s, True, genislik, yukseklik, 4, 1.0, False],
+        ),
+        (
+            "FLUX.2-dev (Black Forest Labs)",
+            "https://black-forest-labs-flux-2-dev.hf.space",
+            "/infer",
+            lambda s: [ingilizce_prompt, [], s, True, genislik, yukseklik, 28, 4.0, True],
+        ),
+        (
             "Z-Image-Turbo (Alibaba)",
             "https://tongyi-mai-z-image-turbo.hf.space",
             "/generate",
@@ -250,18 +249,6 @@ def gorsel_uret_gelismis(
             "https://black-forest-labs-flux-1-krea-dev.hf.space",
             "/infer",
             lambda s: [ingilizce_prompt, s, True, genislik, yukseklik, 4.5, 24],
-        ),
-        (
-            "FLUX.1-Schnell",
-            "https://black-forest-labs-flux-1-schnell.hf.space",
-            "/infer",
-            lambda s: [ingilizce_prompt, s, True, genislik, yukseklik, 4],
-        ),
-        (
-            "SD 3.5 Large Turbo",
-            "https://stabilityai-stable-diffusion-3-5-large-turbo.hf.space",
-            "/infer",
-            lambda s: [ingilizce_prompt, neg_prompt, s, True, genislik, yukseklik, 0.0, 4],
         ),
     ]
 
@@ -339,9 +326,9 @@ def gorsel_uret_gelismis(
         except Exception:
             pass
 
-    # 3. Son Yedek Motor (Pollinations FLUX)
+    # 3. Son Yedek Motor (Pollinations Sana — 2026 canlı aktif model)
     encoded = urllib.parse.quote(ingilizce_prompt)
-    for pol_model in ("flux", "turbo"):
+    for pol_model in ("sana", "flux"):
         url = (
             f"https://image.pollinations.ai/prompt/{encoded}"
             f"?model={pol_model}&width={genislik}&height={yukseklik}&seed={seed % 1000000}&nologo=true&private=true"
@@ -586,14 +573,10 @@ def video_uret_gelismis(
     seed = int(time.time() * 1000) % 2147483647
     neg_v = "static, frozen, worst quality, inconsistent motion, blurry, jittery, distorted, watermark, text, dark creepy glowing eyes"
 
-    # 0. Google Gemini Omni 1.2 Flash (T2V & I2V + Doğal Ses) & Veo 2
+    # 0. Google Gemini Omni 1.2 Flash (T2V & I2V + Doğal Ses — eski Veo 2 kaldırıldı!)
     omni_bytes, omni_motor = _gemini_omni_video_uret(ingilizce_prompt, kaynak_gorsel=kaynak_gorsel, sure_sn=sure_sn)
     if omni_bytes:
         return omni_bytes, omni_motor
-    if kaynak_gorsel is None:
-        veo_bytes, veo_motor = _veo_video_uret(ingilizce_prompt)
-        if veo_bytes:
-            return veo_bytes, veo_motor
 
     hf_headers = {"Content-Type": "application/json"}
     hf_token = gizli_anahtar_al("HF_TOKEN")
@@ -685,55 +668,12 @@ def video_uret_gelismis(
                     if v_url:
                         vr = requests.get(v_url, headers=hf_headers, timeout=45)
                         if vr.status_code == 200 and len(vr.content) > 20000:
-                            etiket = "Wan 2.2 Fast 14B (Gerçek AI Video)" if kaynak_gorsel is not None else "Z-Image + Wan 2.2 Fast 14B (Gerçek AI Video)"
+                            etiket = "Wan 2.2 Fast 14B (Gerçek AI Video)" if kaynak_gorsel is not None else "FLUX.2 / Z-Image + Wan 2.2 Fast 14B (Gerçek AI Video)"
                             return vr.content, etiket
         except Exception:
             pass
 
-    # 5. Lightricks LTX-Video-Distilled Image-to-Video
-    if hazir_kare_1 is not None and not zerogpu_kota_doldu:
-        try:
-            ltx_base = "https://lightricks-ltx-video-distilled.hf.space"
-            up_path = _gradio_dosya_yukle(ltx_base, hazir_kare_1, hf_headers)
-            if up_path:
-                f_obj = _gradio_filedata(ltx_base, up_path)
-                data = [
-                    hareket_prompt, neg_v, f_obj, None,
-                    512, 704, "image-to-video", min(max(2, sure_sn), 5), 9, seed % 100000, True, 3, True
-                ]
-                sonuc, kota = _gradio_cagri_yap(ltx_base, "/image_to_video", data, hf_headers, timeout_s=75)
-                if kota:
-                    zerogpu_kota_doldu = True
-                if sonuc:
-                    v_url = _gradio_medya_url_bul(sonuc, ltx_base)
-                    if v_url:
-                        vr = requests.get(v_url, headers=hf_headers, timeout=45)
-                        if vr.status_code == 200 and len(vr.content) > 20000:
-                            return vr.content, "LTX-Video I2V (Gerçek AI Video)"
-        except Exception:
-            pass
-
-    # 6. MultimodalArt Wan 2.1 Fast
-    if hazir_kare_1 is not None and not zerogpu_kota_doldu:
-        try:
-            wan_base = "https://multimodalart-wan2-1-fast.hf.space"
-            up_path = _gradio_dosya_yukle(wan_base, hazir_kare_1, hf_headers)
-            if up_path:
-                f_obj = _gradio_filedata(wan_base, up_path)
-                wan_data = [
-                    f_obj, hareket_prompt, 512, 896, neg_v, min(max(2, sure_sn), 4), 1.0, 4, seed % 100000, True
-                ]
-                sonuc, kota = _gradio_cagri_yap(wan_base, "/generate_video", wan_data, hf_headers, timeout_s=85)
-                if sonuc:
-                    v_url = _gradio_medya_url_bul(sonuc, wan_base)
-                    if v_url:
-                        vr = requests.get(v_url, headers=hf_headers, timeout=45)
-                        if vr.status_code == 200 and len(vr.content) > 20000:
-                            return vr.content, "Wan 2.1 Fast (Gerçek AI Video)"
-        except Exception:
-            pass
-
-    # 7. Garantili 3 Sahneli HD Sinematik Storyboard MP4 (Bulut GPU kotası doluysa bile akıcı çok-açılı MP4!)
+    # 5. Garantili 3 Sahneli HD Sinematik Storyboard MP4 (Bulut GPU kotası doluysa bile akıcı çok-açılı MP4!)
     kareler = []
     if hazir_kare_1 is not None:
         kareler.append(hazir_kare_1)
