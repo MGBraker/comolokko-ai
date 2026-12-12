@@ -56,6 +56,7 @@ def _yerel_modulleri_guncelle():
         "bulut_db", "dil_destegi", "bilissel_zeka", "kimlik_yonetimi",
         "medya_motoru", "belge_motoru", "pc_ajani", "super_ozellikler",
         "mega_ozellikler", "canli_ses", "akilli_araclar", "super_hub",
+        "super_paket_1", "super_paket_2", "super_paket_3", "super_ekranlar",
     )
     with _COMOLOKKO_MOD_LOCK:
         for _ad in _moduller:
@@ -207,6 +208,18 @@ from super_hub import (
     slash_prompt_ekle,
     slash_prompt_sil,
     slash_komutu_genislet,
+)
+from super_paket_1 import (
+    rag_baglam_bul,
+    rag_projeleri_yukle,
+    paylasilan_bot_yukle,
+)
+from super_ekranlar import (
+    ekran_ai_studyo_pro,
+    ekran_akademik_pro,
+    ekran_is_hukuk,
+    ekran_dev_araclar,
+    ekran_yasam_arena,
 )
 
 # ==============================================================================
@@ -3493,6 +3506,15 @@ if paylas_id:
         st.rerun()
     st.stop()
 
+# Paylaşılan Özel Mini-Bot Bağlantısı (?bot=<id>)
+_paylas_bot_id = st.query_params.get("bot")
+if _paylas_bot_id and st.session_state.get("_yuklenen_paylas_bot_id") != str(_paylas_bot_id):
+    _p_bot = paylasilan_bot_yukle(str(_paylas_bot_id))
+    if _p_bot:
+        st.session_state["ozel_sistem_talimati"] = f"[AKTİF PAYLAŞILAN MİNİ-BOT: {_p_bot.get('ad', 'Bot')}]\n{_p_bot.get('talimat', '')}"
+        st.session_state["_yuklenen_paylas_bot_id"] = str(_paylas_bot_id)
+        st.session_state["_paylas_bot_banner"] = f"{_p_bot.get('ikon', '🤖')} **{_p_bot.get('ad', 'Özel Bot')}** yüklendi ({_p_bot.get('yazar', '')})"
+
 # ==============================================================================
 # 4. KİMLİK DOĞRULAMA (GOOGLE OAUTH / E-POSTA / LOCAL) & KULLANICI İZOLASYONU
 # ==============================================================================
@@ -3800,8 +3822,8 @@ with st.sidebar:
 
     # Sade 2'li Ana Hub: 🎨 Stüdyo | 🚀 Keşfet (eski 15 butonluk kalabalık yerine!)
     yerel_pc_var = (os.name == "nt" and yerel_ortamda_mi())
-    STUDYO_EKRANLARI = ("Resimler", "Videolar", "Muzik", "FotoStudyo", "SinavKocu", "YouTubeLab", "DerinArastirma")
-    KESFET_EKRANLARI = ("Sablonlar", "Hatirlatici", "Pomodoro", "FiyatTakip", "Cevirmen", "KodLab", "GrupOdasi", "ProHub", "PCAjani", "Kitaplık", "Egitim")
+    STUDYO_EKRANLARI = ("Resimler", "Videolar", "Muzik", "FotoStudyo", "AIStudyoPro", "AkademikPro", "SinavKocu", "YouTubeLab", "DerinArastirma")
+    KESFET_EKRANLARI = ("Sablonlar", "Hatirlatici", "Pomodoro", "FiyatTakip", "Cevirmen", "KodLab", "IsHukuk", "DevAraclar", "YasamArena", "GrupOdasi", "ProHub", "PCAjani", "Kitaplık", "Egitim")
 
     _kesfet_etiket = {
         "tr": "Keşfet",
@@ -4422,6 +4444,8 @@ _STUDYO_LIST = [
     ("Videolar", f"🎬 {t('video', aktif_dil)}"),
     ("Muzik", f"🎵 {t('muzik', aktif_dil)}"),
     ("FotoStudyo", "🖼️ Foto Stüdyo"),
+    ("AIStudyoPro", "🧠 Podcast & Konsey"),
+    ("AkademikPro", "🎓 Akademik & Dil"),
     ("YouTubeLab", "📺 YouTube"),
     ("SinavKocu", f"📚 {t('sinav', aktif_dil)}"),
     ("DerinArastirma", f"🔬 {t('arastir', aktif_dil)}"),
@@ -4434,6 +4458,9 @@ _KESFET_LIST = [
     ("FiyatTakip", "🏷️ Fiyat Takip"),
     ("Cevirmen", "🌍 Çevirmen"),
     ("KodLab", "💻 Kod Lab"),
+    ("IsHukuk", "💼 İş & Hukuk"),
+    ("DevAraclar", "🛠️ Dev Araçlar"),
+    ("YasamArena", "🏠 Yaşam & Trivia"),
     ("GrupOdasi", "👥 Grup"),
     ("ProHub", f"⚔️ {t('pro_hub', aktif_dil)}"),
     ("Kitaplık", f"🔖 {t('kitaplik', aktif_dil)}"),
@@ -5972,6 +5999,37 @@ if st.session_state.aktif_ekran == "KodLab":
         with st.container(border=True):
             st.caption("⚡ Canlı Önizleme")
             components.html(html_in, height=340, scrolling=True)
+    st.stop()
+
+# ==============================================================================
+# 6.999 SÜPER EKRANLAR (AI STÜDYO PRO • AKADEMİK • İŞ/HUKUK • DEV • YAŞAM/TRİVİA)
+# ==============================================================================
+if st.session_state.aktif_ekran in ("AIStudyoPro", "AkademikPro", "IsHukuk", "DevAraclar", "YasamArena"):
+    _super_ctx = {
+        "uid": aktif_kullanici["uid"],
+        "kok": kullanici_yollari["kok"],
+        "kullanici_ad": aktif_kullanici.get("ad", "Comolokko Kullanıcısı"),
+        "yerel": yerel_ortamda_mi(),
+        "bulut_chat": bulut_turbo_chat,
+        "bulut_modeller": BULUT_AI_MODELLERI,
+        "pdf_oku": pdf_metin_cikar,
+        "pdf_yaz": markdown_to_pdf_bytes,
+        "tts_fn": gemini_dogal_ses_uret,
+        "stt_fn": ses_kaydini_metne_cevir,
+        "fiyat_ara": _urun_fiyat_canli_ara,
+        "hatirlatici_ekle": hatirlatici_ekle,
+        "tr_simdi": tr_simdi,
+    }
+    if st.session_state.aktif_ekran == "AIStudyoPro":
+        ekran_ai_studyo_pro(_super_ctx)
+    elif st.session_state.aktif_ekran == "AkademikPro":
+        ekran_akademik_pro(_super_ctx)
+    elif st.session_state.aktif_ekran == "IsHukuk":
+        ekran_is_hukuk(_super_ctx)
+    elif st.session_state.aktif_ekran == "DevAraclar":
+        ekran_dev_araclar(_super_ctx)
+    elif st.session_state.aktif_ekran == "YasamArena":
+        ekran_yasam_arena(_super_ctx)
     st.stop()
 
 # ==============================================================================
@@ -7702,6 +7760,24 @@ if len(aktif_sohbet["mesajlar"]) > 0:
                 help="0.0 = Kesin ve tutarlı (kod/matematik), 0.8+ = Daha yaratıcı ve özgün",
             )
             st.session_state["ozel_sicaklik"] = _y_temp
+            _y_uzun = st.selectbox(
+                "🎯 Yanıt Uzunluğu & Tonu",
+                options=["Dengeli (Varsayılan)", "Kısa & Net (2-4 cümle)", "Detaylı & Akademik"],
+                index=["Dengeli (Varsayılan)", "Kısa & Net (2-4 cümle)", "Detaylı & Akademik"].index(st.session_state.get("yanit_uzunluk_modu", "Dengeli (Varsayılan)")),
+                key="pop_uzunluk_sec",
+            )
+            st.session_state["yanit_uzunluk_modu"] = _y_uzun
+            _rag_p_dict = rag_projeleri_yukle(aktif_kullanici["uid"], kullanici_yollari["kok"])
+            if _rag_p_dict:
+                _rag_opts = ["(Kapalı)"] + list(_rag_p_dict.keys())
+                _cur_rag = st.session_state.get("aktif_rag_proje") or "(Kapalı)"
+                _sec_rag = st.selectbox(
+                    "📂 Proje Bilgi Bankası (RAG)",
+                    options=_rag_opts,
+                    index=_rag_opts.index(_cur_rag) if _cur_rag in _rag_opts else 0,
+                    key="pop_rag_sec",
+                )
+                st.session_state["aktif_rag_proje"] = "" if _sec_rag == "(Kapalı)" else _sec_rag
             try:
                 st.download_button(
                     "📄 Tüm Sohbeti PDF İndir",
@@ -7734,6 +7810,10 @@ if len(aktif_sohbet["mesajlar"]) > 0:
                 if st.button("Kapat", key="btn_pl_kapat", use_container_width=True):
                     st.session_state.pop("son_paylasim_linki", None)
                     st.rerun()
+    if st.session_state.get("_paylas_bot_banner"):
+        st.info(f"🤖 {st.session_state['_paylas_bot_banner']} • Bu özel botla sohbet edebilirsin!")
+    if st.session_state.get("aktif_rag_proje"):
+        st.caption(f"📂 **Aktif Bilgi Bankası (RAG):** `{st.session_state['aktif_rag_proje']}` — Yanıtlar yüklediğin belgelerden kaynak gösterilerek üretiliyor.")
     st.markdown("<hr style='border:none; border-top:1px solid rgba(255,255,255,0.06); margin: 8px 0 18px 0;'>", unsafe_allow_html=True)
 
 # Karşılama Ekranı (Sohbet Boşsa — Sade, Ferah ve Seçili Dilde Kişiselleştirilmiş Claude Hero)
@@ -7871,8 +7951,8 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
             st.markdown(gosterilecek_txt)
             mesaj_metni = ham_str_txt
 
-        if m["role"] == "user" and idx >= len(aktif_sohbet["mesajlar"]) - 2 and mesaj_metni.strip():
-            with st.popover("✏️", help="Mesajı düzenle ve tekrar gönder"):
+        if m["role"] == "user" and mesaj_metni.strip():
+            with st.popover("✏️", help="Herhangi bir eski mesajı yerinde düzenle ve buradan devam et"):
                 duz_metin = st.text_area("Mesajını düzenle:", value=mesaj_metni, height=80, key=f"edit_u_txt_{idx}")
                 if st.button("Düzenle ve Gönder", type="primary", use_container_width=True, key=f"edit_u_go_{idx}"):
                     if duz_metin.strip():
@@ -8054,7 +8134,16 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                                 st.session_state["hizli_girdi"] = son_soru_t.strip()
                                 st.rerun()
                 with _act_sub2:
-                    with st.popover("⋯", help="Dallandır veya bu turu sil"):
+                    with st.popover("⋯", help="Dallandır, yıldızla, kopyala veya sil"):
+                        _kel_s = len(mesaj_metni.split())
+                        _oku_dk = max(1, round(_kel_s / 190))
+                        st.caption(f"📊 {_kel_s} kelime • ~{_oku_dk} dk okuma")
+                        _yildizli = bool(m.get("yildizli"))
+                        if st.button("⭐ Yıldızı Kaldır" if _yildizli else "⭐ Önemli İşaretle", key=f"star_msg_{idx}", use_container_width=True):
+                            m["yildizli"] = not _yildizli
+                            sohbetleri_kaydet()
+                            st.toast("⭐ Mesaj işaretlendi!" if m["yildizli"] else "İşaret kaldırıldı.")
+                            st.rerun()
                         if st.button("🌿 Buradan Dallandır (Yeni Dal)", key=f"br_msg_{idx}", use_container_width=True):
                             yeni_dal_id = str(uuid.uuid4())
                             st.session_state.sohbetler[yeni_dal_id] = {
@@ -8074,6 +8163,18 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                             sohbetleri_kaydet()
                             st.toast("🗑️ Mesaj turu sohbetten temizlendi!")
                             st.rerun()
+                        with st.expander("📋 Ham Markdown Kopyala", expanded=False):
+                            st.code(mesaj_metni.strip(), language="markdown")
+            if m.get("yildizli"):
+                st.caption("⭐ Önemli olarak işaretlendi")
+            if m.get("kaynaklar"):
+                _k_pills = "".join(
+                    f"<span style='display:inline-block;margin:2px 6px 2px 0;padding:3px 9px;border-radius:99px;"
+                    f"background:rgba(217,119,87,0.12);border:1px solid rgba(217,119,87,0.32);color:#f3b59f;font-size:0.75rem;'>"
+                    f"[{ki + 1}] {html.escape(str(kn)[:58])}</span>"
+                    for ki, kn in enumerate(m["kaynaklar"][:6])
+                )
+                st.markdown(f"<div style='margin:4px 0 8px 0;'>{_k_pills}</div>", unsafe_allow_html=True)
 
             aktif_ck = f"{st.session_state.aktif_sohbet_id}_{idx}_{aktif_dil}"
             if st.session_state.get("aktif_tts_oynat") == aktif_ck and aktif_ck in st.session_state.get("tts_audio_cache", {}):
@@ -9076,6 +9177,7 @@ if kullanici_girdisi:
             adim_kaydet(f"Sesli mesaj Türkçe metne çevrildi: '{kullanici_girdisi}'", None)
 
         web_baglami = ""
+        _web_kaynak_etiketleri = []
         # 1) YouTube Video Linki varsa Gemini'nin yerleşik Video İzleme motoruyla DOĞRUDAN izle (altyazısız videolarda bile %100 çalışır!)
         yt_dogrudan_url = youtube_linki_bul(kullanici_girdisi)
         yt_dogrudan_yanit = None
@@ -9104,6 +9206,7 @@ if kullanici_girdisi:
             adim_kaydet(f"Canlı Web Araması yapılıyor: '{_arama_sorgusu[:55]}'", None)
             bulunanlar = webde_ara(_arama_sorgusu)
             if bulunanlar:
+                _web_kaynak_etiketleri = [str(b.get("kaynak", "Kaynak"))[:70] for b in bulunanlar[:6]]
                 adim_kaydet(f"Web'den {len(bulunanlar)} doğrulanmış güncel kaynak çekildi.", None)
                 kaynak_satirlari = [f"- [{b['kaynak']}]: {b['ozet']}" for b in bulunanlar]
                 if any("Canlı Ürün & Fiyat" in str(b.get("kaynak", "")) for b in bulunanlar):
@@ -9174,6 +9277,18 @@ if kullanici_girdisi:
         _ozel_t_sohbet = str(st.session_state.get("ozel_sistem_talimati", "")).strip()
         if _ozel_t_sohbet:
             aktif_sistem_metni += f"\n\n[KULLANICININ ÖZEL SİSTEM TALİMATI]:\n{_ozel_t_sohbet}"
+        _uzun_mod = st.session_state.get("yanit_uzunluk_modu", "Dengeli (Varsayılan)")
+        if "Kısa" in _uzun_mod:
+            aktif_sistem_metni += "\n\n[YANIT UZUNLUĞU TERCİHİ]: Çok kısa, net ve doğrudan 2-4 cümleyle yanıtla; gereksiz uzatma."
+        elif "Detaylı" in _uzun_mod:
+            aktif_sistem_metni += "\n\n[YANIT UZUNLUĞU TERCİHİ]: Akademik, kapsamlı, alt başlıklı ve örnekli derin bir anlatım kullan."
+        _aktif_rag_p = str(st.session_state.get("aktif_rag_proje", "")).strip()
+        if _aktif_rag_p:
+            _rag_ek = rag_baglam_bul(aktif_kullanici["uid"], kullanici_yollari["kok"], _aktif_rag_p, kullanici_girdisi)
+            if _rag_ek:
+                aktif_sistem_metni += _rag_ek
+                _web_kaynak_etiketleri.insert(0, f"📂 RAG: {_aktif_rag_p}")
+                adim_kaydet(f"📂 Proje Bilgi Bankası ({_aktif_rag_p}) tarandı", None)
         if derin_mod_aktif:
             aktif_sistem_metni += (
                 "\n\n[DERİN DÜŞÜNME MODU AKTİF]: Problemi yüzeysel geçme; mantık adımlarını, olası kenar durumları, "
@@ -9458,7 +9573,8 @@ if kullanici_girdisi:
         "role": "assistant",
         "content": [{"type": "text", "text": tam_yanit}],
         "sure": sure_etiketi,
-        "adimlar": islem_adimlari
+        "adimlar": islem_adimlari,
+        "kaynaklar": _web_kaynak_etiketleri,
     })
     _token_kullanimini_isle(kullanici_girdisi, tam_yanit)
     analitik_kaydet("toplam_mesaj", st.session_state.secili_model)
