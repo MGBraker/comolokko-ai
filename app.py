@@ -3820,10 +3820,10 @@ with st.sidebar:
         st.session_state.pop("canli_ses_token", None)
         st.rerun()
 
-    # Sade 2'li Ana Hub: 🎨 Stüdyo | 🚀 Keşfet (eski 15 butonluk kalabalık yerine!)
+    # Sade 2'li Ana Hub: 🎨 Stüdyo | 🚀 Keşfet (kategorili vitrin + tek satır geçiş!)
     yerel_pc_var = (os.name == "nt" and yerel_ortamda_mi())
-    STUDYO_EKRANLARI = ("Resimler", "Videolar", "Muzik", "FotoStudyo", "AIStudyoPro", "AkademikPro", "SinavKocu", "YouTubeLab", "DerinArastirma")
-    KESFET_EKRANLARI = ("Sablonlar", "Hatirlatici", "Pomodoro", "FiyatTakip", "Cevirmen", "KodLab", "IsHukuk", "DevAraclar", "YasamArena", "GrupOdasi", "ProHub", "PCAjani", "Kitaplık", "Egitim")
+    STUDYO_EKRANLARI = ("StudyoVitrin", "Resimler", "Videolar", "Muzik", "FotoStudyo", "AIStudyoPro", "AkademikPro", "SinavKocu", "YouTubeLab", "DerinArastirma")
+    KESFET_EKRANLARI = ("KesfetVitrin", "Sablonlar", "Hatirlatici", "Pomodoro", "FiyatTakip", "Cevirmen", "KodLab", "IsHukuk", "DevAraclar", "YasamArena", "GrupOdasi", "ProHub", "PCAjani", "Kitaplık", "Egitim")
 
     _kesfet_etiket = {
         "tr": "Keşfet",
@@ -3838,14 +3838,14 @@ with st.sidebar:
     hub_c1, hub_c2 = st.columns(2)
     with hub_c1:
         t_studyo = "primary" if st.session_state.aktif_ekran in STUDYO_EKRANLARI else "secondary"
-        if st.button(t("studyo", aktif_dil), icon=":material/palette:", use_container_width=True, type=t_studyo, key="btn_sb_studyo", help="Görsel • Video • Müzik • Araştır • Sınav"):
-            st.session_state.aktif_ekran = st.session_state.get("son_studyo_ekran", "Resimler")
+        if st.button(t("studyo", aktif_dil), icon=":material/palette:", use_container_width=True, type=t_studyo, key="btn_sb_studyo", help="Görsel • Video • Müzik • Podcast • Akademik • YouTube • Sınav"):
+            st.session_state.aktif_ekran = "StudyoVitrin"
             st.session_state["_mobil_sidebar_kapat"] = True
             st.rerun()
     with hub_c2:
         t_kesfet = "primary" if st.session_state.aktif_ekran in KESFET_EKRANLARI else "secondary"
-        if st.button(_kesfet_etiket, icon=":material/rocket_launch:", use_container_width=True, type=t_kesfet, key="btn_sb_kesfet", help="Şablonlar • Grup Odası • Arena • Veri • Karakterler • Hafıza"):
-            st.session_state.aktif_ekran = st.session_state.get("son_kesfet_ekran", "Sablonlar")
+        if st.button(_kesfet_etiket, icon=":material/rocket_launch:", use_container_width=True, type=t_kesfet, key="btn_sb_kesfet", help="Kariyer • Görevler • Pomodoro • Fiyat • Kod • İş & Hukuk • Dev • Yaşam"):
+            st.session_state.aktif_ekran = "KesfetVitrin"
             st.session_state["_mobil_sidebar_kapat"] = True
             st.rerun()
 
@@ -4437,32 +4437,32 @@ def _canli_hatirlatici_denetle():
 _canli_hatirlatici_denetle()
 
 # ==============================================================================
-# 6.8 ÜST HUB GEZİNME ÇUBUĞU (STÜDYO & KEŞFET SADE PILL BAR)
+# 6.8 ÜST HUB GEZİNME ÇUBUĞU (TEK SATIR SADE GEÇİŞ + KATEGORİLİ ARAÇ VİTRİNİ)
 # ==============================================================================
 _STUDYO_LIST = [
-    ("Resimler", f"🎨 {t('gorsel', aktif_dil)}"),
-    ("Videolar", f"🎬 {t('video', aktif_dil)}"),
-    ("Muzik", f"🎵 {t('muzik', aktif_dil)}"),
-    ("FotoStudyo", "🖼️ Foto Stüdyo"),
-    ("AIStudyoPro", "🧠 Podcast & Konsey"),
-    ("AkademikPro", "🎓 Akademik & Dil"),
-    ("YouTubeLab", "📺 YouTube"),
-    ("SinavKocu", f"📚 {t('sinav', aktif_dil)}"),
+    ("Resimler", f"🎨 {t('gorsel', aktif_dil)} Stüdyosu"),
+    ("Videolar", f"🎬 {t('video', aktif_dil)} Stüdyosu"),
+    ("Muzik", f"🎵 {t('muzik', aktif_dil)} Stüdyosu"),
+    ("FotoStudyo", "🖼️ Fotoğraf Stüdyosu"),
+    ("AIStudyoPro", "🧠 Podcast, Konsey, RAG & Botlar"),
+    ("AkademikPro", "🎓 Akademik, Matematik & Dil"),
+    ("YouTubeLab", "📺 YouTube Öğrenme Merkezi"),
+    ("SinavKocu", f"📚 {t('sinav', aktif_dil)} Koçu (YKS/KPSS)"),
     ("DerinArastirma", f"🔬 {t('arastir', aktif_dil)}"),
 ]
 _aktif_h_say = sum(1 for _g in hatirlaticilari_yukle(aktif_kullanici["uid"], kullanici_yollari["kok"]) if _g.get("durum") == "aktif")
 _KESFET_LIST = [
-    ("Sablonlar", "🧩 Kariyer"),
-    ("Hatirlatici", f"⏰ Görev ({_aktif_h_say})" if _aktif_h_say else "⏰ Görevler"),
-    ("Pomodoro", "🗓️ Pomodoro"),
-    ("FiyatTakip", "🏷️ Fiyat Takip"),
-    ("Cevirmen", "🌍 Çevirmen"),
-    ("KodLab", "💻 Kod Lab"),
-    ("IsHukuk", "💼 İş & Hukuk"),
-    ("DevAraclar", "🛠️ Dev Araçlar"),
-    ("YasamArena", "🏠 Yaşam & Trivia"),
-    ("GrupOdasi", "👥 Grup"),
-    ("ProHub", f"⚔️ {t('pro_hub', aktif_dil)}"),
+    ("Sablonlar", "🧩 Kariyer & Hazır Şablonlar"),
+    ("Hatirlatici", f"⏰ Görevler & Hatırlatıcı ({_aktif_h_say})" if _aktif_h_say else "⏰ Görevler & Hatırlatıcı"),
+    ("Pomodoro", "🗓️ Ders Programı & Pomodoro"),
+    ("FiyatTakip", "🏷️ Ürün Fiyat Takip"),
+    ("Cevirmen", "🌍 Akademik Çevirmen"),
+    ("KodLab", "💻 Canlı Kod Laboratuvarı"),
+    ("IsHukuk", "💼 İş, Hukuk & Finans"),
+    ("DevAraclar", "🛠️ Dev & Web Araçları"),
+    ("YasamArena", "🏠 Yaşam Koçu & 🏆 Trivia"),
+    ("GrupOdasi", "👥 Grup Sohbet Odası"),
+    ("ProHub", f"⚔️ {t('pro_hub', aktif_dil)} (Arena • Veri • Hafıza)"),
     ("Kitaplık", f"🔖 {t('kitaplik', aktif_dil)}"),
 ]
 if os.name == "nt" and yerel_ortamda_mi():
@@ -4470,35 +4470,190 @@ if os.name == "nt" and yerel_ortamda_mi():
 _KESFET_LIST.append(("Egitim", "🧬 Lab"))
 
 
-def _hub_satirli_ciz(liste: list, prefix: str, geri_key: str):
-    ogeler = list(liste) + [("__SOHBET__", "← Sohbet")]
-    satir_boy = 6 if len(ogeler) > 6 else len(ogeler)
-    for r_i in range(0, len(ogeler), satir_boy):
-        satir = ogeler[r_i : r_i + satir_boy]
-        cols = st.columns(len(satir))
-        for col, (ekr, etk) in zip(cols, satir):
-            with col:
-                if ekr == "__SOHBET__":
-                    if st.button(etk, key=geri_key, use_container_width=True):
-                        st.session_state.aktif_ekran = "Sohbet"
-                        st.rerun()
-                else:
-                    if st.button(etk, key=f"{prefix}_{ekr}", use_container_width=True, type="primary" if st.session_state.aktif_ekran == ekr else "secondary"):
-                        st.session_state.aktif_ekran = ekr
-                        st.rerun()
+def _hub_tek_satir_ciz(liste: list, vitrin_ekran: str, vitrin_etiket: str, prefix: str):
+    """Tek satırlık ultra temiz üst çubuk: [⊞ Tüm Araçlar] [▼ Hızlı Araç Değiştir] [← Sohbet]."""
+    _aktif = st.session_state.aktif_ekran
+    _id_to_label = {ekr: etk for ekr, etk in liste}
+    _ids = [ekr for ekr, _ in liste]
+    _cur_idx = _ids.index(_aktif) if _aktif in _ids else 0
 
-
-if st.session_state.aktif_ekran in [x[0] for x in _STUDYO_LIST]:
-    st.session_state["son_studyo_ekran"] = st.session_state.aktif_ekran
     st.markdown('<div class="comolokko-hub-bar">', unsafe_allow_html=True)
-    _hub_satirli_ciz(_STUDYO_LIST, "hub_st", "hub_st_back")
-    st.markdown("</div><div style='height:10px;'></div>", unsafe_allow_html=True)
+    hc1, hc2, hc3 = st.columns([1.45, 3.25, 1.0])
+    with hc1:
+        if st.button(f"⊞ {vitrin_etiket}", key=f"{prefix}_tum_araclar", use_container_width=True):
+            st.session_state.aktif_ekran = vitrin_ekran
+            st.rerun()
+    with hc2:
+        _sec = st.selectbox(
+            "Hızlı araç değiştir",
+            _ids,
+            index=_cur_idx,
+            format_func=lambda k: _id_to_label.get(k, k),
+            label_visibility="collapsed",
+            key=f"{prefix}_hizli_sec_{_aktif}",
+        )
+        if _sec != _aktif:
+            st.session_state.aktif_ekran = _sec
+            st.rerun()
+    with hc3:
+        if st.button("← Sohbet", key=f"{prefix}_back_sohbet", use_container_width=True):
+            st.session_state.aktif_ekran = "Sohbet"
+            st.rerun()
+    st.markdown("</div><div style='height:8px;'></div>", unsafe_allow_html=True)
+
+
+def _hub_vitrin_ciz(baslik: str, alt_baslik: str, kategoriler: list, arama_key: str, prefix: str):
+    """Kategorili, aranabilir, ferah uygulama başlatıcı vitrin ekranı."""
+    vh1, vh2 = st.columns([4.6, 1.1])
+    with vh1:
+        st.markdown(
+            f"""
+            <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:2px;">
+                {baslik}
+            </h2>
+            <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:10px;">
+                {alt_baslik}
+            </p>
+            """,
+            unsafe_allow_html=True,
+        )
+    with vh2:
+        st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+        if st.button("← Sohbet", key=f"{prefix}_vitrin_sohbet", use_container_width=True):
+            st.session_state.aktif_ekran = "Sohbet"
+            st.rerun()
+
+    _ara = st.text_input(
+        "Araçlarda ara",
+        placeholder="🔍 Araç ara... (örn. pomodoro, fiyat, podcast, cv, seo, video, trivia)",
+        label_visibility="collapsed",
+        key=arama_key,
+    ).strip().lower()
+
+    _toplam_eslesen = 0
+    for kat_baslik, ogeler in kategoriler:
+        if _ara:
+            _filtreli = [
+                o for o in ogeler
+                if _ara in f"{o[1]} {o[2]} {o[3]} {kat_baslik}".lower()
+            ]
+        else:
+            _filtreli = ogeler
+        if not _filtreli:
+            continue
+        _toplam_eslesen += len(_filtreli)
+        st.markdown(
+            f"<div style='font-size:0.82rem; font-weight:600; letter-spacing:0.04em; text-transform:uppercase; color:#9aa4b2; margin:16px 0 8px 2px;'>{kat_baslik}</div>",
+            unsafe_allow_html=True,
+        )
+        _sutun_say = 2 if len(_filtreli) in (1, 2, 4) else 3
+        for i in range(0, len(_filtreli), _sutun_say):
+            satir = _filtreli[i : i + _sutun_say]
+            cols = st.columns(_sutun_say)
+            for col, (ekr, etiket, aciklama, _kw) in zip(cols, satir):
+                with col:
+                    with st.container(border=True):
+                        st.markdown(
+                            f"<div style='font-size:1.0rem; font-weight:600; margin-bottom:4px;'>{etiket}</div>"
+                            f"<div style='color:#8e8c85; font-size:0.83rem; min-height:38px; line-height:1.4; margin-bottom:10px;'>{aciklama}</div>",
+                            unsafe_allow_html=True,
+                        )
+                        if st.button("Aç →", key=f"{prefix}_card_{ekr}", use_container_width=True):
+                            st.session_state.aktif_ekran = ekr
+                            st.rerun()
+
+    if _toplam_eslesen == 0:
+        st.info(f"'{_ara}' için eşleşen araç bulunamadı. Başka bir anahtar kelime dene.")
+
+
+if st.session_state.aktif_ekran == "StudyoVitrin":
+    _STUDYO_KAT = [
+        (
+            "🎨 Görsel, Video & Müzik Üretimi",
+            [
+                ("Resimler", f"🎨 {t('gorsel', aktif_dil)} Stüdyosu", "FLUX.2, Z-Image-Turbo ve Qwen-Image ile ücretsiz yüksek kaliteli görseller üret.", "resim çizim flux görsel sanat"),
+                ("Videolar", f"🎬 {t('video', aktif_dil)} Stüdyosu", "LTX-2.3, Wan 2.2 ve Gemini Omni ile metinden & görselden video oluştur.", "video animasyon klip hareketli"),
+                ("Muzik", f"🎵 {t('muzik', aktif_dil)} Stüdyosu", "TangoFlux ile sıfırdan özgün müzik parçaları ve ses efektleri bestele.", "müzik şarkı ses beste tangoflux"),
+                ("FotoStudyo", "🖼️ Fotoğraf Stüdyosu", "Arka plan kaldırma, filtreler, renk ayarı ve akıllı fotoğraf iyileştirme.", "fotoğraf arka plan sil efekt düzenle"),
+            ],
+        ),
+        (
+            "🧠 İleri Yapay Zeka & Öğrenme",
+            [
+                ("AIStudyoPro", "🧠 Podcast, Konsey, RAG & Botlar", "2 kişilik sesli podcast, 3+1 AI Konseyi, doküman RAG, zihin haritası ve özel botlar.", "podcast konsey rag mermaid zihin haritası bot"),
+                ("AkademikPro", "🎓 Akademik, Matematik & Dil", "Adım adım matematik & grafik çizici, APA/IEEE kaynakça, tez denetimi ve dil rol yapma.", "matematik grafik tez apa ieee kaynakça dil konuşma"),
+                ("YouTubeLab", "📺 YouTube Öğrenme Merkezi", "YouTube videolarından özet, zaman damgalı notlar, bilgi kartları ve quiz çıkar.", "youtube video özet transkript not"),
+                ("SinavKocu", f"📚 {t('sinav', aktif_dil)} Koçu (YKS/KPSS)", "Fotoğraftan soru çözümü, konu özeti ve akıllı deneme sınavı hazırlayıcı.", "sınav yks kpss tyt ayt test soru"),
+                ("DerinArastirma", f"🔬 {t('arastir', aktif_dil)}", "Çok kaynaklı web taramasıyla detaylı ve kaynakçalı araştırma raporları oluştur.", "araştırma rapor kaynak analiz derin"),
+            ],
+        ),
+    ]
+    _hub_vitrin_ciz(
+        f"🎨 {t('studyo', aktif_dil)}",
+        "Üretken medya, ileri yapay zeka stüdyoları ve öğrenme araçların tek yerde.",
+        _STUDYO_KAT,
+        "studyo_vitrin_ara",
+        "stv",
+    )
+    st.stop()
+
+elif st.session_state.aktif_ekran == "KesfetVitrin":
+    _gorev_baslik = f"⏰ Görevler & Hatırlatıcı ({_aktif_h_say})" if _aktif_h_say else "⏰ Görevler & Hatırlatıcı"
+    _yasam_liste = [
+        ("YasamArena", "🏠 Yaşam Koçu & 🏆 Trivia", "Dolap tarifi, seyahat planı, spor/kalori, kan tahlili ve günlük bilgi yarışması.", "tarif yemek seyahat tatil spor tahlil trivia yarışma"),
+        ("GrupOdasi", "👥 Grup Sohbet Odası", "Arkadaşlarınla ve yapay zeka ile aynı odada gerçek zamanlı sohbet et.", "grup oda sohbet arkadaş çoklu"),
+    ]
+    if os.name == "nt" and yerel_ortamda_mi():
+        _yasam_liste.append(("PCAjani", f"🖥️ {t('pc_ajani', aktif_dil)}", "Windows bilgisayarında otomasyon ve yerel sistem görevleri yürüt.", "pc bilgisayar otomasyon windows ajan"))
+    _yasam_liste.append(("Egitim", "🧬 Lab", "Deneysel yapay zeka modülleri ve yerel model eğitim laboratuvarı.", "lab eğitim deneysel ollama"))
+
+    _KESFET_KAT = [
+        (
+            "⚡ Verimlilik & Planlama",
+            [
+                ("Hatirlatici", _gorev_baslik, "İleri zamanlı & rutin hatırlatıcılar, sesli/bildirim ve e-posta uyarıları.", "hatırlatıcı görev alarm rutin takvim"),
+                ("Pomodoro", "🗓️ Ders Programı & Pomodoro", "25/5 odak zamanlayıcısı ve hedeflerine göre haftalık ders/çalışma programı.", "pomodoro sayaç odak ders programı plan"),
+                ("FiyatTakip", "🏷️ Ürün Fiyat Takip", "Akakçe, N11, Migros ve Vatan üzerinden canlı fiyat karşılaştırma & izleme.", "fiyat takip market akakçe n11 migros indirim"),
+                ("Kitaplık", f"🔖 {t('kitaplik', aktif_dil)}", "Kaydettiğin yanıtlar, önemli notlar ve kişisel bilgi arşivin.", "kitaplık kayıtlı favori not arşiv"),
+            ],
+        ),
+        (
+            "💼 Kariyer, İş & Hukuk",
+            [
+                ("Sablonlar", "🧩 Kariyer & Hazır Şablonlar", "CV ATS puanlayıcı, resmi dilekçe/mail, İngilizce koç ve özel /slash komutları.", "cv ats kariyer dilekçe mail ingilizce slash şablon"),
+                ("IsHukuk", "💼 İş, Hukuk & Finans", "Sözleşme risk analizi, kredi/taksit, fiş tarama, mülakat, iş planı ve sosyal medya.", "sözleşme hukuk kredi taksit fiş mülakat iş planı reels"),
+            ],
+        ),
+        (
+            "💻 Yazılım, Dil & Veri",
+            [
+                ("KodLab", "💻 Canlı Kod Laboratuvarı", "Python, HTML/CSS/JS kodlarını anında çalıştır, önizle ve AI ile hata ayıkla.", "kod python html js çalıştır ide sandbox"),
+                ("DevAraclar", "🛠️ Dev & Web Araçları", "GitHub repo analizi, canlı web SEO denetimi, Regex/JSON/Cron/SQL & toplantı özeti.", "github seo regex json cron sql toplantı ses tutanak"),
+                ("Cevirmen", "🌍 Akademik Çevirmen", "10+ dilde ton ayarlı çeviri, terim sözlüğü ve profesyonel metin düzeltme.", "çeviri tercüme ingilizce almanca dil akademik"),
+                ("ProHub", f"⚔️ {t('pro_hub', aktif_dil)}", "Model Arena karşılaştırma, Excel/CSV veri analisti, AI karakterler ve kalıcı hafıza.", "arena karşılaştırma excel csv veri karakter hafıza"),
+            ],
+        ),
+        (
+            "🏠 Yaşam, Topluluk & Sistem",
+            _yasam_liste,
+        ),
+    ]
+    _hub_vitrin_ciz(
+        f"🚀 {_kesfet_etiket}",
+        "Kariyer, planlama, yazılım, finans ve günlük yaşam araçlarının tamamı burada.",
+        _KESFET_KAT,
+        "kesfet_vitrin_ara",
+        "kfv",
+    )
+    st.stop()
+
+elif st.session_state.aktif_ekran in [x[0] for x in _STUDYO_LIST]:
+    st.session_state["son_studyo_ekran"] = st.session_state.aktif_ekran
+    _hub_tek_satir_ciz(_STUDYO_LIST, "StudyoVitrin", f"Tüm {t('studyo', aktif_dil)}", "hub_st")
 
 elif st.session_state.aktif_ekran in [x[0] for x in _KESFET_LIST]:
     st.session_state["son_kesfet_ekran"] = st.session_state.aktif_ekran
-    st.markdown('<div class="comolokko-hub-bar">', unsafe_allow_html=True)
-    _hub_satirli_ciz(_KESFET_LIST, "hub_kf", "hub_kf_back")
-    st.markdown("</div><div style='height:10px;'></div>", unsafe_allow_html=True)
+    _hub_tek_satir_ciz(_KESFET_LIST, "KesfetVitrin", f"Tüm {_kesfet_etiket}", "hub_kf")
 
 # ==============================================================================
 # 6.85 EKRAN 0.85: GELİŞMİŞ AYARLAR MERKEZİ (DİL, TEMA, MODEL, SES, API, HESAP)
