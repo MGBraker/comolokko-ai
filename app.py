@@ -4207,18 +4207,107 @@ st.markdown(
         [data-testid="stMain"] button[data-testid="stBaseButton-primary"] span {{
             color: {aktif_palet["accent_btn_fg"]} !important;
         }}
-        /* Sekmeler (stTabs) ve form inputları aktif temaya birebir uysun */
-        [data-testid="stMain"] button[role="tab"][aria-selected="true"] {{
-            color: {aktif_palet["accent_light"]} !important;
+        /* =====================================================================
+           MODERN SEGMENTED PILL SEKMELER (stTabs) — TÜM TEMALARLA UYUMLU!
+           ===================================================================== */
+        [data-testid="stTabs"] [role="tablist"],
+        [data-testid="stMain"] div[data-baseweb="tab-list"] {{
+            background: {aktif_palet["surface"]} !important;
+            border: 1px solid {aktif_palet["border"]} !important;
+            border-radius: 14px !important;
+            padding: 5px !important;
+            gap: 5px !important;
+            margin-bottom: 12px !important;
+            overflow-x: auto !important;
+            overflow-y: hidden !important;
+            flex-wrap: nowrap !important;
+            scrollbar-width: none !important;
+            -webkit-overflow-scrolling: touch !important;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 4px 16px rgba(0, 0, 0, 0.16) !important;
         }}
+        [data-testid="stTabs"] [role="tablist"]::-webkit-scrollbar,
+        [data-testid="stMain"] div[data-baseweb="tab-list"]::-webkit-scrollbar {{
+            display: none !important;
+        }}
+        [data-testid="stTabs"] [data-baseweb="tab-border"],
+        [data-testid="stTabs"] [data-baseweb="tab-highlight"],
+        [data-testid="stTabs"] .react-aria-SelectionIndicator,
+        [data-testid="stTabs"] [role="tablist"]::after,
+        [data-testid="stTabs"] [role="tablist"] > div:not([role="tab"]),
+        [data-testid="stMain"] [data-baseweb="tab-border"],
         [data-testid="stMain"] [data-baseweb="tab-highlight"] {{
-            background-color: {aktif_palet["accent"]} !important;
+            display: none !important;
+            opacity: 0 !important;
+            height: 0 !important;
         }}
+        [data-testid="stTabs"] [data-testid="stTab"],
+        [data-testid="stTabs"] [role="tab"] {{
+            background: transparent !important;
+            border: 1px solid transparent !important;
+            border-bottom: 1px solid transparent !important;
+            border-radius: 10px !important;
+            padding: 0.48rem 0.96rem !important;
+            min-height: 38px !important;
+            height: auto !important;
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+            transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
+            color: inherit !important;
+            opacity: 0.76 !important;
+            box-shadow: none !important;
+            cursor: pointer !important;
+        }}
+        [data-testid="stTabs"] [data-testid="stTab"]::before,
+        [data-testid="stTabs"] [data-testid="stTab"]::after,
+        [data-testid="stTabs"] [role="tab"]::before,
+        [data-testid="stTabs"] [role="tab"]::after {{
+            display: none !important;
+            content: none !important;
+        }}
+        [data-testid="stTabs"] [data-testid="stTab"] p,
+        [data-testid="stTabs"] [role="tab"] p {{
+            font-size: 0.855rem !important;
+            font-weight: 500 !important;
+            letter-spacing: -0.01em !important;
+            margin: 0 !important;
+        }}
+        [data-testid="stTabs"] [data-testid="stTab"]:hover,
+        [data-testid="stTabs"] [role="tab"]:hover {{
+            background: rgba({aktif_palet["accent_rgb"]}, 0.09) !important;
+            border-color: rgba({aktif_palet["accent_rgb"]}, 0.22) !important;
+            opacity: 1 !important;
+        }}
+        [data-testid="stTabs"] [data-testid="stTab"][aria-selected="true"],
+        [data-testid="stTabs"] [role="tab"][aria-selected="true"] {{
+            background: linear-gradient(135deg, rgba({aktif_palet["accent_rgb"]}, 0.24), rgba({aktif_palet["accent_rgb"]}, 0.10)) !important;
+            border: 1px solid rgba({aktif_palet["accent_rgb"]}, 0.50) !important;
+            color: {aktif_palet["accent_light"]} !important;
+            opacity: 1 !important;
+            box-shadow: 0 2px 12px rgba({aktif_palet["accent_rgb"]}, 0.20) !important;
+        }}
+        [data-testid="stTabs"] [data-testid="stTab"][aria-selected="true"] p,
+        [data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{
+            color: {aktif_palet["accent_light"]} !important;
+            font-weight: 600 !important;
+        }}
+        @keyframes comolokkoTabIn {{
+            from {{ opacity: 0; transform: translateY(4px); }}
+            to {{ opacity: 1; transform: translateY(0); }}
+        }}
+        [data-testid="stTabs"] [role="tabpanel"],
+        [data-testid="stMain"] [data-baseweb="tab-panel"] {{
+            padding-top: 6px !important;
+            animation: comolokkoTabIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+        }}
+
+        /* Modern Form Input, Selectbox, Dropzone, Metrik & Kart Yüzeyleri */
         [data-testid="stMain"] [data-baseweb="base-input"],
         [data-testid="stMain"] [data-baseweb="textarea"],
         [data-testid="stMain"] [data-baseweb="select"] > div {{
             background-color: {aktif_palet["surface"]} !important;
             border-color: {aktif_palet["border"]} !important;
+            border-radius: 11px !important;
+            transition: border-color 0.16s ease, box-shadow 0.16s ease !important;
         }}
         [data-testid="stMain"] [data-baseweb="base-input"]:focus-within,
         [data-testid="stMain"] [data-baseweb="textarea"]:focus-within,
@@ -4226,15 +4315,140 @@ st.markdown(
         div[data-testid="stSelectbox"] div[data-baseweb="select"] > div:hover,
         div[data-testid="stSelectbox"] div[data-baseweb="select"] > div:has([aria-expanded="true"]) {{
             border: 1px solid rgba({aktif_palet["accent_rgb"]}, 0.65) !important;
-            box-shadow: 0 0 0 1px rgba({aktif_palet["accent_rgb"]}, 0.22) !important;
+            box-shadow: 0 0 0 2px rgba({aktif_palet["accent_rgb"]}, 0.16) !important;
         }}
-        /* Stüdyo & Ayarlar kart iç boşluklarını ferahlat */
+        [data-testid="stMain"] button[kind="primary"]:hover,
+        [data-testid="stMain"] button[data-testid="stBaseButton-primary"]:hover {{
+            box-shadow: 0 6px 20px rgba({aktif_palet["accent_rgb"]}, 0.34) !important;
+            transform: translateY(-1px) !important;
+            filter: brightness(1.06) !important;
+        }}
+        /* Kart & Konteynerler (Glassmorphism + Yumuşak Derinlik) */
         [data-testid="stMain"] [data-testid="stVerticalBlockBorderWrapper"] {{
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.022), rgba(255, 255, 255, 0.006)) !important;
             border-color: {aktif_palet["border"]} !important;
-            border-radius: 14px !important;
+            border-radius: 16px !important;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease !important;
         }}
-        .comolokko-hub-bar {{
-            margin-bottom: 14px !important;
+        [data-testid="stMain"] [data-testid="stVerticalBlockBorderWrapper"]:hover {{
+            border-color: rgba({aktif_palet["accent_rgb"]}, 0.28) !important;
+        }}
+        /* KPI Metrik Kartları (Admin, Finans, Spor, SEO, Pomodoro vb.) */
+        [data-testid="stMain"] [data-testid="stMetric"] {{
+            background: {aktif_palet["surface"]} !important;
+            border: 1px solid {aktif_palet["border"]} !important;
+            border-radius: 14px !important;
+            padding: 14px 16px !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12) !important;
+        }}
+        [data-testid="stMain"] [data-testid="stMetricLabel"] {{
+            font-size: 0.78rem !important;
+            font-weight: 500 !important;
+            opacity: 0.78 !important;
+        }}
+        [data-testid="stMain"] [data-testid="stMetricValue"] {{
+            font-variant-numeric: tabular-nums !important;
+            letter-spacing: -0.02em !important;
+        }}
+        /* Dosya Yükleme Alanı (Modern Kesikli Dropzone) */
+        [data-testid="stMain"] [data-testid="stFileUploaderDropzone"] {{
+            background: rgba({aktif_palet["accent_rgb"]}, 0.03) !important;
+            border: 1.5px dashed rgba({aktif_palet["accent_rgb"]}, 0.34) !important;
+            border-radius: 14px !important;
+            transition: all 0.18s ease !important;
+        }}
+        [data-testid="stMain"] [data-testid="stFileUploaderDropzone"]:hover {{
+            background: rgba({aktif_palet["accent_rgb"]}, 0.07) !important;
+            border-color: rgba({aktif_palet["accent_rgb"]}, 0.62) !important;
+        }}
+        /* Expander / Akordeonlar */
+        [data-testid="stMain"] [data-testid="stExpander"] {{
+            background: {aktif_palet["surface"]} !important;
+            border: 1px solid {aktif_palet["border"]} !important;
+            border-radius: 14px !important;
+            overflow: hidden !important;
+        }}
+        /* Sayfa Başlık Rozeti & Vitrin Kategori Etiketleri */
+        .comolokko-page-eyebrow {{
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 6px !important;
+            padding: 3px 10px !important;
+            border-radius: 99px !important;
+            font-size: 0.71rem !important;
+            font-weight: 600 !important;
+            letter-spacing: 0.06em !important;
+            text-transform: uppercase !important;
+            background: rgba({aktif_palet["accent_rgb"]}, 0.13) !important;
+            color: {aktif_palet["accent_light"]} !important;
+            border: 1px solid rgba({aktif_palet["accent_rgb"]}, 0.30) !important;
+            margin-bottom: 8px !important;
+        }}
+        .comolokko-cat-header {{
+            display: flex !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+            gap: 8px !important;
+            margin: 18px 2px 10px 2px !important;
+            padding-bottom: 6px !important;
+            border-bottom: 1px solid {aktif_palet["border"]} !important;
+        }}
+        .comolokko-cat-title {{
+            font-size: 0.8rem !important;
+            font-weight: 600 !important;
+            letter-spacing: 0.05em !important;
+            text-transform: uppercase !important;
+            opacity: 0.78 !important;
+        }}
+        .comolokko-cat-count {{
+            font-size: 0.72rem !important;
+            padding: 2px 8px !important;
+            border-radius: 99px !important;
+            background: rgba({aktif_palet["accent_rgb"]}, 0.11) !important;
+            color: {aktif_palet["accent_light"]} !important;
+            font-weight: 600 !important;
+        }}
+        /* Üst Tek Satır Hub Çubuğu & Boş Gizli Bileşenlerin Ölü Boşluğunu Kaldır */
+        .comolokko-hub-bar,
+        .st-key-comolokko_hub_bar {{
+            background: {aktif_palet["surface"]} !important;
+            border: 1px solid {aktif_palet["border"]} !important;
+            border-radius: 14px !important;
+            padding: 8px 10px !important;
+            margin-bottom: 10px !important;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16) !important;
+        }}
+        .st-key-comolokko_hub_bar div[data-testid="stHorizontalBlock"] {{
+            align-items: center !important;
+        }}
+        [data-testid="stMain"] .stElementContainer:has([data-testid="stBidiComponent"]),
+        [data-testid="stMain"] .stFragment:empty {{
+            margin: 0 !important;
+            padding: 0 !important;
+            min-height: 0 !important;
+            height: 0 !important;
+            overflow: hidden !important;
+        }}
+        @media (max-width: 768px) {{
+            [data-testid="stTabs"] [role="tablist"],
+            [data-testid="stMain"] div[data-baseweb="tab-list"] {{
+                padding: 4px !important;
+                gap: 4px !important;
+                border-radius: 12px !important;
+            }}
+            [data-testid="stTabs"] [data-testid="stTab"],
+            [data-testid="stTabs"] [role="tab"] {{
+                padding: 0.38rem 0.74rem !important;
+                min-height: 34px !important;
+            }}
+            [data-testid="stTabs"] [data-testid="stTab"] p,
+            [data-testid="stTabs"] [role="tab"] p {{
+                font-size: 0.79rem !important;
+            }}
+            .comolokko-hub-bar,
+            .st-key-comolokko_hub_bar {{
+                padding: 6px 8px !important;
+            }}
         }}
 
         /* Alt Mesaj Çubuğu (stBottom + iç container'lar) — keskin şerit tamamen kaldırıldı! */
@@ -4477,49 +4691,49 @@ def _hub_tek_satir_ciz(liste: list, vitrin_ekran: str, vitrin_etiket: str, prefi
     _ids = [ekr for ekr, _ in liste]
     _cur_idx = _ids.index(_aktif) if _aktif in _ids else 0
 
-    st.markdown('<div class="comolokko-hub-bar">', unsafe_allow_html=True)
-    hc1, hc2, hc3 = st.columns([1.45, 3.25, 1.0])
-    with hc1:
-        if st.button(f"⊞ {vitrin_etiket}", key=f"{prefix}_tum_araclar", use_container_width=True):
-            st.session_state.aktif_ekran = vitrin_ekran
-            st.rerun()
-    with hc2:
-        _sec = st.selectbox(
-            "Hızlı araç değiştir",
-            _ids,
-            index=_cur_idx,
-            format_func=lambda k: _id_to_label.get(k, k),
-            label_visibility="collapsed",
-            key=f"{prefix}_hizli_sec_{_aktif}",
-        )
-        if _sec != _aktif:
-            st.session_state.aktif_ekran = _sec
-            st.rerun()
-    with hc3:
-        if st.button("← Sohbet", key=f"{prefix}_back_sohbet", use_container_width=True):
-            st.session_state.aktif_ekran = "Sohbet"
-            st.rerun()
-    st.markdown("</div><div style='height:8px;'></div>", unsafe_allow_html=True)
+    with st.container(key="comolokko_hub_bar"):
+        hc1, hc2, hc3 = st.columns([1.45, 3.25, 1.0], vertical_alignment="center")
+        with hc1:
+            if st.button(f"⊞ {vitrin_etiket}", key=f"{prefix}_tum_araclar", width="stretch"):
+                st.session_state.aktif_ekran = vitrin_ekran
+                st.rerun()
+        with hc2:
+            _sec = st.selectbox(
+                "Hızlı araç değiştir",
+                _ids,
+                index=_cur_idx,
+                format_func=lambda k: _id_to_label.get(k, k),
+                label_visibility="collapsed",
+                key=f"{prefix}_hizli_sec_{_aktif}",
+            )
+            if _sec != _aktif:
+                st.session_state.aktif_ekran = _sec
+                st.rerun()
+        with hc3:
+            if st.button("← Sohbet", key=f"{prefix}_back_sohbet", width="stretch"):
+                st.session_state.aktif_ekran = "Sohbet"
+                st.rerun()
 
 
-def _hub_vitrin_ciz(baslik: str, alt_baslik: str, kategoriler: list, arama_key: str, prefix: str):
+def _hub_vitrin_ciz(baslik: str, alt_baslik: str, kategoriler: list, arama_key: str, prefix: str, rozet: str = "MERKEZ"):
     """Kategorili, aranabilir, ferah uygulama başlatıcı vitrin ekranı."""
-    vh1, vh2 = st.columns([4.6, 1.1])
+    _toplam_arac = sum(len(o) for _, o in kategoriler)
+    vh1, vh2 = st.columns([4.6, 1.1], vertical_alignment="center")
     with vh1:
         st.markdown(
             f"""
-            <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:2px;">
+            <div class="comolokko-page-eyebrow">{rozet} • {_toplam_arac} ARAÇ</div>
+            <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2.05rem; margin:0 0 4px 0;">
                 {baslik}
             </h2>
-            <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:10px;">
+            <p style="color:#8e8c85; font-size:0.9rem; margin:0 0 10px 0;">
                 {alt_baslik}
             </p>
             """,
             unsafe_allow_html=True,
         )
     with vh2:
-        st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
-        if st.button("← Sohbet", key=f"{prefix}_vitrin_sohbet", use_container_width=True):
+        if st.button("← Sohbet", key=f"{prefix}_vitrin_sohbet", width="stretch"):
             st.session_state.aktif_ekran = "Sohbet"
             st.rerun()
 
@@ -4543,7 +4757,10 @@ def _hub_vitrin_ciz(baslik: str, alt_baslik: str, kategoriler: list, arama_key: 
             continue
         _toplam_eslesen += len(_filtreli)
         st.markdown(
-            f"<div style='font-size:0.82rem; font-weight:600; letter-spacing:0.04em; text-transform:uppercase; color:#9aa4b2; margin:16px 0 8px 2px;'>{kat_baslik}</div>",
+            f"<div class='comolokko-cat-header'>"
+            f"<span class='comolokko-cat-title'>{kat_baslik}</span>"
+            f"<span class='comolokko-cat-count'>{len(_filtreli)} araç</span>"
+            f"</div>",
             unsafe_allow_html=True,
         )
         _sutun_say = 2 if len(_filtreli) in (1, 2, 4) else 3
@@ -4552,13 +4769,14 @@ def _hub_vitrin_ciz(baslik: str, alt_baslik: str, kategoriler: list, arama_key: 
             cols = st.columns(_sutun_say)
             for col, (ekr, etiket, aciklama, _kw) in zip(cols, satir):
                 with col:
-                    with st.container(border=True):
+                    with st.container(border=True, height="stretch"):
                         st.markdown(
-                            f"<div style='font-size:1.0rem; font-weight:600; margin-bottom:4px;'>{etiket}</div>"
-                            f"<div style='color:#8e8c85; font-size:0.83rem; min-height:38px; line-height:1.4; margin-bottom:10px;'>{aciklama}</div>",
+                            f"<div style='font-size:0.98rem; font-weight:600; margin-bottom:5px; line-height:1.3;'>{etiket}</div>"
+                            f"<div style='color:#8e8c85; font-size:0.83rem; line-height:1.45;'>{aciklama}</div>",
                             unsafe_allow_html=True,
                         )
-                        if st.button("Aç →", key=f"{prefix}_card_{ekr}", use_container_width=True):
+                        st.space("stretch")
+                        if st.button("Aç →", key=f"{prefix}_card_{ekr}", width="stretch"):
                             st.session_state.aktif_ekran = ekr
                             st.rerun()
 
@@ -4594,6 +4812,7 @@ if st.session_state.aktif_ekran == "StudyoVitrin":
         _STUDYO_KAT,
         "studyo_vitrin_ara",
         "stv",
+        rozet="STÜDYO MERKEZİ",
     )
     st.stop()
 
@@ -4644,6 +4863,7 @@ elif st.session_state.aktif_ekran == "KesfetVitrin":
         _KESFET_KAT,
         "kesfet_vitrin_ara",
         "kfv",
+        rozet="KEŞFET MERKEZİ",
     )
     st.stop()
 
@@ -4659,27 +4879,27 @@ elif st.session_state.aktif_ekran in [x[0] for x in _KESFET_LIST]:
 # 6.85 EKRAN 0.85: GELİŞMİŞ AYARLAR MERKEZİ (DİL, TEMA, MODEL, SES, API, HESAP)
 # ==============================================================================
 if st.session_state.aktif_ekran == "Ayarlar":
-    ay_h1, ay_h2 = st.columns([4.5, 1.2])
+    ay_h1, ay_h2 = st.columns([4.5, 1.2], vertical_alignment="center")
     with ay_h1:
         st.markdown(
             """
-            <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:1.95rem; margin-bottom:4px;">
+            <div class="comolokko-page-eyebrow">TERCİHLER & SİSTEM</div>
+            <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:1.95rem; margin:0 0 4px 0;">
                 ⚙️ Ayarlar
             </h2>
-            <p style="color:#8e8c85; font-size:0.88rem; margin-bottom:16px;">
+            <p style="color:#8e8c85; font-size:0.88rem; margin:0 0 14px 0;">
                 Tüm tercihlerin hesabına otomatik kaydedilir.
             </p>
             """,
             unsafe_allow_html=True,
         )
     with ay_h2:
-        st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
-        if st.button("← Sohbete Dön", use_container_width=True, key="btn_ayarlar_geri"):
+        if st.button("← Sohbete Dön", width="stretch", key="btn_ayarlar_geri"):
             st.session_state.aktif_ekran = "Sohbet"
             st.rerun()
 
     tab_genel, tab_ai, tab_api, tab_hesap = st.tabs([
-        "🌐 Genel & Görünüm",
+        "🌐 Genel & Tema",
         "🧠 Yapay Zeka & Ses",
         "🔑 Sistem & API",
         "👤 Hesap & Veri",
@@ -4832,12 +5052,9 @@ if st.session_state.aktif_ekran == "Ayarlar":
                     st.toast(f"🌍 Tercüman dili: {TERCUME_DILLERI[sec_td]}")
             with ai_r2_c2:
                 st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
-                t1, t2, t3 = st.columns(3)
-                with t1:
+                with st.container(horizontal=True, gap="medium"):
                     y_turbo = st.toggle(t("turbo_mod", aktif_dil), value=st.session_state.turbo_hiz_modu, key="ay_tog_turbo")
-                with t2:
                     y_web = st.toggle(t("canli_web", aktif_dil), value=st.session_state.web_arama_aktif, key="ay_tog_web")
-                with t3:
                     y_tel = st.toggle(t("telemetri_cubugu", aktif_dil), value=st.session_state.canli_panel_acik, key="ay_tog_tel")
                 if (
                     y_turbo != st.session_state.turbo_hiz_modu
@@ -5302,10 +5519,11 @@ if st.session_state.aktif_ekran == "CanliSes":
 if st.session_state.aktif_ekran == "Sablonlar":
     st.markdown(
         """
-        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+        <div class="comolokko-page-eyebrow">KARİYER & ŞABLONLAR • 5 MODÜL</div>
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin:0 0 4px 0;">
             🧩 Kariyer, Günlük Hayat & Hazır Araçlar
         </h2>
-        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:16px;">
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:14px;">
             CV ATS puanlayıcı, resmi dilekçe/iş maili oluşturucu, İngilizce koç ve tek tık hazır görev şablonları.
         </p>
         """,
@@ -5313,11 +5531,11 @@ if st.session_state.aktif_ekran == "Sablonlar":
     )
 
     tab_k_sab, tab_k_cv, tab_k_dil, tab_k_eng, tab_k_slash = st.tabs([
-        "🧩 Görev Şablonları",
-        "📄 CV ATS Puanlayıcı",
-        "✉️ Dilekçe & İş Maili",
+        "🧩 Şablonlar",
+        "📄 CV & ATS",
+        "✉️ Dilekçe & Mail",
         "🇬🇧 İngilizce Koç",
-        "⚡ / Slash Komutlarım",
+        "⚡ / Komutlar",
     ])
 
     with tab_k_sab:
@@ -5856,7 +6074,7 @@ if st.session_state.aktif_ekran == "YouTubeLab":
     if isinstance(yt_p, dict):
         st.markdown(f"### 📌 {yt_p.get('baslik', 'YouTube Ders Özeti')}")
         st.info(yt_p.get("kisa_ozet", ""))
-        yt_t1, yt_t2 = st.tabs(["⏱️ Zaman Damgalı Bölümler", "📝 10 Kilit Sınav Notu"])
+        yt_t1, yt_t2 = st.tabs(["⏱️ Zaman Damgaları", "📝 Kilit Notlar"])
         with yt_t1:
             for b in yt_p.get("bolumler", []):
                 st.markdown(f"- **`{b.get('zaman', '00:00')}` — {b.get('baslik', '')}:** {b.get('ozet', '')}")
@@ -6033,16 +6251,17 @@ if st.session_state.aktif_ekran == "Cevirmen":
 if st.session_state.aktif_ekran == "FotoStudyo":
     st.markdown(
         """
-        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+        <div class="comolokko-page-eyebrow">FOTOĞRAF STÜDYOSU • 2 MODÜL</div>
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin:0 0 4px 0;">
             🖼️ Fotoğraf Stüdyo Araçları
         </h2>
-        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:16px;">
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:14px;">
             Fotoğrafını LinkedIn portresine, beyaz fon ürün çekimine ya da Anime/Cyberpunk stiline dönüştür; ya da YouTube/Instagram/Reels boyutlarına netleştirip kırp!
         </p>
         """,
         unsafe_allow_html=True,
     )
-    ft_t1, ft_t2 = st.tabs(["✨ AI Portre, Ürün & Stil Dönüşümü", "✂️ Sosyal Medya Kapak & Netleştirme"])
+    ft_t1, ft_t2 = st.tabs(["✨ AI Portre & Stil", "✂️ Kapak & Netleştirme"])
     with ft_t1:
         with st.container(border=True):
             up_ai_f = st.file_uploader("Fotoğraf Yükle (PNG / JPG)", type=["png", "jpg", "jpeg", "webp"], key="up_fs_ai")
@@ -6107,16 +6326,17 @@ if st.session_state.aktif_ekran == "FotoStudyo":
 if st.session_state.aktif_ekran == "KodLab":
     st.markdown(
         """
-        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
-            💻 Canlı Kod Laboratuvarı (Mini IDE)
+        <div class="comolokko-page-eyebrow">CANLI MINI IDE • 2 MODÜL</div>
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin:0 0 4px 0;">
+            💻 Canlı Kod Laboratuvarı
         </h2>
-        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:16px;">
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:14px;">
             Python kodunu güvenli kum havuzunda anında çalıştır veya HTML/CSS/JS arayüzünü canlı önizle — hata çıkarsa tek tıkla AI otomatik düzeltsin!
         </p>
         """,
         unsafe_allow_html=True,
     )
-    kl_py, kl_web = st.tabs(["🐍 Python Çalıştırıcı + AI Hata Düzeltici", "🌐 Canlı HTML / CSS / JS"])
+    kl_py, kl_web = st.tabs(["🐍 Python + AI Düzeltici", "🌐 Canlı HTML / JS"])
     with kl_py:
         py_ornek = "sayilar = [12, 45, 7, 89, 23, 56]\nprint('Toplam:', sum(sayilar))\nprint('Ortalama:', round(sum(sayilar)/len(sayilar), 2))\nprint('Sıralı:', sorted(sayilar))"
         py_kod_in = st.text_area("Python Kodu:", value=st.session_state.get("kodlab_py_kod", py_ornek), height=220, key="ta_kodlab_py")
@@ -6237,9 +6457,9 @@ if st.session_state.aktif_ekran == "Resimler":
                         st.rerun()
 
     g_tab1, g_tab2, g_tab3 = st.tabs([
-        "Metinden Görsel Üret",
-        "✨ Görsel Düzenle (Nesne / Arka Plan)",
-        "Fotoğraf Stil Dönüştür (Anime / Cyberpunk)",
+        "🎨 Metinden Görsel",
+        "✨ Görsel Düzenle",
+        "🖼️ Stil Dönüştür",
     ])
 
     with g_tab1:
@@ -6556,10 +6776,11 @@ if st.session_state.aktif_ekran == "DerinArastirma":
 if st.session_state.aktif_ekran == "ProHub":
     st.markdown(
         """
-        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+        <div class="comolokko-page-eyebrow">PRO ARAÇ MERKEZİ • 5 MODÜL</div>
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin:0 0 4px 0;">
             🚀 Comolokko Pro Araç Merkezi
         </h2>
-        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:16px;">
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:14px;">
             Çoklu Model Arena, Excel/CSV Veri Analizörü, Canlı Sesli Sohbet, Özel AI Karakterleri ve Kalıcı Hafıza yönetimi tek çatı altında.
         </p>
         """,
@@ -6568,9 +6789,9 @@ if st.session_state.aktif_ekran == "ProHub":
     tab_arena, tab_veri, tab_sesli, tab_karakter, tab_hafiza = st.tabs([
         "⚔️ Model Arena",
         "📊 Veri & Grafik",
-        "🎙️ Canlı Sesli Sohbet",
-        "🎭 Özel Karakterler",
-        "🧠 Kişisel Hafıza",
+        "🎙️ Sesli Sohbet",
+        "🎭 Karakterler",
+        "🧠 Hafıza",
     ])
 
     # --- SEKME 1: ÇOKLU MODEL KARŞILAŞTIRMA (ARENA) ---
@@ -6855,7 +7076,7 @@ if st.session_state.aktif_ekran == "Videolar":
                     else:
                         hv_st.update(label="Video üretilemedi, lütfen tekrar deneyin.", state="error")
 
-    v_tab1, v_tab2 = st.tabs(["Metinden Video Üret (Text-to-Video)", "Görselden Video Üret (Image-to-Video)"])
+    v_tab1, v_tab2 = st.tabs(["🎬 Metinden Video", "🎞️ Görselden Video"])
 
     with v_tab1:
         st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
@@ -6980,10 +7201,11 @@ if st.session_state.aktif_ekran == "Videolar":
 if st.session_state.aktif_ekran == "SinavKocu":
     st.markdown(
         """
-        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
-            Sınav Koçu • Flashcard & Deneme Testi
+        <div class="comolokko-page-eyebrow">AKILLI SINAV KOÇU • YKS & KPSS</div>
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin:0 0 4px 0;">
+            📚 Sınav Koçu • Flashcard & Deneme Testi
         </h2>
-        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:20px;">
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:16px;">
             Ders slaytını / PDF'ini yükle veya notlarını yapıştır — Comolokko saniyeler içinde sınav özeti, çevirmeli bilgi kartları ve puanlı interaktif test hazırlasın.
         </p>
         """,
@@ -7064,7 +7286,7 @@ if st.session_state.aktif_ekran == "SinavKocu":
     paket = st.session_state.get("aktif_sinav_paketi")
     if paket:
         st.markdown(f"### 📌 {paket.get('baslik', 'Ders Sınav Paketi')}")
-        st_ozet, st_fc, st_quiz = st.tabs(["Özet Notlar", "Çevirmeli Flashcardlar", "İnteraktif Deneme Sınavı"])
+        st_ozet, st_fc, st_quiz = st.tabs(["📝 Özet Notlar", "🃏 Flashcardlar", "🎯 Deneme Sınavı"])
 
         with st_ozet:
             for madde in paket.get("ozet_maddeler", []):
@@ -7303,10 +7525,11 @@ if st.session_state.aktif_ekran == "PCAjani":
 if st.session_state.aktif_ekran == "HataPaneli":
     st.markdown(
         """
-        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
-            Hata Bildirimi & Geliştirici Fix Merkezi
+        <div class="comolokko-page-eyebrow">DESTEK & GELİŞTİRİCİ MERKEZİ</div>
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin:0 0 4px 0;">
+            🛠️ Hata Bildirimi & Geliştirici Fix Merkezi
         </h2>
-        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:18px;">
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:14px;">
             Karşılaştığın herhangi bir hatayı veya isteği anında bildir — doğrudan geliştirici paneline düşer ve hızla düzeltilir.
         </p>
         """,
@@ -7315,7 +7538,7 @@ if st.session_state.aktif_ekran == "HataPaneli":
 
     is_admin = admin_mi(aktif_kullanici)
     if is_admin:
-        h_tab_stats, h_tab_admin, h_tab_bildir = st.tabs(["📊 Canlı İstatistikler (Admin)", "🛠️ Gelen Hata Raporları (Admin)", "📝 Yeni Hata / Öneri Bildir"])
+        h_tab_stats, h_tab_admin, h_tab_bildir = st.tabs(["📊 İstatistikler", "🛠️ Hata Raporları", "📝 Hata / Öneri Bildir"])
     else:
         h_tab_bildir = st.container()
         h_tab_admin = None

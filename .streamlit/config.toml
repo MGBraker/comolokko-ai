@@ -4,6 +4,7 @@ primaryColor = "#d97757"
 backgroundColor = "#131312"
 secondaryBackgroundColor = "#0e0e0d"
 textColor = "#f3f2ef"
+baseRadius = "0.75rem"
 
 [server]
 headless = true

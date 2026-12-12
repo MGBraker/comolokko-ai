@@ -96,17 +96,18 @@ def _dosyadan_metin(up_file, pdf_fn) -> str:
 # ==============================================================================
 def ekran_ai_studyo_pro(ctx: dict):
     st.markdown(
-        "<h2 style=\"font-family:'Newsreader',serif;font-weight:400;font-size:2rem;margin-bottom:4px;\">🧠 AI Stüdyo Pro</h2>"
-        "<p style='color:#8e8c85;font-size:0.9rem;margin-bottom:16px;'>"
+        "<div class='comolokko-page-eyebrow'>STÜDYO PRO • 5 MODÜL</div>"
+        "<h2 style=\"font-family:'Newsreader',serif;font-weight:400;font-size:2rem;margin:0 0 4px 0;\">🧠 AI Stüdyo Pro</h2>"
+        "<p style='color:#8e8c85;font-size:0.9rem;margin-bottom:14px;'>"
         "2 sunuculu Türkçe Podcast, 3+1 AI Konseyi, Kişisel Proje Bilgi Bankası (RAG), Zihin Haritası ve Paylaşılabilir Mini-Botlar.</p>",
         unsafe_allow_html=True,
     )
     t_pod, t_kon, t_rag, t_map, t_bot = st.tabs([
-        "🎙️ Podcast Üretici",
-        "⚖️ AI Konseyi (3+1)",
-        "📂 Proje Bilgi Bankası (RAG)",
+        "🎙️ Podcast",
+        "⚖️ AI Konseyi",
+        "📂 Proje RAG",
         "🗺️ Zihin Haritası",
-        "🤖 Özel Mini-Botlar",
+        "🤖 Mini-Botlar",
     ])
     llm = ctx["bulut_chat"]
     uid, kok = ctx["uid"], ctx["kok"]
@@ -278,16 +279,17 @@ def ekran_ai_studyo_pro(ctx: dict):
 # ==============================================================================
 def ekran_akademik_pro(ctx: dict):
     st.markdown(
-        "<h2 style=\"font-family:'Newsreader',serif;font-weight:400;font-size:2rem;margin-bottom:4px;\">🎓 Akademik, Matematik & Dil Stüdyosu</h2>"
-        "<p style='color:#8e8c85;font-size:0.9rem;margin-bottom:16px;'>"
+        "<div class='comolokko-page-eyebrow'>AKADEMİK & DİL • 4 MODÜL</div>"
+        "<h2 style=\"font-family:'Newsreader',serif;font-weight:400;font-size:2rem;margin:0 0 4px 0;\">🎓 Akademik, Matematik & Dil Stüdyosu</h2>"
+        "<p style='color:#8e8c85;font-size:0.9rem;margin-bottom:14px;'>"
         "Adım adım Matematik/Fizik çözücü + canlı fonksiyon grafiği, APA/IEEE/MLA kaynakça, tez dil denetçisi ve rol yapma dil pratiği.</p>",
         unsafe_allow_html=True,
     )
     t_mat, t_kay, t_tez, t_rol = st.tabs([
         "🧮 Matematik & Grafik",
-        "📚 Kaynakça (APA/IEEE)",
-        "📝 Tez & Ödev Denetçisi",
-        "🗣️ Dil Rol Yapma",
+        "📚 Kaynakça",
+        "📝 Tez Denetçisi",
+        "🗣️ Dil Pratiği",
     ])
     llm = ctx["bulut_chat"]
 
@@ -383,15 +385,16 @@ def ekran_akademik_pro(ctx: dict):
 # ==============================================================================
 def ekran_is_hukuk(ctx: dict):
     st.markdown(
-        "<h2 style=\"font-family:'Newsreader',serif;font-weight:400;font-size:2rem;margin-bottom:4px;\">💼 İş, Hukuk, Finans & İçerik Merkezi</h2>"
-        "<p style='color:#8e8c85;font-size:0.9rem;margin-bottom:16px;'>"
+        "<div class='comolokko-page-eyebrow'>İŞ, HUKUK & FİNANS • 5 MODÜL</div>"
+        "<h2 style=\"font-family:'Newsreader',serif;font-weight:400;font-size:2rem;margin:0 0 4px 0;\">💼 İş, Hukuk, Finans & İçerik Merkezi</h2>"
+        "<p style='color:#8e8c85;font-size:0.9rem;margin-bottom:14px;'>"
         "Sözleşme/kira risk tarayıcı, kredi taksit & fiş okuyucu, mülakat simülatörü, girişim iş planı ve sosyal medya içerik fabrikası.</p>",
         unsafe_allow_html=True,
     )
     t_soz, t_fin, t_mul, t_isp, t_sos = st.tabs([
         "⚖️ Sözleşme Risk",
-        "💸 Kredi & Fiş Bütçe",
-        "🎤 Mülakat Simülatörü",
+        "💸 Kredi & Fiş",
+        "🎤 Mülakat",
         "🚀 İş Planı",
         "📱 Sosyal Medya",
     ])
@@ -520,16 +523,17 @@ def ekran_is_hukuk(ctx: dict):
 # ==============================================================================
 def ekran_dev_araclar(ctx: dict):
     st.markdown(
-        "<h2 style=\"font-family:'Newsreader',serif;font-weight:400;font-size:2rem;margin-bottom:4px;\">🛠️ Geliştirici & Üretkenlik İsviçre Çakısı</h2>"
-        "<p style='color:#8e8c85;font-size:0.9rem;margin-bottom:16px;'>"
+        "<div class='comolokko-page-eyebrow'>DEV & WEB • 4 MODÜL</div>"
+        "<h2 style=\"font-family:'Newsreader',serif;font-weight:400;font-size:2rem;margin:0 0 4px 0;\">🛠️ Geliştirici & Web İsviçre Çakısı</h2>"
+        "<p style='color:#8e8c85;font-size:0.9rem;margin-bottom:14px;'>"
         "GitHub repo analizi, canlı 100 puanlık Web SEO denetçisi, SQL/Regex/JSON/Cron araçları ve ses kaydından toplantı tutanağı.</p>",
         unsafe_allow_html=True,
     )
     t_gh, t_seo, t_sw, t_ses = st.tabs([
         "🐙 GitHub Repo",
-        "🌐 Web SEO Denetçisi",
-        "🔧 Regex • JSON • Cron • SQL",
-        "📋 Ses → Toplantı Tutanağı",
+        "🌐 SEO Denetçi",
+        "🔧 Regex • JSON • SQL",
+        "📋 Toplantı Özeti",
     ])
     llm = ctx["bulut_chat"]
 
@@ -638,16 +642,17 @@ def ekran_dev_araclar(ctx: dict):
 # ==============================================================================
 def ekran_yasam_arena(ctx: dict):
     st.markdown(
-        "<h2 style=\"font-family:'Newsreader',serif;font-weight:400;font-size:2rem;margin-bottom:4px;\">🏠 Yaşam Koçu & 🏆 Günlük Trivia</h2>"
-        "<p style='color:#8e8c85;font-size:0.9rem;margin-bottom:16px;'>"
+        "<div class='comolokko-page-eyebrow'>YAŞAM KOÇU & ARENA • 5 MODÜL</div>"
+        "<h2 style=\"font-family:'Newsreader',serif;font-weight:400;font-size:2rem;margin:0 0 4px 0;\">🏠 Yaşam Koçu & 🏆 Günlük Trivia</h2>"
+        "<p style='color:#8e8c85;font-size:0.9rem;margin-bottom:14px;'>"
         "Dolap tarifi + canlı market fiyatı, seyahat planlayıcı, spor & kalori koçu, tahlil ön bilgilendirme ve canlı liderlik tablolu günlük bilgi yarışması!</p>",
         unsafe_allow_html=True,
     )
     t_trf, t_sey, t_spr, t_tah, t_trv = st.tabs([
         "🍳 Dolap Tarifi",
-        "✈️ Seyahat Planı",
+        "✈️ Seyahat",
         "🏋️ Spor & Kalori",
-        "🩺 Tahlil Yardımcısı",
+        "🩺 Tahlil",
         "🏆 Günlük Trivia",
     ])
     llm = ctx["bulut_chat"]
