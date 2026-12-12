@@ -5,7 +5,9 @@
 
 **Comolokko AI**, herkesin tarayıcıdan (bilgisayar, telefon ve tablet) ücretsiz olarak kullanabildiği, modern ve çok yönlü **Türkçe yapay zeka asistanıdır**.
 
-👉 **Resmi Web Uygulaması:** **[https://comolokko-ai.streamlit.app](https://comolokko-ai.streamlit.app)**
+👉 **Resmi Tanıtım Sayfası:** **[https://mgbraker.github.io/comolokko-ai/](https://mgbraker.github.io/comolokko-ai/)**  
+🚀 **Canlı Web Uygulaması:** **[https://comolokko-ai.streamlit.app](https://comolokko-ai.streamlit.app)**  
+📋 **Özellikler & SSS:** [Özellikler](https://mgbraker.github.io/comolokko-ai/ozellikler.html) • [Sıkça Sorulan Sorular](https://mgbraker.github.io/comolokko-ai/sss.html)
 
 ---
 
