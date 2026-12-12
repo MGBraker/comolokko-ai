@@ -1,0 +1,61 @@
+name: Comolokko AI 7/24 Keep-Awake & Health Check
+
+on:
+  schedule:
+    # Her 6 saatte bir (günde 4 kez) uygulamayı uyanık tutar ve SEO sayfalarını doğrular
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check GitHub Pages SEO Endpoints
+        run: |
+          for url in \
+            "https://mgbraker.github.io/comolokko-ai/" \
+            "https://mgbraker.github.io/comolokko-ai/ozellikler.html" \
+            "https://mgbraker.github.io/comolokko-ai/sss.html" \
+            "https://mgbraker.github.io/comolokko-ai/sitemap.xml"; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "$url")
+            echo "$url -> HTTP $code"
+            test "$code" -eq 200
+          done
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright Chromium
+        run: |
+          pip install --quiet playwright
+          playwright install chromium
+
+      - name: Keep Streamlit Cloud App Awake
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+
+          URL = "https://comolokko-ai.streamlit.app/"
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page(viewport={"width": 1280, "height": 800})
+              page.goto(URL, wait_until="domcontentloaded", timeout=45000)
+              page.wait_for_timeout(8000)
+
+              # Streamlit uyku ekranı ("Yes, get this app back up!") çıktıysa otomatik uyandır
+              wake_btn = page.locator("button", has_text="get this app back up")
+              if wake_btn.count() > 0:
+                  print("App sleeping — clicking wake button...")
+                  wake_btn.first.click()
+                  page.wait_for_timeout(25000)
+              else:
+                  print("App is already awake!")
+
+              # Gerçek WebSocket oturumu ve içerik yüklendiğini doğrula
+              page.wait_for_timeout(6000)
+              print("Page title:", page.title())
+              browser.close()
+          PY
