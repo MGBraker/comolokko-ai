@@ -55,7 +55,7 @@ def _yerel_modulleri_guncelle():
     _moduller = (
         "bulut_db", "dil_destegi", "bilissel_zeka", "kimlik_yonetimi",
         "medya_motoru", "belge_motoru", "pc_ajani", "super_ozellikler",
-        "mega_ozellikler", "canli_ses", "akilli_araclar",
+        "mega_ozellikler", "canli_ses", "akilli_araclar", "super_hub",
     )
     with _COMOLOKKO_MOD_LOCK:
         for _ad in _moduller:
@@ -192,6 +192,21 @@ from akilli_araclar import (
     cv_ats_analiz_et,
     dilekce_ve_mail_uret,
     ingilizce_koc_analiz,
+)
+from super_hub import (
+    youtube_ders_paketi_uret,
+    ders_programi_uret,
+    POMODORO_HTML,
+    belge_cevir_ve_sozluk_uret,
+    SOSYAL_PRESETLER,
+    fotograf_sosyal_hazirla,
+    guvenli_python_calistir,
+    kod_ai_duzelt_veya_acikla,
+    VARSAYILAN_SLASH_KOMUTLARI,
+    slash_promptlari_yukle,
+    slash_prompt_ekle,
+    slash_prompt_sil,
+    slash_komutu_genislet,
 )
 
 # ==============================================================================
@@ -1643,6 +1658,11 @@ def bulut_turbo_chat(
     son_hata = None
     secili_kod = BULUT_MODEL_ETIKET_MAP.get(tercih_model or "", tercih_model or "")
     harici_uyari_notu = ""
+    try:
+        _k_temp = float(st.session_state.get("ozel_sicaklik", 0.25))
+    except Exception:
+        _k_temp = 0.25
+    _aktif_temp = max(0.0, min(1.5, 0.15 if derin_dusunme else _k_temp))
 
     def _openai_uyumlu_cagir(base_url: str, api_key: str, model_id: str, mesaj_list: list, extra_hdr: dict | None = None, tok_cap: int = 8192, timeout_sn: int = 45):
         hdrs = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
@@ -1651,7 +1671,7 @@ def bulut_turbo_chat(
         body = {
             "model": model_id,
             "messages": mesaj_list,
-            "temperature": 0.15 if derin_dusunme else 0.25,
+            "temperature": _aktif_temp,
             "max_tokens": min(max(int(max_tokens), 512), tok_cap),
             "stream": bool(stream),
         }
@@ -1715,7 +1735,7 @@ def bulut_turbo_chat(
         body = {
             "model": model_id,
             "max_tokens": min(max(int(max_tokens), 512), 8192),
-            "temperature": 0.15 if derin_dusunme else 0.25,
+            "temperature": _aktif_temp,
             "messages": anth_msgs,
             "stream": bool(stream),
         }
@@ -1932,7 +1952,7 @@ def bulut_turbo_chat(
                 g_body = {
                     "model": g_model,
                     "messages": api_mesajlar,
-                    "temperature": 0.15 if derin_dusunme else 0.25,
+                    "temperature": _aktif_temp,
                     "max_tokens": min(max(int(max_tokens), 512), 65536),
                     "stream": bool(stream),
                 }
@@ -3780,8 +3800,8 @@ with st.sidebar:
 
     # Sade 2'li Ana Hub: 🎨 Stüdyo | 🚀 Keşfet (eski 15 butonluk kalabalık yerine!)
     yerel_pc_var = (os.name == "nt" and yerel_ortamda_mi())
-    STUDYO_EKRANLARI = ("Resimler", "Videolar", "Muzik", "DerinArastirma", "SinavKocu")
-    KESFET_EKRANLARI = ("Sablonlar", "Hatirlatici", "FiyatTakip", "GrupOdasi", "ProHub", "PCAjani", "Kitaplık", "Egitim")
+    STUDYO_EKRANLARI = ("Resimler", "Videolar", "Muzik", "FotoStudyo", "SinavKocu", "YouTubeLab", "DerinArastirma")
+    KESFET_EKRANLARI = ("Sablonlar", "Hatirlatici", "Pomodoro", "FiyatTakip", "Cevirmen", "KodLab", "GrupOdasi", "ProHub", "PCAjani", "Kitaplık", "Egitim")
 
     _kesfet_etiket = {
         "tr": "Keşfet",
@@ -4401,14 +4421,19 @@ _STUDYO_LIST = [
     ("Resimler", f"🎨 {t('gorsel', aktif_dil)}"),
     ("Videolar", f"🎬 {t('video', aktif_dil)}"),
     ("Muzik", f"🎵 {t('muzik', aktif_dil)}"),
-    ("DerinArastirma", f"🔬 {t('arastir', aktif_dil)}"),
+    ("FotoStudyo", "🖼️ Foto Stüdyo"),
+    ("YouTubeLab", "📺 YouTube"),
     ("SinavKocu", f"📚 {t('sinav', aktif_dil)}"),
+    ("DerinArastirma", f"🔬 {t('arastir', aktif_dil)}"),
 ]
 _aktif_h_say = sum(1 for _g in hatirlaticilari_yukle(aktif_kullanici["uid"], kullanici_yollari["kok"]) if _g.get("durum") == "aktif")
 _KESFET_LIST = [
-    ("Sablonlar", "🧩 Kariyer & Araçlar"),
-    ("Hatirlatici", f"⏰ Görevler ({_aktif_h_say})" if _aktif_h_say else "⏰ Görevler"),
+    ("Sablonlar", "🧩 Kariyer"),
+    ("Hatirlatici", f"⏰ Görev ({_aktif_h_say})" if _aktif_h_say else "⏰ Görevler"),
+    ("Pomodoro", "🗓️ Pomodoro"),
     ("FiyatTakip", "🏷️ Fiyat Takip"),
+    ("Cevirmen", "🌍 Çevirmen"),
+    ("KodLab", "💻 Kod Lab"),
     ("GrupOdasi", "👥 Grup"),
     ("ProHub", f"⚔️ {t('pro_hub', aktif_dil)}"),
     ("Kitaplık", f"🔖 {t('kitaplik', aktif_dil)}"),
@@ -4417,35 +4442,36 @@ if os.name == "nt" and yerel_ortamda_mi():
     _KESFET_LIST.append(("PCAjani", f"🖥️ {t('pc_ajani', aktif_dil)}"))
 _KESFET_LIST.append(("Egitim", "🧬 Lab"))
 
+
+def _hub_satirli_ciz(liste: list, prefix: str, geri_key: str):
+    ogeler = list(liste) + [("__SOHBET__", "← Sohbet")]
+    satir_boy = 6 if len(ogeler) > 6 else len(ogeler)
+    for r_i in range(0, len(ogeler), satir_boy):
+        satir = ogeler[r_i : r_i + satir_boy]
+        cols = st.columns(len(satir))
+        for col, (ekr, etk) in zip(cols, satir):
+            with col:
+                if ekr == "__SOHBET__":
+                    if st.button(etk, key=geri_key, use_container_width=True):
+                        st.session_state.aktif_ekran = "Sohbet"
+                        st.rerun()
+                else:
+                    if st.button(etk, key=f"{prefix}_{ekr}", use_container_width=True, type="primary" if st.session_state.aktif_ekran == ekr else "secondary"):
+                        st.session_state.aktif_ekran = ekr
+                        st.rerun()
+
+
 if st.session_state.aktif_ekran in [x[0] for x in _STUDYO_LIST]:
     st.session_state["son_studyo_ekran"] = st.session_state.aktif_ekran
     st.markdown('<div class="comolokko-hub-bar">', unsafe_allow_html=True)
-    _scols = st.columns(len(_STUDYO_LIST) + 1)
-    for _idx, (_ekr, _etk) in enumerate(_STUDYO_LIST):
-        with _scols[_idx]:
-            if st.button(_etk, key=f"hub_st_{_ekr}", use_container_width=True, type="primary" if st.session_state.aktif_ekran == _ekr else "secondary"):
-                st.session_state.aktif_ekran = _ekr
-                st.rerun()
-    with _scols[-1]:
-        if st.button("← Sohbet", key="hub_st_back", use_container_width=True):
-            st.session_state.aktif_ekran = "Sohbet"
-            st.rerun()
-    st.markdown("</div><div style='height:12px;'></div>", unsafe_allow_html=True)
+    _hub_satirli_ciz(_STUDYO_LIST, "hub_st", "hub_st_back")
+    st.markdown("</div><div style='height:10px;'></div>", unsafe_allow_html=True)
 
 elif st.session_state.aktif_ekran in [x[0] for x in _KESFET_LIST]:
     st.session_state["son_kesfet_ekran"] = st.session_state.aktif_ekran
     st.markdown('<div class="comolokko-hub-bar">', unsafe_allow_html=True)
-    _kcols = st.columns(len(_KESFET_LIST) + 1)
-    for _idx, (_ekr, _etk) in enumerate(_KESFET_LIST):
-        with _kcols[_idx]:
-            if st.button(_etk, key=f"hub_kf_{_ekr}", use_container_width=True, type="primary" if st.session_state.aktif_ekran == _ekr else "secondary"):
-                st.session_state.aktif_ekran = _ekr
-                st.rerun()
-    with _kcols[-1]:
-        if st.button("← Sohbet", key="hub_kf_back", use_container_width=True):
-            st.session_state.aktif_ekran = "Sohbet"
-            st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
+    _hub_satirli_ciz(_KESFET_LIST, "hub_kf", "hub_kf_back")
+    st.markdown("</div><div style='height:10px;'></div>", unsafe_allow_html=True)
 
 # ==============================================================================
 # 6.85 EKRAN 0.85: GELİŞMİŞ AYARLAR MERKEZİ (DİL, TEMA, MODEL, SES, API, HESAP)
@@ -4855,6 +4881,37 @@ if st.session_state.aktif_ekran == "Ayarlar":
                     sohbetleri_kaydet()
                     st.toast(f"🧹 {silinen} boş sohbet temizlendi!")
                     st.rerun()
+            with st.expander("📦 Toplu Sohbet Yönetimi (Çoklu Seç, Klasöre Taşı veya Sil)", expanded=False):
+                _tum_sids = list(st.session_state.sohbetler.keys())
+                _sec_sids = st.multiselect(
+                    "İşlem yapılacak sohbetleri seç:",
+                    options=_tum_sids,
+                    format_func=lambda k: f"{st.session_state.sohbetler[k].get('baslik', 'Sohbet')} ({st.session_state.sohbetler[k].get('klasor', 'Genel')})",
+                    key="ms_toplu_sohbet",
+                )
+                ts1, ts2, ts3 = st.columns([1.8, 1.4, 1.2])
+                with ts1:
+                    _hedef_kl = st.selectbox("Hedef Klasör", options=SOHBET_KLASORLERI, key="sel_toplu_kl")
+                with ts2:
+                    st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                    if st.button("📁 Klasöre Taşı", use_container_width=True, key="btn_toplu_tasi") and _sec_sids:
+                        for _sk in _sec_sids:
+                            if _sk in st.session_state.sohbetler:
+                                st.session_state.sohbetler[_sk]["klasor"] = _hedef_kl
+                        sohbetleri_kaydet()
+                        st.toast(f"📁 {len(_sec_sids)} sohbet '{_hedef_kl}' klasörüne taşındı!")
+                        st.rerun()
+                with ts3:
+                    st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                    if st.button("🗑️ Seçilenleri Sil", use_container_width=True, key="btn_toplu_sil") and _sec_sids:
+                        for _sk in _sec_sids:
+                            if len(st.session_state.sohbetler) > 1:
+                                st.session_state.sohbetler.pop(_sk, None)
+                        if st.session_state.aktif_sohbet_id not in st.session_state.sohbetler:
+                            st.session_state.aktif_sohbet_id = list(st.session_state.sohbetler.keys())[-1]
+                        sohbetleri_kaydet()
+                        st.toast(f"🗑️ {len(_sec_sids)} sohbet silindi!")
+                        st.rerun()
     st.stop()
 
 # ==============================================================================
@@ -5073,11 +5130,12 @@ if st.session_state.aktif_ekran == "Sablonlar":
         unsafe_allow_html=True,
     )
 
-    tab_k_sab, tab_k_cv, tab_k_dil, tab_k_eng = st.tabs([
+    tab_k_sab, tab_k_cv, tab_k_dil, tab_k_eng, tab_k_slash = st.tabs([
         "🧩 Görev Şablonları",
         "📄 CV ATS Puanlayıcı",
         "✉️ Dilekçe & İş Maili",
         "🇬🇧 İngilizce Koç",
+        "⚡ / Slash Komutlarım",
     ])
 
     with tab_k_sab:
@@ -5248,6 +5306,38 @@ if st.session_state.aktif_ekran == "Sablonlar":
                     st.markdown(f"- {h_m}")
             if eng_s.get("pratik_ipucu"):
                 st.caption(f"💡 **Pratik İpucu:** {eng_s['pratik_ipucu']}")
+
+    with tab_k_slash:
+        st.caption("Sohbet kutusuna `/ozet`, `/kod`, `/cevir`, `/duzelt`, `/sinav`, `/karsilastir` veya kendi özel `/komut` kısayollarını yaz — anında profesyonel prompta dönüşür!")
+        with st.container(border=True):
+            st.markdown("##### ➕ Yeni Özel Slash Komutu Ekle")
+            with st.form("form_yeni_slash", clear_on_submit=True):
+                sl1, sl2 = st.columns([1.2, 2.8])
+                with sl1:
+                    sl_kom = st.text_input("Komut", placeholder="/linkedin")
+                with sl2:
+                    sl_ack = st.text_input("Kısa Açıklama", placeholder="Profesyonel LinkedIn paylaşımı yaz")
+                sl_sab = st.text_area("Prompt Şablonu (`{girdi}` yazarsan mesajın oraya yerleşir):", height=90, placeholder="Aşağıdaki konuda dikkat çekici, emojili ve akıcı bir Türkçe LinkedIn gönderisi yaz:\n\n{girdi}")
+                if st.form_submit_button("💾 Komutu Kaydet", type="primary", use_container_width=True):
+                    if sl_kom.strip() and sl_sab.strip():
+                        yk = slash_prompt_ekle(aktif_kullanici["uid"], kullanici_yollari["kok"], sl_kom, sl_sab, sl_ack)
+                        st.success(f"✅ `{yk['komut']}` kaydedildi! Sohbette `{yk['komut']} konun` yazarak kullanabilirsin.")
+                        st.rerun()
+        _ozel_sl = slash_promptlari_yukle(aktif_kullanici["uid"], kullanici_yollari["kok"])
+        if _ozel_sl:
+            st.markdown("##### 🌟 Kişisel Komutların")
+            for _sp in _ozel_sl:
+                sc_a, sc_b = st.columns([4.2, 0.8])
+                with sc_a:
+                    st.markdown(f"`{_sp['komut']}` — **{_sp.get('aciklama') or 'Özel Komut'}**")
+                    st.caption(_sp.get("sablon", "")[:140])
+                with sc_b:
+                    if st.button("🗑️", key=f"del_sl_{_sp['id']}", use_container_width=True):
+                        slash_prompt_sil(aktif_kullanici["uid"], kullanici_yollari["kok"], _sp["id"])
+                        st.rerun()
+        st.markdown("##### ⚡ Yerleşik Hazır Komutlar")
+        for _vk, _vs in VARSAYILAN_SLASH_KOMUTLARI.items():
+            st.markdown(f"- `{_vk} <metnin>` → _{_vs.splitlines()[0]}_")
     st.stop()
 
 # ==============================================================================
@@ -5547,6 +5637,341 @@ if st.session_state.aktif_ekran == "GrupOdasi":
                             oda_mesaj_ekle(oda_veri["id"], "Comolokko AI", str(ai_cevap), rol="assistant")
                             analitik_kaydet("grup_odasi", st.session_state.secili_model)
                 st.rerun()
+    st.stop()
+
+# ==============================================================================
+# 6.97 EKRAN: 📺 YOUTUBE DERS & PODCAST ÖĞRENME MERKEZİ
+# ==============================================================================
+if st.session_state.aktif_ekran == "YouTubeLab":
+    st.markdown(
+        """
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+            📺 YouTube Ders & Podcast Öğrenme Merkezi
+        </h2>
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:16px;">
+            Herhangi bir YouTube ders, seminer veya podcast linkini yapıştır — zaman damgalı özet, 10 kilit sınav notu, PDF ve tek tık Sınav Koçu denemesi çıkar!
+        </p>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.container(border=True):
+        yt_u_in = st.text_input("YouTube Video Linki", placeholder="https://www.youtube.com/watch?v=...", key="inp_yt_lab_url")
+        if st.button("🎬 Videoyu Analiz Et & Ders Paketi Çıkar", type="primary", use_container_width=True, key="btn_yt_lab_go"):
+            yt_link = youtube_linki_bul(yt_u_in)
+            if not yt_link:
+                st.warning("Lütfen geçerli bir YouTube video bağlantısı yapıştır.")
+            else:
+                with st.spinner("YouTube videosu izleniyor / transkripti çıkarılıyor ve ders notlarına dönüştürülüyor..."):
+                    ham_yt = gemini_youtube_video_analiz(yt_link, "Bu videonun tüm bölümlerini, zaman damgalarını, ana fikirlerini ve önemli kavramlarını detaylı Türkçe olarak özetle.")
+                    if not ham_yt:
+                        ham_yt, _ = youtube_ve_link_baglami_cek(yt_link)
+                    if ham_yt:
+                        st.session_state["son_yt_paket"] = youtube_ders_paketi_uret(ham_yt, yt_link, bulut_turbo_chat)
+                        st.session_state["son_yt_ham"] = ham_yt
+                    else:
+                        st.error("Bu videonun içeriğine/altyazısına şu an ulaşılamadı. Farklı bir herkese açık video deneyebilirsin.")
+    yt_p = st.session_state.get("son_yt_paket")
+    if isinstance(yt_p, dict):
+        st.markdown(f"### 📌 {yt_p.get('baslik', 'YouTube Ders Özeti')}")
+        st.info(yt_p.get("kisa_ozet", ""))
+        yt_t1, yt_t2 = st.tabs(["⏱️ Zaman Damgalı Bölümler", "📝 10 Kilit Sınav Notu"])
+        with yt_t1:
+            for b in yt_p.get("bolumler", []):
+                st.markdown(f"- **`{b.get('zaman', '00:00')}` — {b.get('baslik', '')}:** {b.get('ozet', '')}")
+        with yt_t2:
+            for kn in yt_p.get("kilit_notlar", []):
+                st.markdown(f"- ✅ {kn}")
+            if yt_p.get("kavramlar"):
+                st.caption("🔑 **Anahtar Kavramlar:** " + " • ".join(yt_p["kavramlar"]))
+        yt_md = f"# {yt_p.get('baslik', 'YouTube Ders Notu')}\n\n{yt_p.get('kisa_ozet', '')}\n\n## Kilit Notlar\n" + "\n".join(f"- {x}" for x in yt_p.get("kilit_notlar", []))
+        yb1, yb2 = st.columns(2)
+        with yb1:
+            st.download_button(
+                "📄 PDF Ders Notu İndir",
+                data=markdown_to_pdf_bytes(yt_p.get("baslik", "YouTube Ders Notu"), yt_md),
+                file_name=akilli_dosya_adi(yt_p.get("baslik", "youtube_not"), "pdf", varsayilan="youtube_ders_notu"),
+                mime="application/pdf",
+                use_container_width=True,
+                key="dl_yt_pdf",
+            )
+        with yb2:
+            if st.button("📚 Tek Tıkla Sınav Koçuna Aktar (Test Üret)", type="primary", use_container_width=True, key="btn_yt_to_quiz"):
+                st.session_state["sinav_text_in"] = yt_md + "\n\n" + str(st.session_state.get("son_yt_ham", ""))[:4000]
+                st.session_state.aktif_ekran = "SinavKocu"
+                st.toast("📚 Video notları Sınav Koçuna aktarıldı — şimdi 'Sınav Paketini Oluştur'a bas!")
+                st.rerun()
+    st.stop()
+
+# ==============================================================================
+# 6.98 EKRAN: 🗓️ DERS PROGRAMI & POMODORO ODAK ODASI
+# ==============================================================================
+if st.session_state.aktif_ekran == "Pomodoro":
+    st.markdown(
+        """
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+            🗓️ Kişisel Ders Programı & Pomodoro Odak Odası
+        </h2>
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:14px;">
+            Canlı Pomodoro sayacı + odak sesiyle çalış, hedefine göre haftalık program oluşturup tek tıkla <strong>⏰ Rutin Görevlere</strong> aktar!
+        </p>
+        """,
+        unsafe_allow_html=True,
+    )
+    components.html(POMODORO_HTML, height=290)
+
+    with st.container(border=True):
+        st.markdown("##### 🎯 AI Haftalık Çalışma Programı Oluşturucu")
+        dp1, dp2, dp3 = st.columns([2.0, 1.0, 1.2])
+        with dp1:
+            dp_hedef = st.text_input("Hedef Sınav / Çalışma Amacı", placeholder="Örn: YKS Sayısal, KPSS Genel Kültür, Bilgisayar Müh. Final...", key="inp_dp_hedef")
+        with dp2:
+            dp_saat = st.number_input("Günlük Saat", min_value=1.0, max_value=12.0, value=3.0, step=0.5, key="inp_dp_saat")
+        with dp3:
+            dp_bas = st.text_input("Başlangıç Saati", value="18:00", key="inp_dp_bas")
+        dp_zayif = st.text_input("Zayıf / Öncelikli Dersler", placeholder="Örn: TYT Matematik, Fizik Optik, Tarih...", key="inp_dp_zayif")
+        if st.button("🗓️ Kişisel Programımı Oluştur", type="primary", use_container_width=True, key="btn_dp_uret"):
+            if len(dp_hedef.strip()) < 2:
+                st.warning("Lütfen hedefini kısaca yaz.")
+            else:
+                with st.spinner("Haftalık ders programın hazırlanıyor..."):
+                    st.session_state["son_ders_prog"] = ders_programi_uret(dp_hedef, dp_saat, dp_zayif, dp_bas, bulut_turbo_chat)
+
+    dp_son = st.session_state.get("son_ders_prog")
+    if isinstance(dp_son, dict) and dp_son.get("gunler"):
+        st.markdown(f"#### 📌 {dp_son.get('program_adi', 'Haftalık Çalışma Programı')}")
+        if dp_son.get("strateji_notu"):
+            st.info(dp_son["strateji_notu"])
+        import pandas as _pd_dp
+        st.dataframe(_pd_dp.DataFrame(dp_son["gunler"]), use_container_width=True)
+        if st.button("⏰ Tüm Programı Haftalık Rutin Hatırlatıcılara Ekle", type="primary", use_container_width=True, key="btn_dp_to_rem"):
+            _g_harita = {"pazartesi": 0, "salı": 1, "sali": 1, "çarşamba": 2, "carsamba": 2, "perşembe": 3, "persembe": 3, "cuma": 4, "cumartesi": 5, "pazar": 6}
+            now_t = tr_simdi()
+            ek_say = 0
+            for g_it in dp_son["gunler"][:14]:
+                g_ad = turkce_kucuk(str(g_it.get("gun", ""))).strip()
+                g_no = next((v for k, v in _g_harita.items() if k in g_ad), 0)
+                m_s = re.search(r"(\d{1,2})[:.](\d{2})", str(g_it.get("saat", "18:00")))
+                sh, sm = (int(m_s.group(1)), int(m_s.group(2))) if m_s else (18, 0)
+                fark = (g_no - now_t.weekday()) % 7
+                hedef = (now_t + timedelta(days=fark)).replace(hour=min(23, sh), minute=min(59, sm), second=0, microsecond=0)
+                if hedef <= now_t:
+                    hedef += timedelta(days=7)
+                hatirlatici_ekle(
+                    aktif_kullanici["uid"],
+                    kullanici_yollari["kok"],
+                    baslik=f"📚 {g_it.get('ders', 'Ders')}: {g_it.get('konu', '')}",
+                    hedef_ts=int(hedef.timestamp()),
+                    tekrar="haftalik",
+                    gun_idx=g_no,
+                )
+                ek_say += 1
+            st.success(f"✅ {ek_say} haftalık ders oturumu **Keşfet → ⏰ Görevler** ekranına rutin olarak eklendi!")
+    st.stop()
+
+# ==============================================================================
+# 6.99 EKRAN: 🌍 AKADEMİK PDF & WEB MAKALE ÇEVİRMENİ
+# ==============================================================================
+if st.session_state.aktif_ekran == "Cevirmen":
+    st.markdown(
+        """
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+            🌍 Akademik PDF & Makale Çevirmeni
+        </h2>
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:16px;">
+            İngilizce/Almanca PDF, Word veya metin yükle — yan yana orijinal & akıcı çeviri, teknik terimler sözlüğü ve Türkçe PDF çıktısı al!
+        </p>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.container(border=True):
+        cv_up = st.file_uploader("Belge Yükle (PDF / DOCX / TXT)", type=["pdf", "docx", "txt"], key="up_cev_doc")
+        cv_txt = st.text_area("Veya çevrilecek makale / paragraf / web linkini buraya yapıştır:", height=120, key="ta_cev_in")
+        cv_c1, cv_c2 = st.columns([1.8, 2.2])
+        with cv_c1:
+            cev_dil = st.selectbox("Hedef Dil", ["Türkçe", "İngilizce", "Almanca", "Fransızca", "İspanyolca", "Rusça"], key="sel_cev_dil")
+        with cv_c2:
+            st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+            cev_go = st.button("🌍 Çevir & Terim Sözlüğü Oluştur", type="primary", use_container_width=True, key="btn_cev_go")
+        if cev_go:
+            kaynak_m = cv_txt.strip()
+            if cv_up is not None:
+                raw_c = cv_up.getvalue()
+                if cv_up.name.lower().endswith(".pdf"):
+                    kaynak_m = pdf_metin_cikar(raw_c) + ("\n" + kaynak_m if kaynak_m else "")
+                elif cv_up.name.lower().endswith(".docx"):
+                    try:
+                        import docx
+                        kaynak_m = "\n".join(p.text for p in docx.Document(io.BytesIO(raw_c)).paragraphs if p.text.strip())
+                    except Exception:
+                        pass
+                else:
+                    kaynak_m = raw_c.decode("utf-8", errors="ignore")
+            elif kaynak_m.startswith(("http://", "https://")):
+                lk_b, _ = youtube_ve_link_baglami_cek(kaynak_m)
+                if lk_b:
+                    kaynak_m = lk_b
+            if len(kaynak_m.strip()) < 10:
+                st.warning("Lütfen çevrilecek bir belge yükle veya metin/link yapıştır.")
+            else:
+                with st.spinner(f"Metin {cev_dil} diline çevriliyor ve terim sözlüğü çıkarılıyor..."):
+                    st.session_state["son_ceviri_kaynak"] = kaynak_m[:10000]
+                    st.session_state["son_ceviri_res"] = belge_cevir_ve_sozluk_uret(kaynak_m, cev_dil, bulut_turbo_chat)
+
+    cev_r = st.session_state.get("son_ceviri_res")
+    if isinstance(cev_r, dict):
+        if cev_r.get("yonetici_ozeti"):
+            st.info(f"**📌 Yönetici Özeti:** {cev_r['yonetici_ozeti']}")
+        cc1, cc2 = st.columns(2)
+        with cc1:
+            with st.container(border=True):
+                st.markdown("**📄 Orijinal Metin**")
+                st.markdown(st.session_state.get("son_ceviri_kaynak", "")[:4500])
+        with cc2:
+            with st.container(border=True):
+                st.markdown("**🌍 Çeviri**")
+                st.markdown(cev_r.get("ceviri", ""))
+        if cev_r.get("terim_sozlugu"):
+            with st.expander("📖 Teknik Terimler Sözlüğü", expanded=True):
+                for ts in cev_r["terim_sozlugu"]:
+                    st.markdown(f"- **`{ts.get('orijinal', '')}`** → **{ts.get('karsilik', '')}**: {ts.get('aciklama', '')}")
+        st.download_button(
+            "📄 Çeviriyi PDF Olarak İndir",
+            data=markdown_to_pdf_bytes("Akademik Çeviri", f"{cev_r.get('yonetici_ozeti', '')}\n\n---\n\n{cev_r.get('ceviri', '')}"),
+            file_name="comolokko_ceviri.pdf",
+            mime="application/pdf",
+            type="primary",
+            use_container_width=True,
+            key="dl_cev_pdf",
+        )
+    st.stop()
+
+# ==============================================================================
+# 6.995 EKRAN: 🖼️ FOTOĞRAF STÜDYO ARAÇLARI (AI PORTRE/STİL + SOSYAL KAPAK KIRPMA)
+# ==============================================================================
+if st.session_state.aktif_ekran == "FotoStudyo":
+    st.markdown(
+        """
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+            🖼️ Fotoğraf Stüdyo Araçları
+        </h2>
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:16px;">
+            Fotoğrafını LinkedIn portresine, beyaz fon ürün çekimine ya da Anime/Cyberpunk stiline dönüştür; ya da YouTube/Instagram/Reels boyutlarına netleştirip kırp!
+        </p>
+        """,
+        unsafe_allow_html=True,
+    )
+    ft_t1, ft_t2 = st.tabs(["✨ AI Portre, Ürün & Stil Dönüşümü", "✂️ Sosyal Medya Kapak & Netleştirme"])
+    with ft_t1:
+        with st.container(border=True):
+            up_ai_f = st.file_uploader("Fotoğraf Yükle (PNG / JPG)", type=["png", "jpg", "jpeg", "webp"], key="up_fs_ai")
+            fs_mod = st.selectbox(
+                "Hazır Stüdyo Dönüşümü",
+                [
+                    "LinkedIn Profesyonel Kurumsal Portre (Stüdyo Işığı)",
+                    "E-Ticaret Beyaz Fon Ürün Çekimi (8K Stüdyo)",
+                    "Sinematik Film Karesi (Altın Saat Işığı)",
+                    "Anime / Studio Ghibli Çizim",
+                    "Cyberpunk Neon Sokak Portresi",
+                    "Klasik Yağlı Boya Tablo",
+                ],
+                key="sel_fs_mod",
+            )
+            fs_ek = st.text_input("Ek talimat (isteğe bağlı)", placeholder="Örn: Lacivert takım elbise, sıcak stüdyo arka planı...", key="inp_fs_ek")
+            if st.button("✨ Fotoğrafı Dönüştür (FLUX.2)", type="primary", use_container_width=True, key="btn_fs_ai_go"):
+                if up_ai_f is None:
+                    st.warning("Önce bir fotoğraf yükle.")
+                else:
+                    with st.spinner("Fotoğraf analiz ediliyor ve FLUX.2 ile yeniden çiziliyor..."):
+                        src_img = Image.open(io.BytesIO(up_ai_f.getvalue())).convert("RGB")
+                        ing_p = fotograf_donustur_promptu_uret(src_img, f"{fs_mod}. {fs_ek}".strip(), fs_mod, llm_fn=bulut_turbo_chat)
+                        out_img, out_m = gorsel_uret_gelismis(ing_p, 1024, 1024, oran="1:1")
+                    if out_img:
+                        ky = gorseli_diske_kaydet(out_img, f"Foto Stüdyo: {fs_mod}", motor_adi=out_m)
+                        st.image(out_img, caption=f"{fs_mod} • {out_m}", width=520)
+                        b_o = io.BytesIO()
+                        out_img.save(b_o, format="PNG")
+                        st.download_button("📥 PNG İndir", data=b_o.getvalue(), file_name="comolokko_portre.png", mime="image/png", use_container_width=True)
+                    else:
+                        st.error("Görsel motoruna şu an ulaşılamadı, tekrar dene.")
+    with ft_t2:
+        with st.container(border=True):
+            up_cr_f = st.file_uploader("Kırpılacak / Netleştirilecek Fotoğraf", type=["png", "jpg", "jpeg", "webp"], key="up_fs_crop")
+            cr_preset = st.selectbox("Hedef Sosyal Medya Formatı", list(SOSYAL_PRESETLER.keys()), key="sel_fs_preset")
+            sl_a, sl_b, sl_c = st.columns(3)
+            with sl_a:
+                v_net = st.slider("Netlik", 0.5, 2.5, 1.2, 0.05, key="sl_fs_net")
+            with sl_b:
+                v_kon = st.slider("Kontrast", 0.5, 2.0, 1.05, 0.05, key="sl_fs_kon")
+            with sl_c:
+                v_par = st.slider("Parlaklık", 0.5, 1.8, 1.0, 0.05, key="sl_fs_par")
+            if up_cr_f is not None:
+                ham_i = Image.open(io.BytesIO(up_cr_f.getvalue())).convert("RGB")
+                hazir_png = fotograf_sosyal_hazirla(ham_i, cr_preset, netlik=v_net, kontrast=v_kon, parlaklik=v_par)
+                st.image(hazir_png, caption=f"Hazır: {cr_preset}", width=540)
+                st.download_button(
+                    f"📥 Hazır Görseli İndir ({cr_preset.split(' ')[0]})",
+                    data=hazir_png,
+                    file_name=akilli_dosya_adi(cr_preset, "png", varsayilan="kapak"),
+                    mime="image/png",
+                    type="primary",
+                    use_container_width=True,
+                    key="dl_fs_crop_png",
+                )
+    st.stop()
+
+# ==============================================================================
+# 6.998 EKRAN: 💻 CANLI KOD LABORATUVARI (GÜVENLİ PYTHON & HTML IDE + AI DÜZELTİCİ)
+# ==============================================================================
+if st.session_state.aktif_ekran == "KodLab":
+    st.markdown(
+        """
+        <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:2rem; margin-bottom:4px;">
+            💻 Canlı Kod Laboratuvarı (Mini IDE)
+        </h2>
+        <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:16px;">
+            Python kodunu güvenli kum havuzunda anında çalıştır veya HTML/CSS/JS arayüzünü canlı önizle — hata çıkarsa tek tıkla AI otomatik düzeltsin!
+        </p>
+        """,
+        unsafe_allow_html=True,
+    )
+    kl_py, kl_web = st.tabs(["🐍 Python Çalıştırıcı + AI Hata Düzeltici", "🌐 Canlı HTML / CSS / JS"])
+    with kl_py:
+        py_ornek = "sayilar = [12, 45, 7, 89, 23, 56]\nprint('Toplam:', sum(sayilar))\nprint('Ortalama:', round(sum(sayilar)/len(sayilar), 2))\nprint('Sıralı:', sorted(sayilar))"
+        py_kod_in = st.text_area("Python Kodu:", value=st.session_state.get("kodlab_py_kod", py_ornek), height=220, key="ta_kodlab_py")
+        st.session_state["kodlab_py_kod"] = py_kod_in
+        kb1, kb2, kb3 = st.columns([1.4, 1.5, 1.5])
+        with kb1:
+            if st.button("▶ Kodu Çalıştır", type="primary", use_container_width=True, key="btn_kl_run"):
+                st.session_state["kodlab_sonuc"] = guvenli_python_calistir(py_kod_in)
+        with kb2:
+            if st.button("🤖 Hatayı Bul & Düzelt", use_container_width=True, key="btn_kl_fix"):
+                err_txt = (st.session_state.get("kodlab_sonuc") or {}).get("stderr", "")
+                with st.spinner("AI hatayı tespit edip düzeltiyor..."):
+                    st.session_state["kodlab_ai"] = kod_ai_duzelt_veya_acikla(py_kod_in, err_txt, "Python", "Hata düzeltme", bulut_turbo_chat)
+        with kb3:
+            if st.button("✨ Optimize Et & Açıkla", use_container_width=True, key="btn_kl_opt"):
+                with st.spinner("Kod analiz ediliyor..."):
+                    st.session_state["kodlab_ai"] = kod_ai_duzelt_veya_acikla(py_kod_in, "", "Python", "Kod optimizasyonu ve açıklama", bulut_turbo_chat)
+        ks = st.session_state.get("kodlab_sonuc")
+        if isinstance(ks, dict):
+            if ks.get("ok"):
+                st.success("✅ Kod hatasız çalıştı:")
+                st.code(ks.get("stdout") or "(Çıktı yok)", language="text")
+            else:
+                st.error("❌ Çalıştırma Hatası:")
+                if ks.get("stdout"):
+                    st.code(ks["stdout"], language="text")
+                st.code(ks.get("stderr") or "Bilinmeyen hata", language="text")
+        if st.session_state.get("kodlab_ai"):
+            with st.container(border=True):
+                st.markdown(st.session_state["kodlab_ai"])
+    with kl_web:
+        html_orn = "<div style='font-family:sans-serif;padding:24px;color:#fff;background:#1a1a1a;border-radius:14px;text-align:center;'>\n  <h2>⚡ Canlı HTML Laboratuvarı</h2>\n  <button onclick=\"this.innerText='Tıklandı! 🎉'\" style='padding:10px 20px;border:none;border-radius:8px;background:#d97757;color:#111;font-weight:bold;cursor:pointer;'>Bana Tıkla</button>\n</div>"
+        html_in = st.text_area("HTML / CSS / JS Kodu:", value=st.session_state.get("kodlab_html", html_orn), height=180, key="ta_kodlab_html")
+        st.session_state["kodlab_html"] = html_in
+        with st.container(border=True):
+            st.caption("⚡ Canlı Önizleme")
+            components.html(html_in, height=340, scrolling=True)
     st.stop()
 
 # ==============================================================================
@@ -7255,6 +7680,39 @@ if len(aktif_sohbet["mesajlar"]) > 0:
             if sec_kar != st.session_state.aktif_karakter_id:
                 st.session_state.aktif_karakter_id = sec_kar
                 st.rerun()
+            st.markdown("<hr style='border:none;border-top:1px solid rgba(255,255,255,0.08);margin:8px 0;'>", unsafe_allow_html=True)
+            _hz_mod = st.selectbox(
+                "🧠 Aktif Model (Anlık Değiştir)",
+                options=mevcut_modeller,
+                index=mevcut_modeller.index(st.session_state.secili_model) if st.session_state.secili_model in mevcut_modeller else 0,
+                key="pop_hizli_model",
+            )
+            if _hz_mod != st.session_state.secili_model:
+                st.session_state.secili_model = _hz_mod
+                kullanici_ayarlarini_kaydet()
+                st.toast(f"🧠 Model değiştirildi: {_hz_mod.split(' (')[0]}")
+                st.rerun()
+            _y_temp = st.slider(
+                "🎛️ Yaratıcılık (Temperature)",
+                min_value=0.0,
+                max_value=1.2,
+                value=float(st.session_state.get("ozel_sicaklik", 0.25)),
+                step=0.05,
+                key="pop_sicaklik_sl",
+                help="0.0 = Kesin ve tutarlı (kod/matematik), 0.8+ = Daha yaratıcı ve özgün",
+            )
+            st.session_state["ozel_sicaklik"] = _y_temp
+            try:
+                st.download_button(
+                    "📄 Tüm Sohbeti PDF İndir",
+                    data=markdown_to_pdf_bytes(aktif_sohbet.get("baslik", "Comolokko Sohbet"), sohbet_md),
+                    file_name=akilli_dosya_adi(aktif_sohbet.get("baslik", ""), "pdf", varsayilan="sohbet"),
+                    mime="application/pdf",
+                    use_container_width=True,
+                    key="pop_sohbet_pdf_dl",
+                )
+            except Exception:
+                pass
     if st.session_state.get("son_paylasim_linki"):
         _pl = st.session_state["son_paylasim_linki"]
         _wa_q = urllib.parse.quote(f"Comolokko AI paylaşımı: {_pl}")
@@ -7584,14 +8042,37 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                     st.session_state.aktif_ekran = "HataPaneli"
                     st.rerun()
             with b_col5:
-                if idx == len(aktif_sohbet["mesajlar"]) - 1 and idx > 0:
-                    if st.button(t("yeniden_uret", aktif_dil), icon=":material/refresh:", key=f"regen_{idx}"):
-                        prev_m = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
-                        son_soru_t = "\n".join(p.get("text", "") for p in prev_m if p.get("type") == "text") if isinstance(prev_m, list) else str(prev_m)
-                        if son_soru_t.strip():
-                            aktif_sohbet["mesajlar"] = aktif_sohbet["mesajlar"][: idx - 1]
+                _act_sub1, _act_sub2 = st.columns([1.3, 0.7])
+                with _act_sub1:
+                    if idx == len(aktif_sohbet["mesajlar"]) - 1 and idx > 0:
+                        if st.button(t("yeniden_uret", aktif_dil), icon=":material/refresh:", key=f"regen_{idx}"):
+                            prev_m = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
+                            son_soru_t = "\n".join(p.get("text", "") for p in prev_m if p.get("type") == "text") if isinstance(prev_m, list) else str(prev_m)
+                            if son_soru_t.strip():
+                                aktif_sohbet["mesajlar"] = aktif_sohbet["mesajlar"][: idx - 1]
+                                sohbetleri_kaydet()
+                                st.session_state["hizli_girdi"] = son_soru_t.strip()
+                                st.rerun()
+                with _act_sub2:
+                    with st.popover("⋯", help="Dallandır veya bu turu sil"):
+                        if st.button("🌿 Buradan Dallandır (Yeni Dal)", key=f"br_msg_{idx}", use_container_width=True):
+                            yeni_dal_id = str(uuid.uuid4())
+                            st.session_state.sohbetler[yeni_dal_id] = {
+                                "baslik": f"🌿 {aktif_sohbet.get('baslik', 'Sohbet')[:32]}",
+                                "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
+                                "mesajlar": json.loads(json.dumps(aktif_sohbet["mesajlar"][: idx + 1])),
+                                "klasor": aktif_sohbet.get("klasor", "Genel"),
+                                "sabit": False,
+                            }
+                            st.session_state.aktif_sohbet_id = yeni_dal_id
                             sohbetleri_kaydet()
-                            st.session_state["hizli_girdi"] = son_soru_t.strip()
+                            st.toast("🌿 Bu mesajdan yeni bir sohbet dalı açıldı!")
+                            st.rerun()
+                        if st.button("🗑️ Bu Turu Sil", key=f"del_turn_{idx}", use_container_width=True):
+                            sil_bas = idx - 1 if (idx > 0 and aktif_sohbet["mesajlar"][idx - 1].get("role") == "user") else idx
+                            del aktif_sohbet["mesajlar"][sil_bas : idx + 1]
+                            sohbetleri_kaydet()
+                            st.toast("🗑️ Mesaj turu sohbetten temizlendi!")
                             st.rerun()
 
             aktif_ck = f"{st.session_state.aktif_sohbet_id}_{idx}_{aktif_dil}"
@@ -8128,6 +8609,10 @@ components.html("""
 # 11. MESAJ GÖNDERİLDİĞİNDE: ANLIK EKRAN GÖSTERİMİ & AKILLI YANIT MOTORU
 # ==============================================================================
 if kullanici_girdisi:
+    _genis_slash, _kullanilan_slash = slash_komutu_genislet(kullanici_girdisi, aktif_kullanici["uid"], kullanici_yollari["kok"])
+    if _kullanilan_slash:
+        kullanici_girdisi = _genis_slash
+        st.toast(f"⚡ `{_kullanilan_slash}` slash komutu uygulandı!")
     _lim_asildi, _kul_t, _lim_t = _gunluk_token_limiti_asildi_mi()
     if _lim_asildi:
         st.warning(
