@@ -8408,7 +8408,7 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
             with b_col1:
                 if st.button(t("sesli_oku", aktif_dil), icon=":material/volume_up:", key=f"tts_{idx}"):
                     tts_cache = st.session_state.setdefault("tts_audio_cache", {})
-                    cache_key = f"{st.session_state.aktif_sohbet_id}_{idx}_{aktif_dil}"
+                    cache_key = f"v2_{st.session_state.aktif_sohbet_id}_{idx}_{aktif_dil}"
                     if cache_key not in tts_cache:
                         with st.spinner("Gemini TTS..."):
                             wav_bytes = gemini_dogal_ses_uret(mesaj_metni, dil=aktif_dil)
@@ -8554,7 +8554,7 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                 )
                 st.markdown(f"<div style='margin:4px 0 8px 0;'>{_k_pills}</div>", unsafe_allow_html=True)
 
-            aktif_ck = f"{st.session_state.aktif_sohbet_id}_{idx}_{aktif_dil}"
+            aktif_ck = f"v2_{st.session_state.aktif_sohbet_id}_{idx}_{aktif_dil}"
             if st.session_state.get("aktif_tts_oynat") == aktif_ck and aktif_ck in st.session_state.get("tts_audio_cache", {}):
                 st.audio(st.session_state["tts_audio_cache"][aktif_ck], format="audio/wav", autoplay=True)
 

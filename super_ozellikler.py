@@ -348,24 +348,94 @@ def youtube_ve_link_baglami_cek(metin: str) -> tuple[str, list[str]]:
 
 
 # ==============================================================================
-# 3. GERÇEK DOĞAL TÜRKÇE SES (GEMINI 3.8 FLASH TTS)
+# 3. GERÇEK DOĞAL TÜRKÇE SES (GEMINI 3.8 FLASH TTS — SAF VERBATIM OKUMA)
 # ==============================================================================
+def _pcm_to_wav_bytes(raw_bytes: bytes, mime: str = "") -> bytes:
+    """Ham PCM verisini WAV başlığıyla sarmalar; zaten WAV ise olduğu gibi döndürür."""
+    if raw_bytes[:4] == b"RIFF" or "wav" in (mime or "").lower():
+        return raw_bytes
+    rate_m = re.search(r"rate=(\d+)", mime or "", flags=re.IGNORECASE)
+    sample_rate = int(rate_m.group(1)) if rate_m else 24000
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(raw_bytes)
+    return buf.getvalue()
+
+
 def gemini_dogal_ses_uret(metin: str, ses_adi: str = "Aoede", dil: str = "tr") -> bytes | None:
     """
-    Google Gemini 3.8 Flash TTS (ve Lite TTS) ile seçili dilde doğal insan sesinde WAV üretir.
+    Google Gemini 3.8 Flash TTS (ve Lite TTS) ile SADECE verilen metni (başına/sonuna
+    hiçbir talimat veya ek söz eklemeden, birebir verbatim) doğal insan sesinde WAV üretir.
     Dönüş: WAV bytes | None
     """
     api_key = gizli_anahtar_al("GEMINI_API_KEY")
     if not api_key:
         return None
-    temiz = re.sub(r"```.*?```", " ", metin, flags=re.DOTALL)
-    temiz = re.sub(r"[#*`_~>\[\]\(\)]", "", temiz)
-    temiz = re.sub(r"\s+", " ", temiz).strip()[:750]
+    temiz = re.sub(r"```.*?```", " ", str(metin or ""), flags=re.DOTALL)
+    temiz = re.sub(r"https?://\S+", " ", temiz)
+    temiz = re.sub(r"\[\d+\]", "", temiz)
+    temiz = re.sub(r"[#*`_~>]", "", temiz)
+    temiz = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", temiz)
+    temiz = re.sub(r"\s+", " ", temiz).strip()[:1500]
     if len(temiz) < 2:
         return None
-    tts_on_yazi = dil_bilgisi(dil).get("tts_talimat", "Aşağıdaki metni doğal, akıcı ve sıcak bir tonla seslendir:")
-    body = {
-        "contents": [{"parts": [{"text": f"{tts_on_yazi}\n{temiz}"}]}],
+
+    # 1) Resmi Gemini 3.8 TTS Interactions API:
+    #    Metin input içinde SAF verbatim gider, konuşma tonu ayrı speech_metadata annotation'da tutulur!
+    #    Böylece model asla talimatı sesli okumaz veya başına "Tabii, işte metin" eklemez.
+    inter_headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+    for tts_mdl in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"):
+        try:
+            inter_body = {
+                "model": tts_mdl,
+                "input": [{
+                    "type": "user_input",
+                    "content": [{
+                        "type": "text",
+                        "text": temiz,
+                        "annotations": [{
+                            "type": "speech_metadata",
+                            "style": "natural, clear, warm, fluent",
+                        }],
+                    }],
+                }],
+                "response_format": {"type": "audio"},
+                "generation_config": {
+                    "speech_config": [{"voice": ses_adi}],
+                },
+            }
+            r = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/interactions",
+                json=inter_body,
+                headers=inter_headers,
+                timeout=30,
+            )
+            if r.status_code == 200:
+                j = r.json()
+                # steps[].content[] veya outputs[] içinden son audio bloğunu al
+                bloklar = []
+                for stp in (j.get("steps") or []):
+                    if isinstance(stp, dict) and stp.get("type") == "model_output":
+                        for c in (stp.get("content") or []):
+                            if isinstance(c, dict) and c.get("type") == "audio" and c.get("data"):
+                                bloklar.append(c)
+                for out_c in (j.get("outputs") or []):
+                    if isinstance(out_c, dict) and out_c.get("type") == "audio" and out_c.get("data"):
+                        bloklar.append(out_c)
+                if bloklar:
+                    son_ses = bloklar[-1]
+                    raw_b = base64.b64decode(son_ses["data"])
+                    return _pcm_to_wav_bytes(raw_b, str(son_ses.get("mime_type") or son_ses.get("mimeType") or ""))
+        except Exception:
+            pass
+
+    # 2) Yedek generateContent yolu: Metnin başına KESİNLİKLE hiçbir talimat ekleme —
+    #    sadece saf metni gönder ki model sadece mesajı birebir okusun!
+    gc_body = {
+        "contents": [{"parts": [{"text": temiz}]}],
         "generationConfig": {
             "responseModalities": ["AUDIO"],
             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": ses_adi}}},
@@ -374,7 +444,7 @@ def gemini_dogal_ses_uret(metin: str, ses_adi: str = "Aoede", dil: str = "tr") -
     for tts_mdl in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview"):
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{tts_mdl}:generateContent"
-            r = requests.post(url, json=body, headers={"x-goog-api-key": api_key}, timeout=25)
+            r = requests.post(url, json=gc_body, headers={"x-goog-api-key": api_key}, timeout=25)
             if r.status_code == 200:
                 parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
                 for p in parts:
@@ -382,18 +452,7 @@ def gemini_dogal_ses_uret(metin: str, ses_adi: str = "Aoede", dil: str = "tr") -
                     if inl and inl.get("data"):
                         raw_pcm = base64.b64decode(inl["data"])
                         mime = str(inl.get("mimeType") or "").lower()
-                        if "wav" in mime:
-                            return raw_pcm
-                        # PCM 16-bit 24kHz mono -> WAV sarmalama
-                        rate_m = re.search(r"rate=(\d+)", mime)
-                        sample_rate = int(rate_m.group(1)) if rate_m else 24000
-                        buf = io.BytesIO()
-                        with wave.open(buf, "wb") as wf:
-                            wf.setnchannels(1)
-                            wf.setsampwidth(2)
-                            wf.setframerate(sample_rate)
-                            wf.writeframes(raw_pcm)
-                        return buf.getvalue()
+                        return _pcm_to_wav_bytes(raw_pcm, mime)
         except Exception:
             pass
     return None
