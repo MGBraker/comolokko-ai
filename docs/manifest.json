@@ -1,0 +1,21 @@
+{
+  "name": "Comolokko AI — Ücretsiz Türkçe Yapay Zeka Asistanı",
+  "short_name": "Comolokko AI",
+  "description": "Türkçe sohbet, canlı ürün fiyat karşılaştırma, hatırlatıcı & rutinler, canlı ses & kamera, görsel/video/müzik stüdyosu ve belge üretimi.",
+  "start_url": "https://comolokko-ai.streamlit.app/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#131312",
+  "theme_color": "#131312",
+  "lang": "tr-TR",
+  "categories": ["productivity", "education", "utilities"],
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/MGBraker/comolokko-ai/main/app_icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

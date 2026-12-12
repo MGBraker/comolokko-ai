@@ -10,6 +10,12 @@
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="google-site-verification" content="XpGicxM1d13_gCjSifRPrPfSUxO2euQsW9ZL3_oFq8M" />
   <meta name="theme-color" content="#131312" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Comolokko AI" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="https://raw.githubusercontent.com/MGBraker/comolokko-ai/main/app_icon.png" />
   <link rel="canonical" href="https://mgbraker.github.io/comolokko-ai/" />
   <link rel="alternate" hreflang="tr-TR" href="https://mgbraker.github.io/comolokko-ai/" />
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/MGBraker/comolokko-ai/main/app_icon.png" />
@@ -337,5 +343,12 @@
       <a href="https://github.com/MGBraker/comolokko-ai">GitHub</a>
     </p>
   </footer>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js").catch(function () {});
+      });
+    }
+  </script>
 </body>
 </html>

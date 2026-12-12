@@ -11,6 +11,7 @@ import socket
 import ipaddress
 import urllib.parse
 from datetime import datetime
+from pathlib import Path
 import requests
 from PIL import Image
 from medya_motoru import gizli_anahtar_al
@@ -400,28 +401,34 @@ def gemini_dogal_ses_uret(metin: str, ses_adi: str = "Aoede", dil: str = "tr") -
 # ==============================================================================
 # 4. SINAV HAFTASI KATİLİ: DERS PDF -> OTOMATİK ÖZET, FLASHCARD & QUIZ
 # ==============================================================================
-def sinav_paketi_uret(ders_metni: str, soru_sayisi: int = 8, kart_sayisi: int = 8, llm_fn=None) -> dict | None:
-    """Ders notu/PDF metninden JSON formatında özet, flashcard ve çoktan seçmeli sınav paketi üretir."""
+def sinav_paketi_uret(ders_metni: str, soru_sayisi: int = 8, kart_sayisi: int = 8, llm_fn=None, sinav_turu: str = "Genel Ders") -> dict | None:
+    """Ders notu/PDF veya doğrudan konu adından YKS/KPSS/Üniversite tarzı özet, flashcard ve quiz üretir."""
     if not ders_metni or not ders_metni.strip() or llm_fn is None:
         return None
     kisaltilmis = ders_metni.strip()[:16000]
+    konu_modu = len(kisaltilmis) < 180
+    tarz_talimat = (
+        f"Hedef sınav formatı: **{sinav_turu}** (YKS/KPSS/YDS ise ÖSYM tarzı çeldiricili, net ve öğretici sorular hazırla). "
+        + ("Kullanıcı kısa bir konu başlığı verdi — bu konunun müfredatına hakim bir uzman olarak kapsamlı 1 dakikalık özet, flashcardlar ve özgün deneme soruları üret." if konu_modu else "Verilen ders notlarına sadık kalarak sınav odaklı özet, flashcardlar ve çoktan seçmeli sorular üret.")
+    )
     sistem = (
-        "Sen uzman bir üniversite sınav koçusun. Verilen ders notlarından YALNIZCA geçerli bir JSON nesnesi üret "
-        "(başına/sonuna ```json veya açıklama koyma). Tam şema:\n"
+        "Sen uzman bir Türk sınav koçusun (YKS, KPSS, LGS, Üniversite). "
+        + tarz_talimat
+        + " YALNIZCA geçerli bir JSON nesnesi üret (başına/sonuna ```json veya açıklama koyma). Tam şema:\n"
         "{\n"
         '  "baslik": "Ders / Konu Başlığı",\n'
         '  "ozet_maddeler": ["Önemli madde 1", "Önemli madde 2", "... (6-8 madde)"],\n'
         '  "flashcardlar": [{"on": "Kavram / Soru", "arka": "Net, akılda kalıcı Türkçe cevap"}],\n'
-        '  "sorular": [{"soru": "Sınav sorusu", "secenekler": ["A) ...", "B) ...", "C) ...", "D) ..."], "dogru_index": 0, "aciklama": "Doğru cevabın kısa açıklaması"}]\n'
+        '  "sorular": [{"soru": "Sınav sorusu", "secenekler": ["A) ...", "B) ...", "C) ...", "D) ..."], "dogru_index": 0, "aciklama": "Doğru cevabın detaylı ama anlaşılır Türkçe çözümü"}]\n'
         "}\n"
         f"Tam olarak {kart_sayisi} flashcard ve {soru_sayisi} kaliteli sınav sorusu üret. Tüm metinler kusursuz Türkçe olsun."
     )
     mesajlar = [
         {"role": "system", "content": sistem},
-        {"role": "user", "content": f"DERS NOTLARI:\n{kisaltilmis}"},
+        {"role": "user", "content": f"KONU / DERS NOTLARI:\n{kisaltilmis}"},
     ]
     try:
-        ham = llm_fn(mesajlar, stream=False, max_tokens=2800)
+        ham = llm_fn(mesajlar, stream=False, max_tokens=3200)
         ham = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(ham).strip(), flags=re.IGNORECASE)
         ilk = ham.find("{")
         son = ham.rfind("}")
@@ -473,8 +480,14 @@ def fotograf_donustur_promptu_uret(pil_img: Image.Image, donusum_istegi: str, st
 # ==============================================================================
 # 6. FİREBASE SOHBET PAYLAŞMA LİNKİ (?paylas=<id>)
 # ==============================================================================
+def _yerel_paylasim_klasoru() -> Path:
+    d = Path(__file__).resolve().parent / "paylasimlar"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def sohbet_paylas(baslik: str, mesajlar: list, yazar_adi: str = "Comolokko Kullanıcısı") -> str | None:
-    """Sohbetin metin özetini Firebase/Bulut DB'ye salt-okunur kaydeder ve paylaşım ID'si döndürür."""
+    """Sohbeti veya tek yanıt/oyun kartını Firebase + yerel disk yedeğine kaydedip paylaşım ID'si döndürür."""
     temiz_mesajlar = []
     for m in mesajlar[-40:]:
         rol = m.get("role", "user")
@@ -484,7 +497,7 @@ def sohbet_paylas(baslik: str, mesajlar: list, yazar_adi: str = "Comolokko Kulla
         else:
             metin = str(icerik).strip()
         if metin:
-            temiz_mesajlar.append({"role": rol, "text": metin[:6000]})
+            temiz_mesajlar.append({"role": rol, "text": metin[:18000]})
     if not temiz_mesajlar:
         return None
     share_id = uuid.uuid4().hex[:10]
@@ -495,18 +508,40 @@ def sohbet_paylas(baslik: str, mesajlar: list, yazar_adi: str = "Comolokko Kulla
         "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
         "mesajlar": temiz_mesajlar,
     }
-    if bulut_yaz(f"paylasilan_{share_id}", paket):
-        return share_id
-    return None
+    bulut_ok = False
+    try:
+        bulut_ok = bool(bulut_yaz(f"paylasilan_{share_id}", paket))
+    except Exception:
+        bulut_ok = False
+    yerel_ok = False
+    try:
+        (_yerel_paylasim_klasoru() / f"{share_id}.json").write_text(
+            json.dumps(paket, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        yerel_ok = True
+    except Exception:
+        pass
+    return share_id if (bulut_ok or yerel_ok) else None
 
 
 def paylasilan_sohbeti_yukle(share_id: str) -> dict | None:
-    """Paylaşım ID'sinden salt-okunur sohbeti yükler."""
+    """Paylaşım ID'sinden salt-okunur sohbeti (önce Bulut DB, yoksa yerel disk) yükler."""
     if not share_id or not re.match(r"^[a-f0-9]{8,16}$", share_id):
         return None
-    veri = bulut_oku(f"paylasilan_{share_id}")
-    if isinstance(veri, dict) and veri.get("mesajlar"):
-        return veri
+    try:
+        veri = bulut_oku(f"paylasilan_{share_id}")
+        if isinstance(veri, dict) and veri.get("mesajlar"):
+            return veri
+    except Exception:
+        pass
+    try:
+        yp = _yerel_paylasim_klasoru() / f"{share_id}.json"
+        if yp.exists():
+            veri = json.loads(yp.read_text(encoding="utf-8"))
+            if isinstance(veri, dict) and veri.get("mesajlar"):
+                return veri
+    except Exception:
+        pass
     return None
 
 
