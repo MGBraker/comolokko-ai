@@ -126,7 +126,8 @@ def _gorev_basligi_temizle(ham_metin: str) -> str:
     s = re.sub(r"\s+", " ", s).strip(" -.:'")
     if not s:
         return "Zamanlanmış Hatırlatma"
-    return s[0].upper() + s[1:]
+    ilk_h = "İ" if s[0] == "i" else ("I" if s[0] == "ı" else s[0].upper())
+    return ilk_h + s[1:]
 
 
 def hatirlatici_istegi_coz(metin: str, simdi: datetime | None = None) -> dict | None:

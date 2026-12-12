@@ -636,8 +636,8 @@ def hafiza_otomatik_tara(uid: str, kok_klasor: Path, kullanici_mesaji: str) -> s
     # 1B. Hitap / Lakap tercihi ("bana kralım de", "bundan sonra bana patron diye hitap et", "hitabın cano olsun", "call me boss")
     if not iptal_es:
         hitap_desenleri = [
-            r"\b(?:bundan\s+sonra\s+|artık\s+|her\s+zaman\s+|lütfen\s+)?bana\s+[\"']?([A-ZÇĞİÖŞÜa-zçğıöşü0-9\s\-]{2,28}?)[\"']?\s+diye\s+(?:hitap\s+et|seslen|çağır)(?:\s+lütfen|\s+olur\s+mu|\s+tamam\s+mı)?(?:$|[\s,!.?;:])",
-            r"\b(?:bundan\s+sonra\s+|artık\s+|her\s+zaman\s+|lütfen\s+)?bana\s+[\"']?([A-ZÇĞİÖŞÜa-zçğıöşü0-9\s\-]{2,26}?)[\"']?\s+de(?:$|[\s,!.?;:]|\s+(?:lütfen|tamam|olur|anlaştık))",
+            r"\b(?:bundan\s+sonra\s+|artık\s+|her\s+zaman\s+|lütfen\s+)?bana\s+(?:bundan\s+sonra\s+|artık\s+|her\s+zaman\s+|lütfen\s+)?[\"']?([A-ZÇĞİÖŞÜa-zçğıöşü0-9\s\-]{2,28}?)[\"']?\s+diye\s+(?:hitap\s+et|seslen|çağır)(?:\s+lütfen|\s+olur\s+mu|\s+tamam\s+mı)?(?:$|[\s,!.?;:])",
+            r"\b(?:bundan\s+sonra\s+|artık\s+|her\s+zaman\s+|lütfen\s+)?bana\s+(?:bundan\s+sonra\s+|artık\s+|her\s+zaman\s+|lütfen\s+)?[\"']?([A-ZÇĞİÖŞÜa-zçğıöşü0-9\s\-]{2,26}?)[\"']?\s+de(?:$|[\s,!.?;:]|\s+(?:lütfen|tamam|olur|anlaştık))",
             r"\b(?:bana\s+)?hitabın\s+[\"']?([A-ZÇĞİÖŞÜa-zçğıöşü0-9\s\-]{2,26}?)[\"']?\s+olsun\b",
             r"\b(?:always\s+)?(?:call\s+me|address\s+me\s+as)\s+[\"']?([A-Za-z0-9\s\-]{2,26}?)[\"']?(?:$|[,!.?;])",
         ]
