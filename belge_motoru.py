@@ -199,6 +199,9 @@ def _tr_ascii_yedek(metin: str) -> str:
 # ==============================================================================
 # 1. MODERN TÜRKÇE PDF ÜRETİCİ (CV, Rapor, Ders Notu, Herhangi Bir Sohbet Yanıtı)
 # ==============================================================================
+from functools import lru_cache as _lru_cache
+
+@_lru_cache(maxsize=64)
 def markdown_to_pdf_bytes(baslik: str, icerik_md: str, alt_bilgi: str = "Comolokko AI") -> bytes:
     """Markdown veya düz Türkçe metni şık, profesyonel ve tam Türkçe Unicode PDF'e dönüştürür."""
     from fpdf import FPDF

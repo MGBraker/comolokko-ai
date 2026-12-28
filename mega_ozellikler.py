@@ -989,7 +989,7 @@ HAZIR_KARAKTERLER = [
 
 def karakterleri_yukle(uid: str, kok_klasor: Path) -> list[dict]:
     ozel = []
-    if uid and uid != "local_owner":
+    if uid and uid != "local_owner" and not str(uid).startswith("guest_"):
         b = bulut_oku(f"karakterler_{uid}")
         if isinstance(b, list):
             ozel = b

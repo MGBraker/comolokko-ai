@@ -1617,12 +1617,7 @@ def turkce_dilbilgisi_ve_tekrar_temizle(metin: str) -> str:
         if p.startswith("```") and p.endswith("```"):
             temiz_parcalar.append(p)
         else:
-            # Yan yana yazılmış numaralı maddeleri (örn: "... ekleyin. 2. Limon..." veya ": 1. Adım") otomatik alt alta (\n) indir
-            p = re.sub(r"(?<=[.!?:])\s+(\d+[\.\)]\s+)", r"\n\n\1", p)
-            p = re.sub(r"(?<=[.!?:])\s+(-\s+\*\*)", r"\n\1", p)
-            p = re.sub(r"(?<=[.!?:])\s+(•\s+)", r"\n\1", p)
-
-            # Satır satır işle ki mevcut alt alta (\n) yapı ASLA bozulmasın!
+            # Satır satır işle ki mevcut alt alta (\n) yapı ve Markdown tabloları (|...|) ASLA bozulmasın!
             satirlar = p.split("\n")
             yeni_satirlar = []
             gorulen_satirlar = set()
@@ -1633,6 +1628,11 @@ def turkce_dilbilgisi_ve_tekrar_temizle(metin: str) -> str:
                     yeni_satirlar.append("")
                     continue
 
+                # Markdown tablo satırlarına (| ... |) ve ayırıcılarına (|---|) ASLA dokunma!
+                if s_str.startswith("|") or set(s_str.replace(" ", "")) <= {"|", "-", ":"}:
+                    yeni_satirlar.append(satir)
+                    continue
+
                 # Satır içi cümle tekrarlarını temizle (sadece yatay boşlukla böl, \n bozma)
                 cumleler = re.split(r"(?<=[.!?])[ \t]+", s_str)
                 gorulen_c = set()
@@ -1641,14 +1641,14 @@ def turkce_dilbilgisi_ve_tekrar_temizle(metin: str) -> str:
                     c_norm = c.strip().lower()
                     if not c_norm:
                         continue
-                    if c_norm in gorulen_c and len(c_norm) > 12:
+                    if c_norm in gorulen_c and len(c_norm) > 22:
                         continue
                     gorulen_c.add(c_norm)
                     temiz_c.append(c)
                 satir_birlesik = " ".join(temiz_c)
 
                 s_norm = satir_birlesik.lower()
-                if s_norm in gorulen_satirlar and len(s_norm) > 18:
+                if s_norm in gorulen_satirlar and len(s_norm) > 28 and not s_str.startswith("#"):
                     continue
                 gorulen_satirlar.add(s_norm)
                 yeni_satirlar.append(satir_birlesik)
@@ -1668,7 +1668,6 @@ def turkce_dilbilgisi_ve_tekrar_temizle(metin: str) -> str:
                 (r"\bkanka dostum\b", "dostum"),
                 (r"\b2'dirse\b", "2 ise"),
                 (r"\b2'e\b", "2'ye"),
-                (r"\bgiderir\b", "gider"),
                 (r"\bseni moral ederim\b", "moralini yerine getiririm"),
                 (r"\b[Mm]oralomuz\w*\b", "moralin"),
             ]

@@ -2010,9 +2010,11 @@ def bulut_turbo_chat(
                     "max_tokens": min(max(int(max_tokens), 512), 65536),
                     "stream": bool(stream),
                 }
-                if g_model in ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"):
+                if g_model == "gemini-3.5-flash-lite":
+                    g_body["reasoning_effort"] = "medium" if derin_dusunme else "minimal"
+                elif g_model in ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"):
                     g_body["reasoning_effort"] = "high" if derin_dusunme else "low"
-                req_timeout = (8, 60) if (gorseller_b64 or derin_dusunme) else (5, 25)
+                req_timeout = (8, 75) if (gorseller_b64 or derin_dusunme) else (6, 65)
                 r = _http_sess.post(
                     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
                     json=g_body,
@@ -2048,10 +2050,46 @@ def bulut_turbo_chat(
                                 pass
                         if ilk_delta:
                             def _gemini_canli_akis(ilk=ilk_delta, it=satir_iter, resp_obj=r, not_basi=harici_uyari_notu):
+                                # Gemma 4 / Gemini akışında <thought>...</thought> iç düşüncelerini canlı süz!
+                                ic_dusunce = False
+                                tampon = ""
+
+                                def _suz(parca: str):
+                                    nonlocal ic_dusunce, tampon
+                                    tampon += parca
+                                    cikti = []
+                                    while tampon:
+                                        if ic_dusunce:
+                                            bit = tampon.find("</thought>")
+                                            if bit == -1:
+                                                tampon = tampon[-12:] if len(tampon) > 12 else tampon
+                                                break
+                                            tampon = tampon[bit + 10:]
+                                            ic_dusunce = False
+                                        else:
+                                            bas = tampon.find("<thought>")
+                                            if bas != -1:
+                                                if bas > 0:
+                                                    cikti.append(tampon[:bas])
+                                                tampon = tampon[bas + 9:]
+                                                ic_dusunce = True
+                                            elif "<" in tampon and len(tampon) - tampon.rfind("<") < 10:
+                                                idx_lt = tampon.rfind("<")
+                                                if idx_lt > 0:
+                                                    cikti.append(tampon[:idx_lt])
+                                                    tampon = tampon[idx_lt:]
+                                                break
+                                            else:
+                                                cikti.append(tampon)
+                                                tampon = ""
+                                    return "".join(cikti)
+
                                 try:
                                     if not_basi:
                                         yield not_basi
-                                    yield ilk
+                                    p0 = _suz(ilk)
+                                    if p0:
+                                        yield p0
                                     for raw_bytes in it:
                                         if not raw_bytes:
                                             continue
@@ -2065,9 +2103,13 @@ def bulut_turbo_chat(
                                             chunk_j = json.loads(d_str)
                                             delta = chunk_j.get("choices", [{}])[0].get("delta", {}).get("content", "")
                                             if delta:
-                                                yield delta
+                                                temiz_d = _suz(delta)
+                                                if temiz_d:
+                                                    yield temiz_d
                                         except Exception:
                                             pass
+                                    if not ic_dusunce and tampon:
+                                        yield tampon
                                 finally:
                                     resp_obj.close()
                             return _gemini_canli_akis()
@@ -4957,7 +4999,10 @@ def _canli_hatirlatici_denetle():
         pass
 
 
-_canli_hatirlatici_denetle()
+_tum_h_bas = hatirlaticilari_yukle(aktif_kullanici["uid"], kullanici_yollari["kok"])
+_aktif_h_say = sum(1 for _g in _tum_h_bas if _g.get("durum") == "aktif")
+if _aktif_h_say > 0 or any(_g.get("durum") == "tetiklendi" for _g in _tum_h_bas):
+    _canli_hatirlatici_denetle()
 
 # ==============================================================================
 # 6.8 ÜST HUB GEZİNME ÇUBUĞU (TEK SATIR SADE GEÇİŞ + KATEGORİLİ ARAÇ VİTRİNİ)
@@ -4973,7 +5018,6 @@ _STUDYO_LIST = [
     ("SinavKocu", f"📚 {t('sinav', aktif_dil)} Koçu (YKS/KPSS)"),
     ("DerinArastirma", f"🔬 {t('arastir', aktif_dil)}"),
 ]
-_aktif_h_say = sum(1 for _g in hatirlaticilari_yukle(aktif_kullanici["uid"], kullanici_yollari["kok"]) if _g.get("durum") == "aktif")
 _KESFET_LIST = [
     ("Sablonlar", "🧩 Kariyer & Hazır Şablonlar"),
     ("Hatirlatici", f"⏰ Görevler & Hatırlatıcı ({_aktif_h_say})" if _aktif_h_say else "⏰ Görevler & Hatırlatıcı"),
@@ -5697,11 +5741,13 @@ if st.session_state.aktif_ekran == "CanliSes":
                 st.session_state.pop("canli_ses_token", None)
                 st.rerun()
         else:
+            _ses_list = list(SES_PROFILLERI.keys())
+            _cur_ses = st.session_state.get("canli_ses_profili", "Aoede")
             ses_sec = st.selectbox(
                 "Ses Profili",
-                options=list(SES_PROFILLERI.keys()),
+                options=_ses_list,
                 format_func=lambda k: SES_PROFILLERI[k],
-                index=list(SES_PROFILLERI.keys()).index(st.session_state.get("canli_ses_profili", "Aoede")),
+                index=_ses_list.index(_cur_ses) if _cur_ses in _ses_list else 0,
                 label_visibility="collapsed",
                 key="sel_canli_ses_profili",
             )
@@ -7908,8 +7954,24 @@ if st.session_state.aktif_ekran == "HataPaneli":
                     "Kategori",
                     ["Sohbet / Yanıt Kalitesi", "Görsel & Video Üretimi", "Belge (PDF/Word/PPTX)", "Giriş & Oturum", "Arayüz / Görünüm", "Yeni Özellik Önerisi"],
                 )
-                h_soru = st.text_input("Hangi soruyu / komutu denedin? (İsteğe bağlı)", value=st.session_state.pop("rapor_on_soru", ""))
-                h_yanit = st.text_area("Hatalı yapay zeka yanıtı (İsteğe bağlı)", value=st.session_state.pop("rapor_on_yanit", ""), height=80)
+                _on_soru = st.session_state.pop("rapor_on_soru", "")
+                _on_yanit = st.session_state.pop("rapor_on_yanit", "")
+                if not _on_soru and not _on_yanit:
+                    try:
+                        _son_s = (st.session_state.get("sohbetler") or {}).get(st.session_state.get("aktif_sohbet_id", ""), {})
+                        _msjlar = _son_s.get("mesajlar") or []
+                        for _rm in reversed(_msjlar):
+                            _rt = "\n".join(p.get("text", "") for p in _rm["content"] if isinstance(p, dict) and p.get("type") == "text") if isinstance(_rm.get("content"), list) else str(_rm.get("content", ""))
+                            if not _on_yanit and _rm.get("role") == "assistant" and _rt.strip():
+                                _on_yanit = _rt.strip()[:1200]
+                            elif not _on_soru and _rm.get("role") == "user" and _rt.strip():
+                                _on_soru = _rt.strip()[:400]
+                            if _on_soru and _on_yanit:
+                                break
+                    except Exception:
+                        pass
+                h_soru = st.text_input("Hangi soruyu / komutu denedin? (İsteğe bağlı)", value=_on_soru)
+                h_yanit = st.text_area("Hatalı yapay zeka yanıtı (İsteğe bağlı)", value=_on_yanit, height=80)
                 h_aciklama = st.text_area("Ne oldu? Kısaca anlat *", height=100, placeholder="Örn: PDF oluştur dedim ama dosya vermedi / Görsel bozuk çıktı...")
                 h_gonder = st.form_submit_button("Hata Raporunu Gönder", type="primary", use_container_width=True)
             if h_gonder:
@@ -8332,6 +8394,12 @@ if st.session_state.aktif_ekran == "Egitim":
 # ==============================================================================
 # 9. EKRAN 3: ANA SOHBET EKRANI (CLAUDE / ANTIGRAVITY WORKSPACE)
 # ==============================================================================
+if not st.session_state.get("sohbetler"):
+    _y_id = str(uuid.uuid4())
+    st.session_state.sohbetler = {_y_id: {"baslik": "Yeni Sohbet", "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"), "mesajlar": [], "sabit": False, "klasor": "Genel"}}
+    st.session_state.aktif_sohbet_id = _y_id
+elif st.session_state.get("aktif_sohbet_id") not in st.session_state.sohbetler:
+    st.session_state.aktif_sohbet_id = next(iter(st.session_state.sohbetler.keys()))
 aktif_sohbet = st.session_state.sohbetler[st.session_state.aktif_sohbet_id]
 if not isinstance(aktif_sohbet.get("mesajlar"), list):
     aktif_sohbet["mesajlar"] = []
@@ -8447,10 +8515,12 @@ if len(aktif_sohbet["mesajlar"]) > 0:
                 help="0.0 = Kesin ve tutarlı (kod/matematik), 0.8+ = Daha yaratıcı ve özgün",
             )
             st.session_state["ozel_sicaklik"] = _y_temp
+            _uzun_opts = ["Dengeli (Varsayılan)", "Kısa & Net (2-4 cümle)", "Detaylı & Akademik"]
+            _cur_uzun = st.session_state.get("yanit_uzunluk_modu", "Dengeli (Varsayılan)")
             _y_uzun = st.selectbox(
                 "🎯 Yanıt Uzunluğu & Tonu",
-                options=["Dengeli (Varsayılan)", "Kısa & Net (2-4 cümle)", "Detaylı & Akademik"],
-                index=["Dengeli (Varsayılan)", "Kısa & Net (2-4 cümle)", "Detaylı & Akademik"].index(st.session_state.get("yanit_uzunluk_modu", "Dengeli (Varsayılan)")),
+                options=_uzun_opts,
+                index=_uzun_opts.index(_cur_uzun) if _cur_uzun in _uzun_opts else 0,
                 key="pop_uzunluk_sec",
             )
             st.session_state["yanit_uzunluk_modu"] = _y_uzun
@@ -8503,43 +8573,221 @@ if len(aktif_sohbet["mesajlar"]) > 0:
         st.caption(f"📂 **Aktif Bilgi Bankası (RAG):** `{st.session_state['aktif_rag_proje']}` — Yanıtlar yüklediğin belgelerden kaynak gösterilerek üretiliyor.")
     st.markdown("<hr style='border:none; border-top:1px solid rgba(255,255,255,0.06); margin: 8px 0 18px 0;'>", unsafe_allow_html=True)
 
-# Karşılama Ekranı (Sohbet Boşsa — Sade, Ferah ve Seçili Dilde Kişiselleştirilmiş Claude Hero)
+# Karşılama Ekranı (Sohbet Boşsa — İlk mesaj gönderildiği an hero_slot.empty() ile anında kaybolur, sıfır zıplama!)
+hero_slot = st.empty()
 if len(aktif_sohbet["mesajlar"]) == 0:
-    _yerel_hero = yerel_hero_onerileri(aktif_dil, aktif_kullanici.get("ad", ""), datetime.now().hour, st.session_state.get("oneri_tohumu", 0))
-    _mod_map_dil = {"Sohbet": t("mod_sohbet", aktif_dil), "Spark": t("mod_spark", aktif_dil), "Öğrenci": t("mod_ogrenci", aktif_dil), "Kodlayıcı": t("mod_kod", aktif_dil)}
-    _aktif_mod_ad = _mod_map_dil.get(st.session_state.sohbet_modu, st.session_state.sohbet_modu)
-    if _yerel_hero:
-        hero_baslik_goster = _yerel_hero["hero_baslik"]
-        hero_alt_goster = f"{_aktif_mod_ad} {t('mod_eki', aktif_dil)} • {_yerel_hero['hero_alt']}"
-        kartlar = _yerel_hero["sohbet_kartlari"]
-    else:
-        hero_baslik_goster = kisisel_oneri["hero_baslik"]
-        baskin_ozet = " • ".join(kisisel_oneri.get("baskin_ilgiler", ["Sohbet", "Stüdyo"]))
-        hero_alt_goster = f"{_aktif_mod_ad} {t('mod_eki', aktif_dil)} • {baskin_ozet}"
-        kartlar = kisisel_oneri["sohbet_kartlari"]
-    st.markdown(
-        f"""
-        <div class="claude-hero" style="margin-top:44px;margin-bottom:28px;text-align:center;">
-            <h1 class="claude-hero-title" style="margin-bottom:8px;">{html.escape(hero_baslik_goster)}</h1>
-            <p style="color:#8b8982;font-size:0.86rem;margin:0 auto;max-width:520px;text-align:center;">
-                {html.escape(hero_alt_goster)}
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-    h1, h2 = st.columns(2)
-    for k_idx, kart in enumerate(kartlar[:4]):
-        hedef_col = h1 if k_idx % 2 == 0 else h2
-        with hedef_col:
-            if st.button(kart["baslik"], icon=kart["ikon"], use_container_width=True, key=f"hero_kart_{k_idx}_{st.session_state.oneri_tohumu}_{aktif_dil}"):
-                st.session_state["hizli_girdi"] = kart["prompt"]
+    with hero_slot.container():
+        _yerel_hero = yerel_hero_onerileri(aktif_dil, aktif_kullanici.get("ad", ""), datetime.now().hour, st.session_state.get("oneri_tohumu", 0))
+        _mod_map_dil = {"Sohbet": t("mod_sohbet", aktif_dil), "Spark": t("mod_spark", aktif_dil), "Öğrenci": t("mod_ogrenci", aktif_dil), "Kodlayıcı": t("mod_kod", aktif_dil)}
+        _aktif_mod_ad = _mod_map_dil.get(st.session_state.sohbet_modu, st.session_state.sohbet_modu)
+        if _yerel_hero:
+            hero_baslik_goster = _yerel_hero["hero_baslik"]
+            hero_alt_goster = f"{_aktif_mod_ad} {t('mod_eki', aktif_dil)} • {_yerel_hero['hero_alt']}"
+            kartlar = _yerel_hero["sohbet_kartlari"]
+        else:
+            hero_baslik_goster = kisisel_oneri["hero_baslik"]
+            baskin_ozet = " • ".join(kisisel_oneri.get("baskin_ilgiler", ["Sohbet", "Stüdyo"]))
+            hero_alt_goster = f"{_aktif_mod_ad} {t('mod_eki', aktif_dil)} • {baskin_ozet}"
+            kartlar = kisisel_oneri["sohbet_kartlari"]
+        st.markdown(
+            f"""
+            <div class="claude-hero" style="margin-top:44px;margin-bottom:28px;text-align:center;">
+                <h1 class="claude-hero-title" style="margin-bottom:8px;">{html.escape(hero_baslik_goster)}</h1>
+                <p style="color:#8b8982;font-size:0.86rem;margin:0 auto;max-width:520px;text-align:center;">
+                    {html.escape(hero_alt_goster)}
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+        h1, h2 = st.columns(2)
+        for k_idx, kart in enumerate(kartlar[:4]):
+            hedef_col = h1 if k_idx % 2 == 0 else h2
+            with hedef_col:
+                if st.button(kart["baslik"], icon=kart["ikon"], use_container_width=True, key=f"hero_kart_{k_idx}_{st.session_state.oneri_tohumu}_{aktif_dil}"):
+                    st.session_state["hizli_girdi"] = kart["prompt"]
+                    st.rerun()
+        _, c_yen, _ = st.columns([2.6, 1.1, 2.6])
+        with c_yen:
+            if st.button(t("yenile", aktif_dil), icon=":material/refresh:", type="tertiary", use_container_width=True, key="btn_hero_yenile"):
+                st.session_state.oneri_tohumu = st.session_state.get("oneri_tohumu", 0) + 1
                 st.rerun()
-    _, c_yen, _ = st.columns([2.6, 1.1, 2.6])
-    with c_yen:
-        if st.button(t("yenile", aktif_dil), icon=":material/refresh:", type="tertiary", use_container_width=True, key="btn_hero_yenile"):
-            st.session_state.oneri_tohumu = st.session_state.get("oneri_tohumu", 0) + 1
+
+def _asistan_mesaj_alt_bar_ciz(idx: int, m: dict, mesaj_metni: str):
+    """Asistan mesajının altındaki telemetri, kaynak rozetleri ve aksiyon butonlarını (hem geçmişte hem akış bitiminde rerun'sız) çizer."""
+    if m.get("adimlar"):
+        with st.expander(f"İşlem Telemetrisi ({m.get('sure', 'Anlık')})", icon=":material/monitoring:", expanded=False):
+            for adim in m["adimlar"]:
+                st.caption(adim)
+
+    _fiyat_aday = yanittan_en_ucuz_urun_cikar(
+        mesaj_metni,
+        sorgu=(
+            (" ".join(p.get("text", "") for p in aktif_sohbet["mesajlar"][idx - 1].get("content", []) if isinstance(p, dict) and p.get("type") == "text")
+             if isinstance(aktif_sohbet["mesajlar"][idx - 1].get("content", ""), list)
+             else str(aktif_sohbet["mesajlar"][idx - 1].get("content", "")))
+            if idx > 0 and idx - 1 < len(aktif_sohbet["mesajlar"]) else ""
+        ),
+    ) if ("TL" in mesaj_metni or "₺" in mesaj_metni) else None
+
+    if _fiyat_aday:
+        b_col1, b_col2, b_col3, b_col_p, b_col_ft, b_col4, b_col5 = st.columns([1.4, 1.0, 0.9, 1.0, 1.35, 1.25, 1.5])
+    else:
+        b_col1, b_col2, b_col3, b_col_p, b_col4, b_col5 = st.columns([1.6, 1.1, 1.0, 1.15, 1.35, 1.8])
+        b_col_ft = None
+    with b_col1:
+        if st.button(t("sesli_oku", aktif_dil), icon=":material/volume_up:", key=f"tts_{idx}"):
+            tts_cache = st.session_state.setdefault("tts_audio_cache", {})
+            cache_key = f"v2_{st.session_state.aktif_sohbet_id}_{idx}_{aktif_dil}"
+            if cache_key not in tts_cache:
+                with st.spinner("Gemini TTS..."):
+                    wav_bytes = gemini_dogal_ses_uret(mesaj_metni, dil=aktif_dil)
+                if wav_bytes:
+                    tts_cache[cache_key] = wav_bytes
+            if cache_key in tts_cache:
+                st.session_state["aktif_tts_oynat"] = cache_key
+                canli_log_ekle("🗣️", f"Gemini TTS ({aktif_dil_bilgi['ad']})")
+            else:
+                temiz_ses_metni = re.sub(r"[#*`_~>\[\]\(\)]", "", mesaj_metni)[:900]
+                js_metin = json.dumps(temiz_ses_metni, ensure_ascii=False)
+                js_stt = json.dumps(aktif_dil_bilgi["stt_kod"])
+                components.html(
+                    f"""
+                    <script>
+                        if ('speechSynthesis' in window.parent) {{
+                            window.parent.speechSynthesis.cancel();
+                            const u = new SpeechSynthesisUtterance({js_metin});
+                            u.lang = {js_stt};
+                            u.rate = 1.05;
+                            window.parent.speechSynthesis.speak(u);
+                        }}
+                    </script>
+                    """,
+                    height=0
+                )
+                canli_log_ekle("✦", "Tarayıcı sesiyle okunuyor")
+    with b_col2:
+        if st.button(t("kaydet", aktif_dil), icon=":material/bookmark_add:", key=f"fav_{idx}"):
+            ozet_baslik = mesaj_metni.strip().split("\n")[0][:45] or "Kayıtlı Yanıt"
+            kitapliga_ekle(ozet_baslik, mesaj_metni, st.session_state.sohbet_modu)
+            canli_log_ekle("✦", "Kitaplığa eklendi", ozet_baslik)
+            st.toast("Yanıt Kitaplığa kaydedildi!")
+    with b_col3:
+        try:
+            _pdf_konu = aktif_sohbet.get("baslik", "Comolokko Yanıtı")
+            if idx > 0 and idx - 1 < len(aktif_sohbet["mesajlar"]):
+                _pm = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
+                _pm_txt = " ".join(p.get("text", "") for p in _pm if p.get("type") == "text") if isinstance(_pm, list) else str(_pm)
+                if _pm_txt.strip():
+                    _pdf_konu = _pm_txt.strip()[:80]
+            pdf_raw = markdown_to_pdf_bytes(aktif_sohbet.get("baslik", "Comolokko Yanıtı"), mesaj_metni)
+            st.download_button(
+                "PDF",
+                icon=":material/picture_as_pdf:",
+                data=pdf_raw,
+                file_name=akilli_dosya_adi(_pdf_konu, "pdf", varsayilan=f"yanit_{idx}"),
+                mime="application/pdf",
+                key=f"pdf_exp_{idx}",
+            )
+        except Exception:
+            pass
+    with b_col_p:
+        if st.button("Paylaş", icon=":material/share:", key=f"shr_msg_{idx}"):
+            _tek_mesajlar = []
+            if idx > 0 and idx - 1 < len(aktif_sohbet["mesajlar"]):
+                _tek_mesajlar.append(aktif_sohbet["mesajlar"][idx - 1])
+            _tek_mesajlar.append(m)
+            _sid_m = sohbet_paylas(
+                aktif_sohbet.get("baslik", "Comolokko Yanıtı"),
+                _tek_mesajlar,
+                yazar_adi=aktif_kullanici.get("ad", "Comolokko Kullanıcısı"),
+            )
+            if _sid_m:
+                _kok_url = "http://localhost:8501" if yerel_ortamda_mi() else "https://comolokko-ai.streamlit.app"
+                st.session_state["son_paylasim_linki"] = f"{_kok_url}/?paylas={_sid_m}"
+                st.toast("🔗 Tek yanıt / oyun paylaşım linki hazır!")
+                st.rerun()
+    if b_col_ft is not None and _fiyat_aday:
+        with b_col_ft:
+            if st.button("Takibe Al", icon=":material/sell:", key=f"ft_add_msg_{idx}"):
+                fiyat_takip_ekle(
+                    aktif_kullanici["uid"],
+                    kullanici_yollari["kok"],
+                    _fiyat_aday["urun_adi"],
+                    _fiyat_aday["fiyat"],
+                    satici="Sohbet Fiyat Tablosu",
+                    sorgu=_fiyat_aday["sorgu"],
+                )
+                st.toast(f"🏷️ '{_fiyat_aday['urun_adi']}' fiyat takibine eklendi! (Keşfet → Fiyat Takip)")
+    with b_col4:
+        if st.button(t("sorun_bildir", aktif_dil), icon=":material/flag:", key=f"rep_msg_{idx}"):
+            onceki_soru = ""
+            if idx > 0 and idx - 1 < len(aktif_sohbet["mesajlar"]):
+                pm = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
+                onceki_soru = "\n".join(p.get("text", "") for p in pm if p.get("type") == "text") if isinstance(pm, list) else str(pm)
+            st.session_state["rapor_on_soru"] = onceki_soru[:400]
+            st.session_state["rapor_on_yanit"] = mesaj_metni[:1200]
+            st.session_state.aktif_ekran = "HataPaneli"
             st.rerun()
+    with b_col5:
+        _act_sub1, _act_sub2 = st.columns([1.3, 0.7])
+        with _act_sub1:
+            if idx == len(aktif_sohbet["mesajlar"]) - 1 and idx > 0:
+                if st.button(t("yeniden_uret", aktif_dil), icon=":material/refresh:", key=f"regen_{idx}"):
+                    prev_m = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
+                    son_soru_t = "\n".join(p.get("text", "") for p in prev_m if p.get("type") == "text") if isinstance(prev_m, list) else str(prev_m)
+                    if son_soru_t.strip():
+                        aktif_sohbet["mesajlar"] = aktif_sohbet["mesajlar"][: idx - 1]
+                        sohbetleri_kaydet()
+                        st.session_state["hizli_girdi"] = son_soru_t.strip()
+                        st.rerun()
+        with _act_sub2:
+            with st.popover("⋯", help="Dallandır, yıldızla, kopyala veya sil"):
+                _kel_s = len(mesaj_metni.split())
+                _oku_dk = max(1, round(_kel_s / 190))
+                st.caption(f"📊 {_kel_s} kelime • ~{_oku_dk} dk okuma")
+                _yildizli = bool(m.get("yildizli"))
+                if st.button("⭐ Yıldızı Kaldır" if _yildizli else "⭐ Önemli İşaretle", key=f"star_msg_{idx}", use_container_width=True):
+                    m["yildizli"] = not _yildizli
+                    sohbetleri_kaydet()
+                    st.toast("⭐ Mesaj işaretlendi!" if m["yildizli"] else "İşaret kaldırıldı.")
+                    st.rerun()
+                if st.button("🌿 Buradan Dallandır (Yeni Dal)", key=f"br_msg_{idx}", use_container_width=True):
+                    yeni_dal_id = str(uuid.uuid4())
+                    st.session_state.sohbetler[yeni_dal_id] = {
+                        "baslik": f"🌿 {aktif_sohbet.get('baslik', 'Sohbet')[:32]}",
+                        "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
+                        "mesajlar": json.loads(json.dumps(aktif_sohbet["mesajlar"][: idx + 1])),
+                        "klasor": aktif_sohbet.get("klasor", "Genel"),
+                        "sabit": False,
+                    }
+                    st.session_state.aktif_sohbet_id = yeni_dal_id
+                    sohbetleri_kaydet()
+                    st.toast("🌿 Bu mesajdan yeni bir sohbet dalı açıldı!")
+                    st.rerun()
+                if st.button("🗑️ Bu Turu Sil", key=f"del_turn_{idx}", use_container_width=True):
+                    sil_bas = idx - 1 if (idx > 0 and aktif_sohbet["mesajlar"][idx - 1].get("role") == "user") else idx
+                    del aktif_sohbet["mesajlar"][sil_bas : idx + 1]
+                    sohbetleri_kaydet()
+                    st.toast("🗑️ Mesaj turu sohbetten temizlendi!")
+                    st.rerun()
+                with st.expander("📋 Ham Markdown Kopyala", expanded=False):
+                    st.code(mesaj_metni.strip(), language="markdown")
+    if m.get("yildizli"):
+        st.caption("⭐ Önemli olarak işaretlendi")
+    if m.get("kaynaklar"):
+        _k_pills = "".join(
+            f"<span style='display:inline-block;margin:2px 6px 2px 0;padding:3px 9px;border-radius:99px;"
+            f"background:rgba(217,119,87,0.12);border:1px solid rgba(217,119,87,0.32);color:#f3b59f;font-size:0.75rem;'>"
+            f"[{ki + 1}] {html.escape(str(kn)[:58])}</span>"
+            for ki, kn in enumerate(m["kaynaklar"][:6])
+        )
+        st.markdown(f"<div style='margin:4px 0 8px 0;'>{_k_pills}</div>", unsafe_allow_html=True)
+
+    aktif_ck = f"v2_{st.session_state.aktif_sohbet_id}_{idx}_{aktif_dil}"
+    if st.session_state.get("aktif_tts_oynat") == aktif_ck and aktif_ck in st.session_state.get("tts_audio_cache", {}):
+        st.audio(st.session_state["tts_audio_cache"][aktif_ck], format="audio/wav", autoplay=True)
+
 
 # Mevcut Mesajları Ekrana Çiz (Canvas sürümlerini tek güncel pencerede topla, dev HTML kod duvarını gizle!)
 canvas_surumleri = []
@@ -8694,178 +8942,7 @@ for idx, m in enumerate(aktif_sohbet["mesajlar"]):
                         with st.expander("</> HTML Kodunu Gör (İsteğe Bağlı)", expanded=False):
                             st.code(secili_kod, language="html")
 
-            if m.get("adimlar"):
-                with st.expander(f"İşlem Telemetrisi ({m.get('sure', 'Anlık')})", icon=":material/monitoring:", expanded=False):
-                    for adim in m["adimlar"]:
-                        st.caption(adim)
-
-            _fiyat_aday = yanittan_en_ucuz_urun_cikar(
-                mesaj_metni,
-                sorgu=(
-                    (" ".join(p.get("text", "") for p in aktif_sohbet["mesajlar"][idx - 1].get("content", []) if isinstance(p, dict) and p.get("type") == "text")
-                     if isinstance(aktif_sohbet["mesajlar"][idx - 1].get("content", ""), list)
-                     else str(aktif_sohbet["mesajlar"][idx - 1].get("content", "")))
-                    if idx > 0 else ""
-                ),
-            ) if ("TL" in mesaj_metni or "₺" in mesaj_metni) else None
-
-            if _fiyat_aday:
-                b_col1, b_col2, b_col3, b_col_p, b_col_ft, b_col4, b_col5 = st.columns([1.4, 1.0, 0.9, 1.0, 1.35, 1.25, 1.5])
-            else:
-                b_col1, b_col2, b_col3, b_col_p, b_col4, b_col5 = st.columns([1.6, 1.1, 1.0, 1.15, 1.35, 1.8])
-                b_col_ft = None
-            with b_col1:
-                if st.button(t("sesli_oku", aktif_dil), icon=":material/volume_up:", key=f"tts_{idx}"):
-                    tts_cache = st.session_state.setdefault("tts_audio_cache", {})
-                    cache_key = f"v2_{st.session_state.aktif_sohbet_id}_{idx}_{aktif_dil}"
-                    if cache_key not in tts_cache:
-                        with st.spinner("Gemini TTS..."):
-                            wav_bytes = gemini_dogal_ses_uret(mesaj_metni, dil=aktif_dil)
-                        if wav_bytes:
-                            tts_cache[cache_key] = wav_bytes
-                    if cache_key in tts_cache:
-                        st.session_state["aktif_tts_oynat"] = cache_key
-                        canli_log_ekle("🗣️", f"Gemini TTS ({aktif_dil_bilgi['ad']})")
-                    else:
-                        temiz_ses_metni = re.sub(r"[#*`_~>\[\]\(\)]", "", mesaj_metni)[:900]
-                        js_metin = json.dumps(temiz_ses_metni, ensure_ascii=False)
-                        js_stt = json.dumps(aktif_dil_bilgi["stt_kod"])
-                        components.html(
-                            f"""
-                            <script>
-                                if ('speechSynthesis' in window.parent) {{
-                                    window.parent.speechSynthesis.cancel();
-                                    const u = new SpeechSynthesisUtterance({js_metin});
-                                    u.lang = {js_stt};
-                                    u.rate = 1.05;
-                                    window.parent.speechSynthesis.speak(u);
-                                }}
-                            </script>
-                            """,
-                            height=0
-                        )
-                        canli_log_ekle("✦", "Tarayıcı sesiyle okunuyor")
-            with b_col2:
-                if st.button(t("kaydet", aktif_dil), icon=":material/bookmark_add:", key=f"fav_{idx}"):
-                    ozet_baslik = mesaj_metni.strip().split("\n")[0][:45] or "Kayıtlı Yanıt"
-                    kitapliga_ekle(ozet_baslik, mesaj_metni, st.session_state.sohbet_modu)
-                    canli_log_ekle("✦", "Kitaplığa eklendi", ozet_baslik)
-                    st.toast("Yanıt Kitaplığa kaydedildi!")
-            with b_col3:
-                try:
-                    _pdf_konu = aktif_sohbet.get("baslik", "Comolokko Yanıtı")
-                    if idx > 0:
-                        _pm = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
-                        _pm_txt = " ".join(p.get("text", "") for p in _pm if p.get("type") == "text") if isinstance(_pm, list) else str(_pm)
-                        if _pm_txt.strip():
-                            _pdf_konu = _pm_txt.strip()[:80]
-                    pdf_raw = markdown_to_pdf_bytes(aktif_sohbet.get("baslik", "Comolokko Yanıtı"), mesaj_metni)
-                    st.download_button(
-                        "PDF",
-                        icon=":material/picture_as_pdf:",
-                        data=pdf_raw,
-                        file_name=akilli_dosya_adi(_pdf_konu, "pdf", varsayilan=f"yanit_{idx}"),
-                        mime="application/pdf",
-                        key=f"pdf_exp_{idx}",
-                    )
-                except Exception:
-                    pass
-            with b_col_p:
-                if st.button("Paylaş", icon=":material/share:", key=f"shr_msg_{idx}"):
-                    _tek_mesajlar = []
-                    if idx > 0:
-                        _tek_mesajlar.append(aktif_sohbet["mesajlar"][idx - 1])
-                    _tek_mesajlar.append(m)
-                    _sid_m = sohbet_paylas(
-                        aktif_sohbet.get("baslik", "Comolokko Yanıtı"),
-                        _tek_mesajlar,
-                        yazar_adi=aktif_kullanici.get("ad", "Comolokko Kullanıcısı"),
-                    )
-                    if _sid_m:
-                        _kok_url = "http://localhost:8501" if yerel_ortamda_mi() else "https://comolokko-ai.streamlit.app"
-                        st.session_state["son_paylasim_linki"] = f"{_kok_url}/?paylas={_sid_m}"
-                        st.toast("🔗 Tek yanıt / oyun paylaşım linki hazır!")
-                        st.rerun()
-            if b_col_ft is not None and _fiyat_aday:
-                with b_col_ft:
-                    if st.button("Takibe Al", icon=":material/sell:", key=f"ft_add_msg_{idx}"):
-                        fiyat_takip_ekle(
-                            aktif_kullanici["uid"],
-                            kullanici_yollari["kok"],
-                            _fiyat_aday["urun_adi"],
-                            _fiyat_aday["fiyat"],
-                            satici="Sohbet Fiyat Tablosu",
-                            sorgu=_fiyat_aday["sorgu"],
-                        )
-                        st.toast(f"🏷️ '{_fiyat_aday['urun_adi']}' fiyat takibine eklendi! (Keşfet → Fiyat Takip)")
-            with b_col4:
-                if st.button(t("sorun_bildir", aktif_dil), icon=":material/flag:", key=f"rep_msg_{idx}"):
-                    onceki_soru = ""
-                    if idx > 0:
-                        pm = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
-                        onceki_soru = "\n".join(p.get("text", "") for p in pm if p.get("type") == "text") if isinstance(pm, list) else str(pm)
-                    st.session_state["rapor_on_soru"] = onceki_soru[:400]
-                    st.session_state["rapor_on_yanit"] = mesaj_metni[:1200]
-                    st.session_state.aktif_ekran = "HataPaneli"
-                    st.rerun()
-            with b_col5:
-                _act_sub1, _act_sub2 = st.columns([1.3, 0.7])
-                with _act_sub1:
-                    if idx == len(aktif_sohbet["mesajlar"]) - 1 and idx > 0:
-                        if st.button(t("yeniden_uret", aktif_dil), icon=":material/refresh:", key=f"regen_{idx}"):
-                            prev_m = aktif_sohbet["mesajlar"][idx - 1].get("content", "")
-                            son_soru_t = "\n".join(p.get("text", "") for p in prev_m if p.get("type") == "text") if isinstance(prev_m, list) else str(prev_m)
-                            if son_soru_t.strip():
-                                aktif_sohbet["mesajlar"] = aktif_sohbet["mesajlar"][: idx - 1]
-                                sohbetleri_kaydet()
-                                st.session_state["hizli_girdi"] = son_soru_t.strip()
-                                st.rerun()
-                with _act_sub2:
-                    with st.popover("⋯", help="Dallandır, yıldızla, kopyala veya sil"):
-                        _kel_s = len(mesaj_metni.split())
-                        _oku_dk = max(1, round(_kel_s / 190))
-                        st.caption(f"📊 {_kel_s} kelime • ~{_oku_dk} dk okuma")
-                        _yildizli = bool(m.get("yildizli"))
-                        if st.button("⭐ Yıldızı Kaldır" if _yildizli else "⭐ Önemli İşaretle", key=f"star_msg_{idx}", use_container_width=True):
-                            m["yildizli"] = not _yildizli
-                            sohbetleri_kaydet()
-                            st.toast("⭐ Mesaj işaretlendi!" if m["yildizli"] else "İşaret kaldırıldı.")
-                            st.rerun()
-                        if st.button("🌿 Buradan Dallandır (Yeni Dal)", key=f"br_msg_{idx}", use_container_width=True):
-                            yeni_dal_id = str(uuid.uuid4())
-                            st.session_state.sohbetler[yeni_dal_id] = {
-                                "baslik": f"🌿 {aktif_sohbet.get('baslik', 'Sohbet')[:32]}",
-                                "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
-                                "mesajlar": json.loads(json.dumps(aktif_sohbet["mesajlar"][: idx + 1])),
-                                "klasor": aktif_sohbet.get("klasor", "Genel"),
-                                "sabit": False,
-                            }
-                            st.session_state.aktif_sohbet_id = yeni_dal_id
-                            sohbetleri_kaydet()
-                            st.toast("🌿 Bu mesajdan yeni bir sohbet dalı açıldı!")
-                            st.rerun()
-                        if st.button("🗑️ Bu Turu Sil", key=f"del_turn_{idx}", use_container_width=True):
-                            sil_bas = idx - 1 if (idx > 0 and aktif_sohbet["mesajlar"][idx - 1].get("role") == "user") else idx
-                            del aktif_sohbet["mesajlar"][sil_bas : idx + 1]
-                            sohbetleri_kaydet()
-                            st.toast("🗑️ Mesaj turu sohbetten temizlendi!")
-                            st.rerun()
-                        with st.expander("📋 Ham Markdown Kopyala", expanded=False):
-                            st.code(mesaj_metni.strip(), language="markdown")
-            if m.get("yildizli"):
-                st.caption("⭐ Önemli olarak işaretlendi")
-            if m.get("kaynaklar"):
-                _k_pills = "".join(
-                    f"<span style='display:inline-block;margin:2px 6px 2px 0;padding:3px 9px;border-radius:99px;"
-                    f"background:rgba(217,119,87,0.12);border:1px solid rgba(217,119,87,0.32);color:#f3b59f;font-size:0.75rem;'>"
-                    f"[{ki + 1}] {html.escape(str(kn)[:58])}</span>"
-                    for ki, kn in enumerate(m["kaynaklar"][:6])
-                )
-                st.markdown(f"<div style='margin:4px 0 8px 0;'>{_k_pills}</div>", unsafe_allow_html=True)
-
-            aktif_ck = f"v2_{st.session_state.aktif_sohbet_id}_{idx}_{aktif_dil}"
-            if st.session_state.get("aktif_tts_oynat") == aktif_ck and aktif_ck in st.session_state.get("tts_audio_cache", {}):
-                st.audio(st.session_state["tts_audio_cache"][aktif_ck], format="audio/wav", autoplay=True)
+            _asistan_mesaj_alt_bar_ciz(idx, m, mesaj_metni)
 
 # Sohbet içi onay bekleyen yerel PC Ajanı eylemi varsa (SADECE localhost Windows'ta!)
 if os.name == "nt" and yerel_ortamda_mi() and st.session_state.get("bekleyen_sohbet_pc_plani"):
@@ -8993,10 +9070,11 @@ if _secili_arac in AI_ARACLARI:
         )
     if ac2 is not None and _secili_arac == "gorsel":
         with ac2:
+            _oran_opts = ["1:1", "16:9", "9:16"]
             st.session_state.arac_gorsel_oran = st.selectbox(
                 "Oran",
-                ["1:1", "16:9", "9:16"],
-                index=["1:1", "16:9", "9:16"].index(st.session_state.arac_gorsel_oran),
+                _oran_opts,
+                index=_oran_opts.index(st.session_state.arac_gorsel_oran) if st.session_state.arac_gorsel_oran in _oran_opts else 0,
                 label_visibility="collapsed",
                 key="sel_arac_gorsel_oran",
             )
@@ -9389,7 +9467,10 @@ components.html("""
     }
 
     setTimeout(enjekteEt, 80);
-    setInterval(enjekteEt, 350);
+    if (window.parent.__comolokkoArtiTimer) {
+        clearInterval(window.parent.__comolokkoArtiTimer);
+    }
+    window.parent.__comolokkoArtiTimer = setInterval(enjekteEt, 1200);
 </script>
 """.replace("__AKTIF_ARAC__", _aktif_arac_js).replace("__MENU_TXT__", _menu_txt_js).replace("__STT_KOD__", json.dumps(aktif_dil_bilgi["stt_kod"])), height=0)
 
@@ -9397,6 +9478,7 @@ components.html("""
 # 11. MESAJ GÖNDERİLDİĞİNDE: ANLIK EKRAN GÖSTERİMİ & AKILLI YANIT MOTORU
 # ==============================================================================
 if kullanici_girdisi:
+    hero_slot.empty()
     _genis_slash, _kullanilan_slash = slash_komutu_genislet(kullanici_girdisi, aktif_kullanici["uid"], kullanici_yollari["kok"])
     if _kullanilan_slash:
         kullanici_girdisi = _genis_slash
@@ -10266,14 +10348,22 @@ if kullanici_girdisi:
 
         adim_kaydet(f"Yanıt tamamlandı ({sure_etiketi})", None)
 
-    aktif_sohbet["mesajlar"].append({
-        "role": "assistant",
-        "content": [{"type": "text", "text": tam_yanit}],
-        "sure": sure_etiketi,
-        "adimlar": islem_adimlari,
-        "kaynaklar": _web_kaynak_etiketleri,
-    })
-    _token_kullanimini_isle(kullanici_girdisi, tam_yanit)
-    analitik_kaydet("toplam_mesaj", st.session_state.secili_model)
-    sohbetleri_kaydet()
-    st.rerun()
+        yeni_asistan_mesaj = {
+            "role": "assistant",
+            "content": [{"type": "text", "text": tam_yanit}],
+            "sure": sure_etiketi,
+            "adimlar": islem_adimlari,
+            "kaynaklar": _web_kaynak_etiketleri,
+        }
+        aktif_sohbet["mesajlar"].append(yeni_asistan_mesaj)
+        _yeni_msg_idx = len(aktif_sohbet["mesajlar"]) - 1
+        _token_kullanimini_isle(kullanici_girdisi, tam_yanit)
+        analitik_kaydet("toplam_mesaj", st.session_state.secili_model)
+        sohbetleri_kaydet()
+
+        # Yanıt bittiğinde sayfayı sıfırlayıp cevabı gidip-getiren st.rerun() yerine
+        # alt aksiyon çubuğunu YERİNDE çiz! (Sadece yeni Canlı HTML Canvas üretildiyse rerun yap.)
+        if canli_html_bloklarini_bul(tam_yanit):
+            st.rerun()
+        else:
+            _asistan_mesaj_alt_bar_ciz(_yeni_msg_idx, yeni_asistan_mesaj, tam_yanit)
