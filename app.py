@@ -2180,6 +2180,63 @@ def _metinden_il_bul(metin: str) -> str | None:
     return None
 
 
+def _bing_haber_canli_ara(sorgu: str, limit: int = 6) -> list[dict]:
+    """
+    Bing Haberler Türkçe RSS üzerinden tam haber özetleri (description) + tarih + kaynak çeker.
+    Google Haberler RSS'in aksine clickbait başlıkların arkasındaki gerçek rakamları (asgari ücret,
+    zam oranı, Resmi Gazete tutarları, maç skorları vb.) doğrudan özet metninden yakalar.
+    """
+    bulunan = []
+    try:
+        hdr = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept-Language": "tr-TR,tr;q=0.9",
+        }
+        r = requests.get(
+            "https://www.bing.com/news/search",
+            params={"q": sorgu, "format": "rss", "mkt": "tr-TR"},
+            headers=hdr,
+            timeout=8,
+        )
+        if r.status_code != 200 or "<item>" not in r.text:
+            return []
+        root = ET.fromstring(r.text)
+        s_low = turkce_kucuk(sorgu or "")
+        sorgu_yillari = re.findall(r"\b202[5-9]\b", s_low)
+        adaylar = []
+        for idx, it in enumerate(root.findall(".//item")[:14]):
+            baslik = re.sub(r"\s+", " ", html.unescape((it.findtext("title") or "").strip()))
+            ham_desc = html.unescape((it.findtext("description") or "").strip())
+            desc = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", ham_desc)).strip()
+            tarih = (it.findtext("pubDate") or "").strip()[:22]
+            link = (it.findtext("link") or "").strip()
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(link).query)
+            gercek_url = (qs.get("url") or [link])[0]
+            domain = urllib.parse.urlparse(gercek_url).netloc.replace("www.", "")
+            if not baslik:
+                continue
+            birlesik = turkce_kucuk(f"{baslik} {desc}")
+            # Gerçek sayı/tutar/resmi karar içeren haberleri clickbait başlıkların üstüne çıkar
+            skor = 0
+            if re.search(r"\b\d[\d.,]*\s*(?:tl|lira|bin|milyon|milyar|%|yüzde|kuruş|kurus|dolar|euro|puan)\b", birlesik):
+                skor += 4
+            if any(k in birlesik for k in ("resmi gazete", "net ", "brüt", "brut", "açıklandı", "aciklandi", "belli oldu", "yükseldi", "yukseldi", "belirlendi")):
+                skor += 2
+            for yil in sorgu_yillari:
+                if yil in birlesik:
+                    skor += 2
+            if desc and len(desc) >= 60:
+                skor += 1
+            kaynak_ad = f"{domain} ({tarih})" if (domain and tarih) else (domain or f"Bing Haberler ({tarih})")
+            ozet_txt = f"{baslik} — {desc}" if desc else baslik
+            adaylar.append((skor, -idx, {"kaynak": kaynak_ad, "ozet": ozet_txt[:460]}))
+        adaylar.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        bulunan = [x[2] for x in adaylar[:limit]]
+    except Exception:
+        pass
+    return bulunan
+
+
 def _gnews_rss_ara(sorgu: str, limit: int = 5) -> list[dict]:
     """Google News Türkçe RSS üzerinden gerçek zamanlı güncel haber ve yerel bilgi arar."""
     bulunan = []
@@ -2381,6 +2438,138 @@ def _doviz_kuru_canli_ara(sorgu: str) -> list[dict]:
     return []
 
 
+def _akaryakit_canli_ara(sorgu: str) -> list[dict]:
+    """
+    Türkiye güncel akaryakıt (Benzin, Motorin/Mazot, LPG Otogaz) pompa fiyatlarını
+    doviz.com (81 il • Petrol Ofisi, Opet, Shell, Aytemiz, Total, Aygaz) ve yedek olarak
+    Aytemiz resmi 81 il tablosundan canlı çeker.
+    """
+    s_low = turkce_kucuk(sorgu or "")
+    yakit_tetik = ("benzin", "motorin", "mazot", "akaryakıt", "akaryakit", "otogaz", "lpg", "pompa fiyat", "yakıt fiyat", "yakit fiyat")
+    if not any(k in s_low for k in yakit_tetik):
+        return []
+    # Benzinli makine/araç/çakmak ürünü soruluyorsa akaryakıt pompasına yönlendirme
+    if ("benzinli" in s_low and not any(k in s_low for k in ("benzin fiyat", "benzin kaç", "benzin kac", "benzin ne kadar", "akaryakıt", "akaryakit", "motorin", "mazot", "otogaz", "lpg"))) or any(
+        k in s_low for k in ("testere", "tırpan", "tirpan", "jeneratör", "jenerator", "çakmak", "cakmak", "zippo", "çim biçme", "cim bicme", "su motoru")
+    ):
+        return []
+
+    hdr = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "tr-TR,tr;q=0.9",
+    }
+    istenen_il = _metinden_il_bul(sorgu)
+
+    def _doviz_il_cek(il_etiket: str, slug: str) -> dict | None:
+        url = "https://www.doviz.com/akaryakit-fiyatlari" if not slug else f"https://www.doviz.com/akaryakit-fiyatlari/{slug}"
+        try:
+            r = requests.get(url, headers=hdr, timeout=7)
+            if r.status_code != 200 or "Petrol Ofisi" not in r.text:
+                return None
+            markalar = []
+            tarih_son = ""
+            oncelikli = ("Petrol Ofisi", "Opet", "Shell", "Aytemiz", "Total", "Aygaz", "İpragaz")
+            for m in re.finditer(r"<tr[^>]*>(.*?)</tr>", r.text, re.S | re.I):
+                cells = [
+                    re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", c))).strip()
+                    for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", m.group(1), re.S | re.I)
+                ]
+                if len(cells) >= 5 and any(cells[0].lower() == o.lower() for o in oncelikli):
+                    marka, benz, mot, lpg, tar = cells[0], cells[1], cells[2], cells[3], cells[4]
+                    if tar and not tarih_son:
+                        tarih_son = tar
+                    markalar.append({"marka": marka, "benzin": benz, "motorin": mot, "lpg": lpg})
+            if not markalar:
+                return None
+            return {"il": il_etiket, "tarih": tarih_son, "markalar": markalar, "url": url}
+        except Exception:
+            return None
+
+    hedefler = []
+    if istenen_il:
+        il_slug = _ascii_slug_tr(istenen_il)
+        if il_slug == "istanbul":
+            hedefler = [("İstanbul (Avrupa)", ""), ("İstanbul (Anadolu)", "istanbul-anadolu")]
+        else:
+            hedefler = [(istenen_il, il_slug)]
+    else:
+        hedefler = [("İstanbul (Avrupa)", ""), ("Ankara", "ankara"), ("İzmir", "izmir")]
+
+    sonuc_iller = []
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(hedefler)) as ex:
+            futs = [ex.submit(_doviz_il_cek, ad, sl) for ad, sl in hedefler]
+            for f in futs:
+                try:
+                    res = f.result(timeout=8)
+                    if res:
+                        sonuc_iller.append(res)
+                except Exception:
+                    pass
+    except Exception:
+        for ad, sl in hedefler:
+            res = _doviz_il_cek(ad, sl)
+            if res:
+                sonuc_iller.append(res)
+
+    if sonuc_iller:
+        cikti = []
+        for s_il in sonuc_iller:
+            satirlar = []
+            for mk in s_il["markalar"][:6]:
+                p = []
+                if mk["benzin"] and mk["benzin"] != "-":
+                    p.append(f"Benzin: {mk['benzin']}/L")
+                if mk["motorin"] and mk["motorin"] != "-":
+                    p.append(f"Motorin: {mk['motorin']}/L")
+                if mk["lpg"] and mk["lpg"] != "-":
+                    p.append(f"LPG: {mk['lpg']}/L")
+                if p:
+                    satirlar.append(f"{mk['marka']} ({', '.join(p)})")
+            tar_str = s_il.get("tarih") or datetime.now().strftime("%d.%m.%Y")
+            cikti.append({
+                "kaynak": f"Canlı Akaryakıt Pompa Fiyatları — {s_il['il']} (doviz.com • {tar_str})",
+                "ozet": " | ".join(satirlar),
+            })
+        return cikti
+
+    # Yedek Kaynak: Aytemiz resmi 81 il canlı tablosu (Benzin & Motorin)
+    try:
+        ra = requests.get("https://www.aytemiz.com.tr/akaryakit-fiyatlari/benzin-fiyatlari", headers=hdr, timeout=7)
+        if ra.status_code == 200:
+            hedef_sl = _ascii_slug_tr(istenen_il) if istenen_il else ""
+            ay_bul = []
+            for row_html in ra.text.split("<tr"):
+                m_il = re.search(r"<a[^>]*>([^<]{3,40})</a>", row_html, re.I)
+                sayilar = re.findall(r"<td[^>]*>\s*(\d{2,3},\d{2})", row_html, re.I)
+                if not m_il or len(sayilar) < 2:
+                    continue
+                il_ad = html.unescape(m_il.group(1)).strip()
+                il_ad_sl = _ascii_slug_tr(il_ad)
+                if hedef_sl:
+                    if hedef_sl in il_ad_sl:
+                        ay_bul.append(f"{il_ad}: Benzin ₺{sayilar[0]}/L, Motorin ₺{sayilar[1]}/L")
+                elif any(x in il_ad_sl for x in ("istanbul", "ankara", "izmir")):
+                    ay_bul.append(f"{il_ad}: Benzin ₺{sayilar[0]}/L, Motorin ₺{sayilar[1]}/L")
+            if ay_bul:
+                return [{
+                    "kaynak": f"Canlı Akaryakıt Pompa Fiyatları (Aytemiz Resmi • {datetime.now().strftime('%d.%m.%Y')})",
+                    "ozet": " | ".join(ay_bul[:6]),
+                }]
+    except Exception:
+        pass
+    return []
+
+
+_AKARYAKIT_VE_MAKRO_HARIC = (
+    "dolar", "euro", "sterlin", "döviz", "doviz", "hava durumu", "kyk", "yemek listesi",
+    "benzin", "motorin", "mazot", "akaryakıt", "akaryakit", "otogaz", "lpg",
+    "asgari ücret", "asgari ucret", "emekli maaş", "emekli maas", "memur maaş", "memur maas",
+    "enflasyon", "faiz oranı", "faiz orani", "borsa", "bist", "bitcoin", "gram altın", "çeyrek altın", "ceyrek altin",
+)
+
+
 _FIYAT_SORU_TETIKLEYICILERI = (
     "ne kadar", "ne kadara", "kaç tl", "kac tl", "kaç para", "kac para", "kaç lira", "kac lira",
     "kaça", "kaca", "kaçtan", "kactan", "kaçtır", "kactir", "ücreti", "ucreti", "maliyeti",
@@ -2512,8 +2701,8 @@ def _urun_fiyat_canli_ara(sorgu: str) -> list[dict]:
     s_low = turkce_kucuk(sorgu or "")
     if not any(k in s_low for k in _FIYAT_SORU_TETIKLEYICILERI):
         return []
-    # Döviz / hava / KYK yemek gibi özel sorguları ürün fiyat motoruna sokma
-    if any(k in s_low for k in ["dolar", "euro", "sterlin", "döviz", "hava durumu", "kyk", "yemek listesi"]):
+    # Döviz / hava / KYK yemek / akaryakıt / asgari ücret & makro sorguları ürün fiyat motoruna sokma
+    if any(k in s_low for k in _AKARYAKIT_VE_MAKRO_HARIC) and not ("benzinli" in s_low or any(k in s_low for k in ("testere", "tırpan", "jeneratör", "çakmak", "zippo", "çim biçme"))):
         return []
 
     urun_q = _urun_sorgu_temizle(sorgu)
@@ -2880,22 +3069,29 @@ def _takip_sorusu_arama_sorgusu_olustur(kullanici_girdisi: str, mesajlar: list) 
     return kullanici_girdisi
 
 
-def webde_ara(sorgu: str, max_sonuc: int = 6) -> list:
+def webde_ara(sorgu: str, max_sonuc: int = 8) -> list:
     """
     Çok kaynaklı canlı web araştırması:
-    1) Özel canlı kaynaklar (KYK günlük yemek menüsü, anlık hava durumu, canlı döviz kurları, canlı Türkiye ürün/market fiyatları)
+    1) Özel canlı kaynaklar (KYK günlük yemek menüsü, anlık hava durumu, canlı döviz kurları,
+       canlı Türkiye akaryakıt pompa fiyatları, canlı Türkiye ürün/market fiyatları)
     2) Opsiyonel Pro Arama API (Tavily / Serper — Secrets'ta tanımlıysa)
-    3) Canlı Google Haberler Türkçe RSS
-    4) Wikipedia TR & EN API (Wikimedia uyumlu User-Agent)
-    5) DuckDuckGo Instant Answer API
+    3) Canlı Bing Haberler Türkçe RSS (tam özet metni + gerçek rakam öncelikli sıralama)
+    4) Canlı Google Haberler Türkçe RSS
+    5) Wikipedia TR & EN API (Wikimedia uyumlu User-Agent)
+    6) DuckDuckGo Instant Answer API
     """
     sonuclar = []
     wiki_headers = {"User-Agent": "ComolokkoAI/5.0 (https://comolokko-ai.streamlit.app) requests"}
 
-    # 1. Özel canlı veri motorları (KYK menüsü, hava durumu, döviz kuru, canlı ürün/market fiyatları)
+    # 1. Özel canlı veri motorları (KYK menüsü, hava durumu, döviz kuru, akaryakıt, canlı ürün/market fiyatları)
     sonuclar.extend(_kyk_yemek_canli_ara(sorgu))
     sonuclar.extend(_hava_durumu_canli_ara(sorgu))
     sonuclar.extend(_doviz_kuru_canli_ara(sorgu))
+    akaryakit_fiyatlari = _akaryakit_canli_ara(sorgu)
+    if akaryakit_fiyatlari:
+        sonuclar.extend(akaryakit_fiyatlari)
+        # Akaryakıt sorgularında eski haber/Wikipedia gürültüsü doldurma; en temiz bugünkü pompa verisini öne çıkar
+        return sonuclar[:max(1, int(max_sonuc))]
     urun_fiyatlari = _urun_fiyat_canli_ara(sorgu)
     if urun_fiyatlari:
         sonuclar.extend(urun_fiyatlari)
@@ -2938,9 +3134,13 @@ def webde_ara(sorgu: str, max_sonuc: int = 6) -> list:
         except Exception:
             pass
 
-    # 3. Canlı Google Haberler Türkçe RSS (güncel olaylar, duyurular, yerel kurumlar)
+    # 3. Canlı Bing Haberler Türkçe RSS (tam paragraf özetleri — rakamlı Resmi Gazete/ekonomi haberleri en üstte!)
     if len(sonuclar) < max_sonuc:
-        sonuclar.extend(_gnews_rss_ara(sorgu, limit=4))
+        sonuclar.extend(_bing_haber_canli_ara(sorgu, limit=5))
+
+    # 4. Canlı Google Haberler Türkçe RSS (ek güncel olaylar ve yerel kurumlar)
+    if len(sonuclar) < max_sonuc:
+        sonuclar.extend(_gnews_rss_ara(sorgu, limit=3))
 
     # 4. Wikipedia TR + EN API (ansiklopedik doğrulama)
     for wiki_lang in ("tr", "en"):
@@ -3012,7 +3212,9 @@ def web_aramasi_gerekli_mi(metin: str) -> bool:
         # Açık arama & güncellik
         "internette ara", "webde ara", "web'de ara", "araştır", "arastir", "güncel", "guncel",
         "son dakika", "son haber", "haberler", "bugün", "bugun", "yarın", "yarin", "bu hafta",
-        "bu ay", "şu an", "su an", "2025", "2026", "2027",
+        "bu ay", "şu an", "su an", "2025", "2026", "2027", "2028",
+        # Akaryakıt & enerji
+        "benzin", "motorin", "mazot", "akaryakıt", "akaryakit", "otogaz", "lpg", "pompa fiyat", "yakıt", "yakit",
         # Günlük yaşam, yemek, KYK, ulaşım, yerel bilgi
         "kyk", "yemek listesi", "yemekte ne var", "akşam yemeği", "akşem yemeği", "aksam yemegi",
         "akşam yemeğinde", "akşem yemeğinde", "kahvaltıda ne var", "kahvaltida ne var",
@@ -3028,7 +3230,8 @@ def web_aramasi_gerekli_mi(metin: str) -> bool:
         "ne kadar", "marka", "markaları", "markalari", "en ucuz", "en uygun", "fiyat performans", "f/p",
         "bim", "a101", "migros", "şok", "carrefour", "akakçe", "akakce", "trendyol", "hepsiburada",
         "n11", "cimri", "epey", "vatan", "mediamarkt", "teknosa", "pazarama", "amazon",
-        "dolar", "euro", "sterlin", "döviz", "doviz", "altın", "borsa", "bitcoin", "asgari ücret", "enflasyon", "faiz",
+        "dolar", "euro", "sterlin", "döviz", "doviz", "altın", "altin", "çeyrek", "gram altın", "borsa", "bitcoin",
+        "asgari ücret", "asgari ucret", "asgari", "emekli maaş", "emekli maas", "memur maaş", "memur maas", "enflasyon", "faiz", "zam",
         "maç", "skor", "kaç kaç", "puan durumu", "fikstür", "hangi kanalda",
         "sınav tarihi", "yks", "kpss", "ales", "yds", "ösym", "yök", "meb", "duyuru",
         "sonuçları", "akademik takvim", "burs", "kredi", "başvuru", "seçim",
@@ -9577,7 +9780,7 @@ if kullanici_girdisi:
         _fiyat_sorgusu_mu = any(
             k in turkce_kucuk(_arama_sorgusu) for k in _FIYAT_SORU_TETIKLEYICILERI
         ) and not any(
-            k in turkce_kucuk(_arama_sorgusu) for k in ["dolar", "euro", "sterlin", "döviz", "kyk", "yemek listesi", "hava durumu"]
+            k in turkce_kucuk(_arama_sorgusu) for k in _AKARYAKIT_VE_MAKRO_HARIC
         )
         if web_zorla or _fiyat_sorgusu_mu or (st.session_state.web_arama_aktif and (web_aramasi_gerekli_mi(kullanici_girdisi) or web_aramasi_gerekli_mi(_arama_sorgusu))):
             _saydam_dusunme_goster("🌐 Canlı web & fiyat kaynakları taranıyor…")
@@ -9587,7 +9790,13 @@ if kullanici_girdisi:
                 _web_kaynak_etiketleri = [str(b.get("kaynak", "Kaynak"))[:70] for b in bulunanlar[:6]]
                 adim_kaydet(f"Web'den {len(bulunanlar)} doğrulanmış güncel kaynak çekildi.", None)
                 kaynak_satirlari = [f"- [{b['kaynak']}]: {b['ozet']}" for b in bulunanlar]
-                if any("Canlı Ürün & Fiyat" in str(b.get("kaynak", "")) for b in bulunanlar):
+                if any("Canlı Akaryakıt" in str(b.get("kaynak", "")) for b in bulunanlar):
+                    web_baglami += (
+                        "\n\n[CANLI AKARYAKIT POMPA FİYATLARI — BUGÜNÜN GERÇEK VERİSİ! ASLA ESKİ/HAFIZADAN FİYAT SÖYLEME! "
+                        "AŞAĞIDAKİ GÜNCEL TL/LİTRE POMPA FİYATLARINI TARİHİYLE BİRLİKTE İLK CÜMLEDE NET VER VE ŞEHİR/MARKA MARKDOWN TABLOSU SUN! BU ETİKETİ YAZMA]:\n"
+                        + "\n".join(kaynak_satirlari)
+                    )
+                elif any("Canlı Ürün & Fiyat" in str(b.get("kaynak", "")) for b in bulunanlar):
                     web_baglami += (
                         "\n\n[CANLI ÜRÜN VE FİYAT VERİLERİ — KIVIRMA YASAĞI AKTİF! AŞAĞIDAKİ GERÇEK GÜNCEL TL FİYATLARINI KULLANARAK İLK CÜMLEDE NET FİYAT ARALIĞINI SÖYLE, HEMEN ALTINA MARKA/MİKTAR/FİYAT/SATICI MARKDOWN TABLOSU VE '🏆 En Fiyat/Performans Önerisi' EKLE! ASLA 'fiyatlar değişkendir' VEYA 'kesin fiyat veremem' DEME! BU ETİKETİ YAZMA]:\n"
                         + "\n".join(kaynak_satirlari)
