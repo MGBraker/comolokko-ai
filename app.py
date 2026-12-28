@@ -4283,20 +4283,41 @@ kisisel_oneri = kisisel_sayfa_onerileri(
 # ==============================================================================
 # 5. SOL KENAR ÇUBUĞU (ANTIGRAVITY × CLAUDE SIDEBAR)
 # ==============================================================================
+_simdi_tr_tema = tr_simdi()
+_YILBASI_DONEMI = (_simdi_tr_tema.month == 12 and _simdi_tr_tema.day >= 20) or (_simdi_tr_tema.month == 1 and _simdi_tr_tema.day <= 3)
+if "yilbasi_tema_aktif" not in st.session_state:
+    st.session_state["yilbasi_tema_aktif"] = True
+_YILBASI_AKTIF = bool(_YILBASI_DONEMI and st.session_state.get("yilbasi_tema_aktif", True))
+_HEDEF_YIL = _simdi_tr_tema.year + 1 if _simdi_tr_tema.month == 12 else _simdi_tr_tema.year
+
 with st.sidebar:
-    # Marka Başlığı
-    st.markdown(
-        """
-        <div class="sb-brand">
-            <div class="sb-brand-left">
-                <div class="sb-brand-orb">✦</div>
-                <span class="sb-brand-title">Comolokko</span>
+    # Marka Başlığı (Yılbaşı döneminde zarif altın 2027 rozeti + kar tanesi ışıltısı!)
+    if _YILBASI_AKTIF:
+        st.markdown(
+            f"""
+            <div class="sb-brand">
+                <div class="sb-brand-left">
+                    <div class="sb-brand-orb">🎄</div>
+                    <span class="sb-brand-title">Comolokko</span>
+                </div>
+                <span class="sb-brand-badge" style="background:rgba(232,184,75,0.16);color:#fde68a;border-color:rgba(232,184,75,0.42);">✨ {_HEDEF_YIL}</span>
             </div>
-            <span class="sb-brand-badge">PRO</span>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            """
+            <div class="sb-brand">
+                <div class="sb-brand-left">
+                    <div class="sb-brand-orb">✦</div>
+                    <span class="sb-brand-title">Comolokko</span>
+                </div>
+                <span class="sb-brand-badge">PRO</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     # Yeni Sohbet + Tek Tık Canlı Sesli Sohbet (Gemini 3.8 Live!)
     if st.button(t("yeni_sohbet", aktif_dil), icon=":material/add:", use_container_width=True, type="primary", key="btn_sb_yeni_sohbet"):
@@ -4621,9 +4642,24 @@ TEMA_PALETLERI = {
         "secondary_rgb": "180, 83, 9",
         "orb_grad": "linear-gradient(135deg, #f59e0b, #b45309)",
     },
+    "🎄 Yılbaşı 2027": {
+        "bg": "#0b101b",
+        "bg_rgb": "11, 16, 27",
+        "sb": "#070b14",
+        "sb_rgb": "7, 11, 20",
+        "surface": "#121928",
+        "surface_hover": "#192338",
+        "border": "rgba(232, 184, 75, 0.19)",
+        "accent": "#e8b84b",
+        "accent_rgb": "232, 184, 75",
+        "accent_light": "#fde68a",
+        "accent_btn_fg": "#1a1204",
+        "secondary_rgb": "220, 38, 38",
+        "orb_grad": "linear-gradient(135deg, #f5c451, #dc2626)",
+    },
 }
 
-aktif_palet = TEMA_PALETLERI.get(st.session_state.gorsel_stili, TEMA_PALETLERI["Sinematik & Gerçekçi"])
+aktif_palet = TEMA_PALETLERI["🎄 Yılbaşı 2027"] if _YILBASI_AKTIF else TEMA_PALETLERI.get(st.session_state.gorsel_stili, TEMA_PALETLERI["Sinematik & Gerçekçi"])
 st.markdown(
     f"""
     <style>
@@ -5019,6 +5055,119 @@ st.markdown(
     """,
     unsafe_allow_html=True
 )
+
+# ==============================================================================
+# 5.7 OTOMATİK YILBAŞI TEMASI (20 ARALIK – 3 OCAK 23:59 TR — SONRA OTOMATİK KAPANIR!)
+# ==============================================================================
+if _YILBASI_AKTIF:
+    _kar_parcalari = []
+    _kar_poz = [
+        (3, 11, 0, 12, 0.34), (9, 15, 3, 10, 0.28), (16, 13, 6, 14, 0.42), (23, 17, 1, 9, 0.25),
+        (30, 12, 5, 13, 0.38), (37, 16, 2, 11, 0.30), (44, 14, 7, 15, 0.40), (51, 18, 4, 10, 0.24),
+        (58, 12, 8, 13, 0.36), (65, 15, 1.5, 12, 0.32), (72, 13, 5.5, 14, 0.44), (79, 16, 3.5, 10, 0.27),
+        (86, 11, 6.5, 13, 0.38), (92, 14, 2.5, 11, 0.33), (97, 17, 4.5, 9, 0.26), (12, 19, 9, 11, 0.22),
+        (48, 13, 10, 12, 0.35), (83, 15, 7.5, 14, 0.31),
+    ]
+    for _ki, (_left, _dur, _del, _sz, _op) in enumerate(_kar_poz):
+        _simge = "❄" if _ki % 3 != 0 else "✦"
+        _renk = "#fde68a" if _ki % 5 == 0 else "#e0f2fe"
+        _kar_parcalari.append(
+            f"<span class='ny-flake' style='left:{_left}%;font-size:{_sz}px;color:{_renk};opacity:{_op};"
+            f"animation-duration:{_dur}s;animation-delay:-{_del}s;'>{_simge}</span>"
+        )
+    _isik_renkler = ["#fde047", "#f43f5e", "#34d399", "#fb923c", "#7dd3fc", "#fde047"]
+    _isik_html = "".join(
+        f"<span class='ny-bulb' style='background:{_isik_renkler[i % len(_isik_renkler)]};"
+        f"box-shadow:0 0 10px {_isik_renkler[i % len(_isik_renkler)]};"
+        f"animation-delay:{(i % 5) * 0.45:.2f}s;'></span>"
+        for i in range(18)
+    )
+    if _simdi_tr_tema.month == 12:
+        _yilbasi_hedef_dt = datetime(_HEDEF_YIL, 1, 1, 0, 0, 0, tzinfo=_simdi_tr_tema.tzinfo)
+        _kalan_td = max(timedelta(0), _yilbasi_hedef_dt - _simdi_tr_tema)
+        _k_gun = _kalan_td.days
+        _k_saat, _k_rem = divmod(_kalan_td.seconds, 3600)
+        _k_dk = _k_rem // 60
+        if _k_gun > 0:
+            _ny_metin = f"✨ {_HEDEF_YIL}'ye Son <strong>{_k_gun} Gün {_k_saat} Saat {_k_dk} Dk</strong> — Mutlu Yıllar!"
+        else:
+            _ny_metin = f"✨ {_HEDEF_YIL}'ye Son <strong>{_k_saat} Saat {_k_dk} Dakika</strong> — Mutlu Yıllar!"
+    else:
+        _ny_metin = f"🎆 Hoş Geldin <strong>{_HEDEF_YIL}</strong>! Yeni Yılın Sağlık, Huzur ve Başarı Getirsin ✨"
+
+    st.markdown(
+        f"""
+        <style>
+            @keyframes comolokkoSnowFall {{
+                0% {{ transform: translate3d(0, -8vh, 0) rotate(0deg); }}
+                50% {{ transform: translate3d(14px, 50vh, 0) rotate(180deg); }}
+                100% {{ transform: translate3d(-10px, 108vh, 0) rotate(360deg); }}
+            }}
+            @keyframes comolokkoBulbGlow {{
+                0%, 100% {{ opacity: 0.45; transform: scale(0.92); }}
+                50% {{ opacity: 1; transform: scale(1.18); }}
+            }}
+            .ny-snow-layer {{
+                position: fixed !important;
+                inset: 0 !important;
+                pointer-events: none !important;
+                user-select: none !important;
+                overflow: hidden !important;
+                z-index: 9988 !important;
+            }}
+            .ny-flake {{
+                position: absolute !important;
+                top: -24px !important;
+                animation-name: comolokkoSnowFall !important;
+                animation-timing-function: linear !important;
+                animation-iteration-count: infinite !important;
+                will-change: transform !important;
+            }}
+            .ny-garland {{
+                position: fixed !important;
+                top: 0 !important;
+                left: 0 !important;
+                right: 0 !important;
+                height: 16px !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: space-around !important;
+                padding: 0 18px !important;
+                pointer-events: none !important;
+                z-index: 9990 !important;
+                background: linear-gradient(180deg, rgba(232,184,75,0.10), transparent) !important;
+            }}
+            .ny-bulb {{
+                width: 6px !important;
+                height: 6px !important;
+                border-radius: 50% !important;
+                animation: comolokkoBulbGlow 2.4s ease-in-out infinite !important;
+            }}
+            .ny-banner {{
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                gap: 8px !important;
+                padding: 7px 14px !important;
+                margin: 0 auto 12px auto !important;
+                border-radius: 999px !important;
+                max-width: fit-content !important;
+                background: linear-gradient(135deg, rgba(232,184,75,0.14), rgba(220,38,38,0.10), rgba(16,185,129,0.10)) !important;
+                border: 1px solid rgba(232,184,75,0.34) !important;
+                color: #fef3c7 !important;
+                font-size: 0.81rem !important;
+                box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22) !important;
+            }}
+            @media (max-width: 768px) {{
+                .ny-banner {{ font-size: 0.75rem !important; padding: 6px 11px !important; }}
+            }}
+        </style>
+        <div class="ny-garland">{_isik_html}</div>
+        <div class="ny-snow-layer">{''.join(_kar_parcalari)}</div>
+        <div class="ny-banner"><span>🎄</span><span>{_ny_metin}</span><span>❄️</span></div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 # ==============================================================================
 # 6. ANTIGRAVITY CANLI TELEMETRİ ÇUBUĞU (ZARİF ÜST BAR)
@@ -5447,6 +5596,15 @@ if st.session_state.aktif_ekran == "Ayarlar":
                     st.rerun()
 
             with g_r1_c2:
+                if _YILBASI_DONEMI:
+                    _ny_tog = st.toggle(
+                        f"🎄 Yılbaşı {_HEDEF_YIL} Teması (3 Ocak'a kadar otomatik aktif)",
+                        value=bool(st.session_state.get("yilbasi_tema_aktif", True)),
+                        key="ay_tog_yilbasi_tema",
+                    )
+                    if _ny_tog != bool(st.session_state.get("yilbasi_tema_aktif", True)):
+                        st.session_state["yilbasi_tema_aktif"] = _ny_tog
+                        st.rerun()
                 TEMA_ETIKETLER = {
                     "Sinematik & Gerçekçi": "🟠 Sinematik & Gerçekçi",
                     "Cyberpunk": "🩵 Cyberpunk (Neon)",
@@ -9836,6 +9994,9 @@ if kullanici_girdisi:
         canli_log_ekle("⏰", f"Hatırlatıcı kuruldu: {_kayit_h['baslik']}", _cozulen_h["hedef_str"])
         st.rerun()
 
+    # Aktif seçili Yapay Zeka Aracı (Varsa gerçek motoru doğrudan tetikler!)
+    secili_arac_bu_tur = st.session_state.get("aktif_arac")
+
     # --------------------------------------------------------------------------
     # SENARYO -1.5: ANINDA YOUTUBE VİDEO / EDİT / ŞARKI OYNATICI ('ronaldo edit aç' vb.)
     # --------------------------------------------------------------------------
@@ -9888,9 +10049,6 @@ if kullanici_girdisi:
                 })
                 sohbetleri_kaydet()
                 st.rerun()
-
-    # Aktif seçili Yapay Zeka Aracı (Varsa gerçek motoru doğrudan tetikler!)
-    secili_arac_bu_tur = st.session_state.get("aktif_arac")
 
     # --------------------------------------------------------------------------
     # SENARYO 0: VİDEO ÜRETİM İSTEĞİ (TEXT-TO-VIDEO & IMAGE-TO-VIDEO)
