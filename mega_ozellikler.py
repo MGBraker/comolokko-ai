@@ -530,24 +530,42 @@ def _hafiza_dosya_yolu(kok_klasor: Path) -> Path:
     return kok_klasor / "kisisel_hafiza.json"
 
 
-def hafiza_yukle(uid: str, kok_klasor: Path) -> list[dict]:
+_HAFIZA_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_HAFIZA_CACHE_TTL = 60.0
+
+
+def hafiza_yukle(uid: str, kok_klasor: Path, zorla_yenile: bool = False) -> list[dict]:
+    import time as _t
+    simdi_ts = _t.monotonic()
+    if not zorla_yenile and uid in _HAFIZA_CACHE:
+        ts, cached = _HAFIZA_CACHE[uid]
+        if (simdi_ts - ts) < _HAFIZA_CACHE_TTL:
+            return [dict(x) for x in cached]
+    sonuc = None
     if uid and uid != "local_owner" and not str(uid).startswith("guest_"):
         bulut = bulut_oku(f"hafiza_{uid}")
         if isinstance(bulut, list):
-            return bulut
-    yol = _hafiza_dosya_yolu(kok_klasor)
-    if yol.exists():
-        try:
-            veri = json.loads(yol.read_text(encoding="utf-8"))
-            if isinstance(veri, list):
-                return veri
-        except Exception:
-            pass
-    return []
+            sonuc = bulut
+    if sonuc is None:
+        yol = _hafiza_dosya_yolu(kok_klasor)
+        if yol.exists():
+            try:
+                veri = json.loads(yol.read_text(encoding="utf-8"))
+                if isinstance(veri, list):
+                    sonuc = veri
+            except Exception:
+                pass
+    if sonuc is None:
+        sonuc = []
+    _HAFIZA_CACHE[uid] = (simdi_ts, [dict(x) for x in sonuc])
+    return sonuc
 
 
 def hafiza_kaydet(uid: str, kok_klasor: Path, liste: list[dict]):
-    temiz = liste[:60]
+    import threading as _th
+    import time as _t
+    temiz = [dict(x) for x in liste[:60]]
+    _HAFIZA_CACHE[uid] = (_t.monotonic(), temiz)
     try:
         yol = _hafiza_dosya_yolu(kok_klasor)
         yol.parent.mkdir(parents=True, exist_ok=True)
@@ -557,10 +575,12 @@ def hafiza_kaydet(uid: str, kok_klasor: Path, liste: list[dict]):
     except Exception:
         pass
     if uid and uid != "local_owner" and not str(uid).startswith("guest_"):
-        try:
-            bulut_yaz(f"hafiza_{uid}", temiz)
-        except Exception:
-            pass
+        def _bg_yaz(u=uid, data=temiz):
+            try:
+                bulut_yaz(f"hafiza_{u}", data)
+            except Exception:
+                pass
+        _th.Thread(target=_bg_yaz, daemon=True).start()
 
 
 def hafiza_ekle(uid: str, kok_klasor: Path, not_metni: str, on_ek_degistir: str | None = None) -> tuple[bool, list[dict]]:

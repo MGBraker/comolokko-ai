@@ -1434,7 +1434,7 @@ def sohbetleri_kaydet():
         SOHBET_DOSYASI.parent.mkdir(parents=True, exist_ok=True)
         _tmp_s = SOHBET_DOSYASI.with_suffix(".json.tmp")
         _tmp_s.write_text(
-            json.dumps(kayit_paketi, ensure_ascii=False, indent=2),
+            json.dumps(kayit_paketi, ensure_ascii=False),
             encoding="utf-8"
         )
         os.replace(_tmp_s, SOHBET_DOSYASI)
@@ -1443,7 +1443,18 @@ def sohbetleri_kaydet():
     try:
         uid = (st.session_state.get("aktif_kullanici") or {}).get("uid", "")
         if uid and uid != "local_owner" and not str(uid).startswith("guest_"):
-            bulut_yaz(f"sohbetler_{uid}", kayit_paketi)
+            # Sohbet kaydını arayüzü bloklamadan arka planda Firebase'e eşitle (son sürüm kazanır)
+            import threading as _th
+            _seq = _SOHBET_SYNC_SEQ.get(uid, 0) + 1
+            _SOHBET_SYNC_SEQ[uid] = _seq
+            def _bg_sohbet_yaz(u=uid, veri=kayit_paketi, seq=_seq):
+                try:
+                    if _SOHBET_SYNC_SEQ.get(u) != seq:
+                        return
+                    bulut_yaz(f"sohbetler_{u}", veri)
+                except Exception:
+                    pass
+            _th.Thread(target=_bg_sohbet_yaz, daemon=True).start()
     except Exception:
         pass
 
@@ -1562,7 +1573,30 @@ def yerel_ollama_model_adi(model_etiketi: str) -> str:
     return model_etiketi.strip()
 
 
-@st.cache_data(ttl=5, show_spinner=False)
+_SOHBET_SYNC_SEQ: dict[str, int] = {}
+_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
+
+
+def _llm_session_al() -> requests.Session:
+    """Kalıcı HTTP Keep-Alive bağlantı havuzu (her mesajda TLS el sıkışması gecikmesini sıfırlar)."""
+    global _LLM_HTTP_SESSION_OBJ
+    if _LLM_HTTP_SESSION_OBJ is None:
+        s = requests.Session()
+        try:
+            from requests.adapters import HTTPAdapter
+            ad = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+            s.mount("https://", ad)
+            s.mount("http://", ad)
+        except Exception:
+            pass
+        _LLM_HTTP_SESSION_OBJ = s
+    return _LLM_HTTP_SESSION_OBJ
+
+
+_LLM_HTTP_SESSION_OBJ: requests.Session | None = None
+
+
+@st.cache_data(ttl=120, show_spinner=False)
 def yuklu_ollama_modelleri():
     """Bulut yapay zeka modellerini ve varsa yerel RTX/Ollama modellerini birleşik katalog olarak listeler."""
     yerel_modeller = []
@@ -1688,7 +1722,7 @@ def bulut_turbo_chat(
             "max_tokens": min(max(int(max_tokens), 512), tok_cap),
             "stream": bool(stream),
         }
-        r = requests.post(base_url, json=body, headers=hdrs, stream=bool(stream), timeout=(10, timeout_sn))
+        r = _llm_session_al().post(base_url, json=body, headers=hdrs, stream=bool(stream), timeout=(6, timeout_sn))
         if r.status_code != 200:
             raise RuntimeError(f"{model_id}: HTTP {r.status_code}")
         r.encoding = "utf-8"
@@ -1956,10 +1990,17 @@ def bulut_turbo_chat(
         if secili_kod and secili_kod != "auto" and ":" not in secili_kod:
             havuz = [secili_kod] + [m for m in havuz if m != secili_kod]
 
+        # Son 45 sn içinde 429/503 vermiş modelleri anında atla (sıfır bekleme!); hepsi beklemedeyse normal sıradan dene
+        _simdi_m = time.time()
+        _saglikli_havuz = [m for m in havuz if _MODEL_COOLDOWN_UNTIL.get(m, 0.0) <= _simdi_m]
+        if _saglikli_havuz:
+            havuz = _saglikli_havuz
+
+        _http_sess = _llm_session_al()
         ardisik_503 = 0
         for g_model in havuz:
-            # 3 ardışık 503/yoğunluk alındıysa daha fazla bekletmeden Pollinations/Groq yedeğine geç!
-            if ardisik_503 >= 3 and g_model not in ("gemini-3.5-flash-lite", "gemma-4-26b-a4b-it"):
+            # 2 ardışık 429/503 alındıysa daha fazla bekletmeden Groq/Pollinations yedeğine geç!
+            if ardisik_503 >= 2 and g_model not in ("gemini-3.5-flash-lite", "gemma-4-26b-a4b-it"):
                 continue
             try:
                 g_body = {
@@ -1971,8 +2012,8 @@ def bulut_turbo_chat(
                 }
                 if g_model in ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"):
                     g_body["reasoning_effort"] = "high" if derin_dusunme else "low"
-                req_timeout = (10, 65) if (gorseller_b64 or derin_dusunme) else (8, 32)
-                r = requests.post(
+                req_timeout = (8, 60) if (gorseller_b64 or derin_dusunme) else (5, 25)
+                r = _http_sess.post(
                     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
                     json=g_body,
                     headers={
@@ -2043,40 +2084,39 @@ def bulut_turbo_chat(
                     son_hata = RuntimeError(f"Gemini {g_model}: HTTP {r.status_code}")
                     if r.status_code in (429, 500, 502, 503, 504):
                         ardisik_503 += 1
+                        _MODEL_COOLDOWN_UNTIL[g_model] = time.time() + (60.0 if r.status_code == 429 else 30.0)
                     if stream:
                         r.close()
             except Exception as e:
                 son_hata = e
                 ardisik_503 += 1
+                _MODEL_COOLDOWN_UNTIL[g_model] = time.time() + 25.0
 
-    # 2. Groq Llama 3.3 70B (GROQ_API_KEY tanımlıysa — ultra hızlı metin yanıtı)
+    # 2. Groq Llama 3.3 70B (GROQ_API_KEY tanımlıysa — gerçek SSE canlı akışla ultra hızlı metin yanıtı)
     if not tam_metin and not gorseller_b64:
         groq_key = _gizli_anahtar_oku("GROQ_API_KEY")
         if groq_key:
             try:
-                r = requests.post(
+                res_gq = _openai_uyumlu_cagir(
                     "https://api.groq.com/openai/v1/chat/completions",
-                    json={
-                        "model": "llama-3.3-70b-versatile",
-                        "messages": metin_mesajlar,
-                        "temperature": 0.25,
-                        "max_tokens": min(max(int(max_tokens), 512), 8192),
-                    },
-                    headers={
-                        "Content-Type": "application/json",
-                        "Authorization": f"Bearer {groq_key}",
-                    },
-                    timeout=22,
+                    groq_key,
+                    "llama-3.3-70b-versatile",
+                    metin_mesajlar,
+                    tok_cap=8192,
+                    timeout_sn=22,
                 )
-                if r.status_code == 200:
-                    tam_metin = r.json()["choices"][0]["message"].get("content", "")
+                if res_gq is not None:
+                    if stream and not isinstance(res_gq, str):
+                        return res_gq
+                    tam_metin = str(res_gq)
             except Exception as e:
                 son_hata = e
 
-    # 3. Anahtarsız ücretsiz bulut havuzu (Pollinations GPT-6 Luna / openai-fast — eski Gemma 2 & Llama 3.2 kaldırıldı!)
+    # 3. Anahtarsız ücretsiz bulut havuzu (Pollinations GPT-6 Luna / openai-fast — GERÇEK SSE CANLI AKIŞ!)
     if not tam_metin:
         modeller = ["openai"] if gorseller_b64 else ["openai-fast", "openai"]
         headers = {"Content-Type": "application/json", "User-Agent": "ComolokkoAI/6.0"}
+        _http_sess_p = _llm_session_al()
         for mdl in modeller:
             try:
                 payload = {
@@ -2084,17 +2124,65 @@ def bulut_turbo_chat(
                     "messages": api_mesajlar if mdl == "openai" else metin_mesajlar,
                     "temperature": 0.25,
                     "max_tokens": min(max(int(max_tokens), 512), 8192),
-                    "stream": False
+                    "stream": bool(stream),
                 }
-                zaman_asimi = 40 if gorseller_b64 else 18
-                r = requests.post("https://text.pollinations.ai/openai", json=payload, headers=headers, timeout=zaman_asimi)
+                zaman_asimi = (8, 40) if gorseller_b64 else (6, 22)
+                r = _http_sess_p.post("https://text.pollinations.ai/openai", json=payload, headers=headers, stream=bool(stream), timeout=zaman_asimi)
                 if r.status_code == 200:
-                    aday = r.json()["choices"][0]["message"].get("content", "")
-                    if aday and aday.strip():
-                        tam_metin = aday
-                        break
+                    r.encoding = "utf-8"
+                    if stream:
+                        satir_iter = r.iter_lines(decode_unicode=False)
+                        ilk_d = ""
+                        for raw_b in satir_iter:
+                            if not raw_b:
+                                continue
+                            rl = raw_b.decode("utf-8", errors="replace")
+                            if not rl.startswith("data:"):
+                                continue
+                            ds = rl[5:].strip()
+                            if ds == "[DONE]":
+                                break
+                            try:
+                                dlt = json.loads(ds).get("choices", [{}])[0].get("delta", {}).get("content", "")
+                                if dlt:
+                                    ilk_d = dlt
+                                    break
+                            except Exception:
+                                pass
+                        if ilk_d:
+                            def _poll_canli_akis(ilk=ilk_d, it=satir_iter, resp_obj=r, not_basi=harici_uyari_notu):
+                                try:
+                                    if not_basi:
+                                        yield not_basi
+                                    yield ilk
+                                    for raw_b in it:
+                                        if not raw_b:
+                                            continue
+                                        rl = raw_b.decode("utf-8", errors="replace")
+                                        if not rl.startswith("data:"):
+                                            continue
+                                        ds = rl[5:].strip()
+                                        if ds == "[DONE]":
+                                            break
+                                        try:
+                                            dlt = json.loads(ds).get("choices", [{}])[0].get("delta", {}).get("content", "")
+                                            if dlt:
+                                                yield dlt
+                                        except Exception:
+                                            pass
+                                finally:
+                                    resp_obj.close()
+                            return _poll_canli_akis()
+                        r.close()
+                    else:
+                        aday = r.json()["choices"][0]["message"].get("content", "")
+                        if aday and aday.strip():
+                            tam_metin = aday
+                            break
                 else:
                     son_hata = RuntimeError(f"Pollinations yanıt kodu: {r.status_code}")
+                    if stream:
+                        r.close()
                     if r.status_code in (401, 402, 429):
                         break
             except Exception as e:
@@ -3134,60 +3222,78 @@ def webde_ara(sorgu: str, max_sonuc: int = 8) -> list:
         except Exception:
             pass
 
-    # 3. Canlı Bing Haberler Türkçe RSS (tam paragraf özetleri — rakamlı Resmi Gazete/ekonomi haberleri en üstte!)
+    # 3-4. Paralel Canlı Kaynak Taraması (Bing Haberler TR + Google Haberler TR + Wikipedia TR aynı anda ~0.5 sn!)
     if len(sonuclar) < max_sonuc:
-        sonuclar.extend(_bing_haber_canli_ara(sorgu, limit=5))
+        def _wiki_tr_cek():
+            out = []
+            try:
+                r = requests.get(
+                    "https://tr.wikipedia.org/w/api.php",
+                    params={"action": "query", "list": "search", "srsearch": sorgu, "utf8": "", "format": "json", "srlimit": 3},
+                    headers=wiki_headers,
+                    timeout=4.5,
+                )
+                if r.status_code == 200:
+                    for it in r.json().get("query", {}).get("search", []):
+                        ozet = re.sub(r"<[^>]+>", "", it.get("snippet", ""))
+                        out.append({"kaynak": f"Wikipedia TR — {it.get('title')}", "ozet": html.unescape(ozet)})
+            except Exception:
+                pass
+            return out
 
-    # 4. Canlı Google Haberler Türkçe RSS (ek güncel olaylar ve yerel kurumlar)
-    if len(sonuclar) < max_sonuc:
-        sonuclar.extend(_gnews_rss_ara(sorgu, limit=3))
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=3) as ex:
+            f_bing = ex.submit(_bing_haber_canli_ara, sorgu, 5)
+            f_gnews = ex.submit(_gnews_rss_ara, sorgu, 3)
+            f_wiki = ex.submit(_wiki_tr_cek)
+            for fut in (f_bing, f_gnews, f_wiki):
+                try:
+                    sonuclar.extend(fut.result(timeout=5.5))
+                except Exception:
+                    pass
 
-    # 4. Wikipedia TR + EN API (ansiklopedik doğrulama)
-    for wiki_lang in ("tr", "en"):
-        if wiki_lang == "en" and len(sonuclar) >= 3:
-            break
-        try:
-            wiki_url = f"https://{wiki_lang}.wikipedia.org/w/api.php"
-            params = {
-                "action": "query",
-                "list": "search",
-                "srsearch": sorgu,
-                "utf8": "",
-                "format": "json",
-                "srlimit": 3,
-            }
-            r = requests.get(wiki_url, params=params, headers=wiki_headers, timeout=6)
-            if r.status_code == 200:
-                items = r.json().get("query", {}).get("search", [])
-                for it in items:
-                    ozet = re.sub(r"<[^>]+>", "", it.get("snippet", ""))
-                    sonuclar.append({
-                        "kaynak": f"Wikipedia {wiki_lang.upper()} — {it.get('title')}",
-                        "ozet": html.unescape(ozet),
-                    })
-        except Exception:
-            pass
+    # 5. Yalnızca ilk paralel dalgada yeterli sonuç çıkmadıysa Wikipedia EN + DuckDuckGo yedeğini paralel çalıştır
+    if len(sonuclar) < 3:
+        def _wiki_en_cek():
+            out = []
+            try:
+                r = requests.get(
+                    "https://en.wikipedia.org/w/api.php",
+                    params={"action": "query", "list": "search", "srsearch": sorgu, "utf8": "", "format": "json", "srlimit": 2},
+                    headers=wiki_headers,
+                    timeout=4,
+                )
+                if r.status_code == 200:
+                    for it in r.json().get("query", {}).get("search", []):
+                        ozet = re.sub(r"<[^>]+>", "", it.get("snippet", ""))
+                        out.append({"kaynak": f"Wikipedia EN — {it.get('title')}", "ozet": html.unescape(ozet)})
+            except Exception:
+                pass
+            return out
 
-    # 5. DuckDuckGo Instant Answer API (yedek ansiklopedik özet)
-    if len(sonuclar) < max_sonuc:
-        try:
-            ddg_url = f"https://api.duckduckgo.com/?q={urllib.parse.quote(sorgu)}&format=json&no_html=1&kl=tr-tr"
-            r = requests.get(ddg_url, headers=wiki_headers, timeout=5)
-            if r.status_code == 200:
-                d = r.json()
-                if d.get("AbstractText"):
-                    sonuclar.append({
-                        "kaynak": d.get("AbstractSource", "DuckDuckGo Bilgi"),
-                        "ozet": d.get("AbstractText"),
-                    })
-                for topic in d.get("RelatedTopics", [])[:2]:
-                    if isinstance(topic, dict) and topic.get("Text"):
-                        sonuclar.append({
-                            "kaynak": "Web Sonucu",
-                            "ozet": topic.get("Text"),
-                        })
-        except Exception:
-            pass
+        def _ddg_cek():
+            out = []
+            try:
+                ddg_url = f"https://api.duckduckgo.com/?q={urllib.parse.quote(sorgu)}&format=json&no_html=1&kl=tr-tr"
+                r = requests.get(ddg_url, headers=wiki_headers, timeout=4)
+                if r.status_code == 200:
+                    d = r.json()
+                    if d.get("AbstractText"):
+                        out.append({"kaynak": d.get("AbstractSource", "DuckDuckGo Bilgi"), "ozet": d.get("AbstractText")})
+                    for topic in d.get("RelatedTopics", [])[:2]:
+                        if isinstance(topic, dict) and topic.get("Text"):
+                            out.append({"kaynak": "Web Sonucu", "ozet": topic.get("Text")})
+            except Exception:
+                pass
+            return out
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            for fut in (ex.submit(_wiki_en_cek), ex.submit(_ddg_cek)):
+                try:
+                    sonuclar.extend(fut.result(timeout=4.5))
+                except Exception:
+                    pass
 
     # Tekrar eden kayıtları temizle
     benzersiz = []
@@ -10119,6 +10225,10 @@ if kullanici_girdisi:
                         tampon = tampon[m_bas.start() :]
                         html_gizli = True
                         _saydam_dusunme_goster(canvas_mesaj)
+                    elif ("`" not in tampon and "<" not in tampon):
+                        # Normal metin parçalarını 22 karakter bekletmeden ANINDA ekrana bas (sıfır yapay gecikme!)
+                        yield tampon
+                        tampon = ""
                     elif len(tampon) > 22:
                         yield tampon[:-22]
                         tampon = tampon[-22:]

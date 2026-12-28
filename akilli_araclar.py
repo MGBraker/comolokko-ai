@@ -281,42 +281,62 @@ def hatirlatici_istegi_coz(metin: str, simdi: datetime | None = None) -> dict | 
     }
 
 
+_HATIRLATICI_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_HATIRLATICI_CACHE_TTL = 30.0
+
+
 def _hatirlatici_dosya(kok_dizin: Path) -> Path:
     d = Path(kok_dizin)
     d.mkdir(parents=True, exist_ok=True)
     return d / "hatirlaticilar.json"
 
 
-def hatirlaticilari_yukle(uid: str, kok_dizin: Path) -> list[dict]:
+def hatirlaticilari_yukle(uid: str, kok_dizin: Path, zorla_yenile: bool = False) -> list[dict]:
+    import time as _t
+    simdi_ts = _t.monotonic()
+    if not zorla_yenile and uid in _HATIRLATICI_CACHE:
+        ts, cached = _HATIRLATICI_CACHE[uid]
+        if (simdi_ts - ts) < _HATIRLATICI_CACHE_TTL:
+            return [dict(x) for x in cached]
+    sonuc = None
     if not _misafir_mi(uid):
         try:
             b = bulut_oku(f"hatirlatici_{uid}")
             if isinstance(b, list):
-                return b
+                sonuc = b
         except Exception:
             pass
-    p = _hatirlatici_dosya(kok_dizin)
-    if p.exists():
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(d, list):
-                return d
-        except Exception:
-            pass
-    return []
+    if sonuc is None:
+        p = _hatirlatici_dosya(kok_dizin)
+        if p.exists():
+            try:
+                d = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(d, list):
+                    sonuc = d
+            except Exception:
+                pass
+    if sonuc is None:
+        sonuc = []
+    _HATIRLATICI_CACHE[uid] = (simdi_ts, [dict(x) for x in sonuc])
+    return sonuc
 
 
 def hatirlaticilari_kaydet(uid: str, kok_dizin: Path, liste: list[dict]):
-    temiz = liste[:100]
+    import threading as _th
+    import time as _t
+    temiz = [dict(x) for x in liste[:100]]
+    _HATIRLATICI_CACHE[uid] = (_t.monotonic(), temiz)
     try:
         _hatirlatici_dosya(kok_dizin).write_text(json.dumps(temiz, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
         pass
     if not _misafir_mi(uid):
-        try:
-            bulut_yaz(f"hatirlatici_{uid}", temiz)
-        except Exception:
-            pass
+        def _bg_yaz(u=uid, data=temiz):
+            try:
+                bulut_yaz(f"hatirlatici_{u}", data)
+            except Exception:
+                pass
+        _th.Thread(target=_bg_yaz, daemon=True).start()
 
 
 def hatirlatici_ekle(
