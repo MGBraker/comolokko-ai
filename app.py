@@ -2049,10 +2049,14 @@ def bulut_turbo_chat(
                             except Exception:
                                 pass
                         if ilk_delta:
-                            def _gemini_canli_akis(ilk=ilk_delta, it=satir_iter, resp_obj=r, not_basi=harici_uyari_notu):
-                                # Gemma 4 / Gemini akışında <thought>...</thought> iç düşüncelerini canlı süz!
+                            def _gemini_canli_akis(ilk=ilk_delta, it=satir_iter, resp_obj=r, not_basi=harici_uyari_notu, mdl_adi=g_model):
+                                # Gemma 4 / Gemini akışında <thought>...</thought> iç düşüncelerini canlı süz
+                                # + yanıt yarım kalırsa (finish_reason=length / kopma / kapanmamış kod bloğu) otomatik devam et!
                                 ic_dusunce = False
                                 tampon = ""
+                                uretilen_parcalar = []
+                                son_finish = None
+                                stream_koptu = False
 
                                 def _suz(parca: str):
                                     nonlocal ic_dusunce, tampon
@@ -2089,29 +2093,106 @@ def bulut_turbo_chat(
                                         yield not_basi
                                     p0 = _suz(ilk)
                                     if p0:
+                                        uretilen_parcalar.append(p0)
                                         yield p0
-                                    for raw_bytes in it:
-                                        if not raw_bytes:
-                                            continue
-                                        raw_line = raw_bytes.decode("utf-8", errors="replace")
-                                        if not raw_line.startswith("data:"):
-                                            continue
-                                        d_str = raw_line[5:].strip()
-                                        if d_str == "[DONE]":
-                                            break
-                                        try:
-                                            chunk_j = json.loads(d_str)
-                                            delta = chunk_j.get("choices", [{}])[0].get("delta", {}).get("content", "")
-                                            if delta:
-                                                temiz_d = _suz(delta)
-                                                if temiz_d:
-                                                    yield temiz_d
-                                        except Exception:
-                                            pass
+                                    try:
+                                        for raw_bytes in it:
+                                            if not raw_bytes:
+                                                continue
+                                            raw_line = raw_bytes.decode("utf-8", errors="replace")
+                                            if not raw_line.startswith("data:"):
+                                                continue
+                                            d_str = raw_line[5:].strip()
+                                            if d_str == "[DONE]":
+                                                break
+                                            try:
+                                                chunk_j = json.loads(d_str)
+                                                ch0 = chunk_j.get("choices", [{}])[0]
+                                                if ch0.get("finish_reason"):
+                                                    son_finish = ch0["finish_reason"]
+                                                delta = ch0.get("delta", {}).get("content", "")
+                                                if delta:
+                                                    temiz_d = _suz(delta)
+                                                    if temiz_d:
+                                                        uretilen_parcalar.append(temiz_d)
+                                                        yield temiz_d
+                                            except Exception:
+                                                pass
+                                    except Exception:
+                                        stream_koptu = True
                                     if not ic_dusunce and tampon:
+                                        uretilen_parcalar.append(tampon)
                                         yield tampon
                                 finally:
                                     resp_obj.close()
+
+                                # Yanıt token limitinden (length), akış kopmasından veya kapanmamış kod bloğundan yarım kaldıysa
+                                # baştan tekrar etmeden kaldığı yerden (en fazla 2 tur) otomatik eksiksiz tamamla!
+                                for _devam_tur in range(2):
+                                    mevcut_txt = "".join(uretilen_parcalar).strip()
+                                    yarim_mi = (
+                                        len(mevcut_txt) >= 40
+                                        and (
+                                            son_finish == "length"
+                                            or stream_koptu
+                                            or (mevcut_txt.count("```") % 2 == 1)
+                                        )
+                                    )
+                                    if not yarim_mi:
+                                        break
+                                    son_finish = None
+                                    stream_koptu = False
+                                    try:
+                                        devam_msj = api_mesajlar + [
+                                            {"role": "assistant", "content": mevcut_txt},
+                                            {"role": "user", "content": "Yanıtın tam ortasında kesildi. Başını kesinlikle tekrar etmeden, doğrudan kaldığın yerden devam ederek yanıtı eksiksiz tamamla."},
+                                        ]
+                                        devam_body = {
+                                            "model": "gemini-3.5-flash-lite",
+                                            "messages": devam_msj,
+                                            "temperature": _aktif_temp,
+                                            "max_tokens": 8192,
+                                            "reasoning_effort": "minimal",
+                                            "stream": True,
+                                        }
+                                        rd = _http_sess.post(
+                                            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                                            json=devam_body,
+                                            headers={"Content-Type": "application/json", "Authorization": f"Bearer {gemini_key}"},
+                                            stream=True,
+                                            timeout=(6, 45),
+                                        )
+                                        if rd.status_code != 200:
+                                            break
+                                        rd.encoding = "utf-8"
+                                        eklendi = False
+                                        try:
+                                            for rb in rd.iter_lines(decode_unicode=False):
+                                                if not rb:
+                                                    continue
+                                                rl = rb.decode("utf-8", errors="replace")
+                                                if not rl.startswith("data:"):
+                                                    continue
+                                                ds = rl[5:].strip()
+                                                if ds == "[DONE]":
+                                                    break
+                                                try:
+                                                    ch_d = json.loads(ds).get("choices", [{}])[0]
+                                                    if ch_d.get("finish_reason"):
+                                                        son_finish = ch_d["finish_reason"]
+                                                    dl = ch_d.get("delta", {}).get("content", "")
+                                                    if dl:
+                                                        eklendi = True
+                                                        uretilen_parcalar.append(dl)
+                                                        yield dl
+                                                except Exception:
+                                                    pass
+                                        finally:
+                                            rd.close()
+                                        if not eklendi:
+                                            break
+                                    except Exception:
+                                        break
                             return _gemini_canli_akis()
                         else:
                             r.close()
@@ -3432,7 +3513,8 @@ TEMEL_DIL_KURALLARI = (
     "10. DOĞRULUK & HALÜSİNASYON YASAĞI: Bilmediğin, emin olmadığın veya canlı aramada doğrulanamayan kesin resmi verileri ASLA UYDURMA! Özellikle KYK veya yemekhane menüleri, nöbetçi eczane, otobüs/vapur saati, maç skoru, sınav/duyuru tarihi, adres/telefon gibi resmi kayıtlarda: (a) Canlı arama sonuçlarında doğrulanmış bilgi varsa SADECE oradaki gerçek bilgiyi tarih ve kaynak belirterek aktar; (b) Resmi kayıtta sonuç yoksa kafandan menü/saat/skor uydurma ve resmi kaynağı paylaş. ÖNEMLİ: Yanıtında ASLA '[CANLI İNTERNET ARAMASI SONUÇLARI]' veya '[BUGÜNÜN GERÇEK TARİH VE SAATİ]' gibi dahili sistem etiketlerini metin olarak yazma; doğal Türkçe konuş!\n"
     "11. ÜRÜN & FİYAT KARŞILAŞTIRMA KURALI (KIVIRMAK KESİNLİKLE YASAK!): Kullanıcı HERHANGİ bir ürünün/hizmetin fiyatını sorduğunda ASLA 'fiyatlar değişkendir', 'kesin bir fiyat veremem', 'net bir rakam söylemem doğru olmaz', 'mağazalara bakmalısınız' gibi kaçamak veya kıvıran cümleler KURMA!\n"
     "   - Canlı ürün listesi elinde varsa: İLK CÜMLEDE doğrudan en düşük–en yüksek TL aralığını ve ortalama fiyatı net yaz! Hemen altına temiz bir **Markdown tablosu** kur: `| Marka & Ürün | Miktar / Özellik | Fiyat | Birim Fiyat | Satıcı |` (birim fiyat yoksa o sütunu çıkar) ve farklı markaları miktar/litre/kapasiteleriyle net sırala. Altına **🏆 En Fiyat/Performans Önerisi** başlığıyla en avantajlı 1–2 ürünü net gerekçesiyle yaz.\n"
-    "   - Canlı mağaza etiketi bulunamayan ürün/hizmetlerde (2. el araç, hizmet, özel ürün vb.) bile kullanıcıyı başından savma: İLK CÜMLEDE 'Türkiye piyasasında yaklaşık ... TL – ... TL bandındadır' şeklinde gerçekçi yaklaşık fiyat aralığını net ver (yaklaşık piyasa tahmini olduğunu kısaca not düş), fiyatı belirleyen 2–3 ana kriteri sırala ve güncel etiket için Akakçe/Cimri/Sahibinden linkini paylaş."
+    "   - Canlı mağaza etiketi bulunamayan ürün/hizmetlerde (2. el araç, hizmet, özel ürün vb.) bile kullanıcıyı başından savma: İLK CÜMLEDE 'Türkiye piyasasında yaklaşık ... TL – ... TL bandındadır' şeklinde gerçekçi yaklaşık fiyat aralığını net ver (yaklaşık piyasa tahmini olduğunu kısaca not düş), fiyatı belirleyen 2–3 ana kriteri sırala ve güncel etiket için Akakçe/Cimri/Sahibinden linkini paylaş.\n"
+    "12. EKSİKSİZ VE TAM CEVAP KURALI (YARIM BIRAKMAK YASAK!): Kullanıcının sorusundaki TÜM alt soruları, maddeleri, hesaplamaları, adımları ve kod bloklarını baştan sona eksiksiz tamamla. Asla '...gerisini sen tamamla', '...benzer şekilde devam eder', 'kısaca özetlemek gerekirse bu kadar' deyip cevabı yarım kesme!"
 )
 
 SISTEM_PROMPTLARI = {
@@ -10234,6 +10316,8 @@ if kullanici_girdisi:
                 if ilk_parca_geldi:
                     return
             except Exception:
+                if ilk_parca_geldi:
+                    return
                 pass
 
             # 1.5 Akış boş döndüyse tek seferlik senkron (stream=False) bulut kurtarma dene!
