@@ -8575,7 +8575,7 @@ if len(aktif_sohbet["mesajlar"]) > 0:
 
 # Karşılama Ekranı (Sohbet Boşsa — İlk mesaj gönderildiği an hero_slot.empty() ile anında kaybolur, sıfır zıplama!)
 hero_slot = st.empty()
-if len(aktif_sohbet["mesajlar"]) == 0:
+if len(aktif_sohbet["mesajlar"]) == 0 and not st.session_state.get("hizli_girdi"):
     with hero_slot.container():
         _yerel_hero = yerel_hero_onerileri(aktif_dil, aktif_kullanici.get("ad", ""), datetime.now().hour, st.session_state.get("oneri_tohumu", 0))
         _mod_map_dil = {"Sohbet": t("mod_sohbet", aktif_dil), "Spark": t("mod_spark", aktif_dil), "Öğrenci": t("mod_ogrenci", aktif_dil), "Kodlayıcı": t("mod_kod", aktif_dil)}
