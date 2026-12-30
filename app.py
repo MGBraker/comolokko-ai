@@ -3578,14 +3578,17 @@ ORNEK_DIYALOGLAR = [
 def _youtube_oynatma_istegi_mi(metin: str) -> str | None:
     """
     Kullanıcı 'ronaldo edit aç', 'barış manço gülpembe çal', 'lofi müzik aç', 'messi golleri izle'
-    gibi video/edit/klip/şarkı oynatma isteği yazdıysa temiz YouTube arama sorgusunu döndürür.
-    Kod/HTML/PC uygulaması veya AI video üretimi isteklerini kesinlikle yakalamaz.
+    gibi mevcut bir YouTube videosu/şarkısı/klip oynatma isteği yazdıysa temiz YouTube arama sorgusunu döndürür.
+    AI video/görsel üretimi, kod/HTML veya PC uygulaması isteklerini kesinlikle yakalamaz.
     """
     s = str(metin or "").strip()
     if not s or len(s) > 120 or "http://" in s or "https://" in s:
         return None
     m = turkce_kucuk(s)
-    if video_istegi_mi(s):
+    if video_istegi_mi(s) or gorsel_istegi_mi(s):
+        return None
+    # Yapay zeka üretim fiilleri varsa ASLA hazır YouTube videosu getirme!
+    if re.search(r"\b(üret|uret|oluştur|olustur|yap|yapar|yapabilir|çiz|ciz|hazırla|hazirla|canlandır|canlandir|istiyorum|isterim|lazım|lazim)\b", m) and "youtube" not in m:
         return None
     # Kod / oyun / web uygulaması / masaüstü PC uygulaması isteklerini hariç tut
     haric = (
@@ -3597,7 +3600,9 @@ def _youtube_oynatma_istegi_mi(metin: str) -> str | None:
     )
     if any(h in m for h in haric):
         return None
-    eylem_var = bool(re.search(r"\b(aç|ac|çal|cal|oynat|izle|dinle|bul|getir)\b", m))
+    eylem_var = bool(re.search(r"\b(aç|ac|çal|cal|oynat|izle|dinle)\b", m)) or (
+        "youtube" in m and bool(re.search(r"\b(bul|getir|göster|goster)\b", m))
+    )
     medya_ipucu = any(
         k in m
         for k in (
@@ -3658,50 +3663,82 @@ def _youtube_video_ara(sorgu: str, limit: int = 3) -> list[dict]:
     return vids
 
 def video_istegi_mi(metin: str) -> bool:
-    metin_l = turkce_kucuk(metin)
+    s = str(metin or "").strip()
+    if not s or "http://" in s or "https://" in s:
+        return False
+    metin_l = turkce_kucuk(s)
+    # Hazır YouTube izleme/çalma, yazılım/nasıl yapılır soruları veya indirme isteklerini hariç tut
+    haric_vid = (
+        "youtube", "fragman", "trailer", "maç özeti", "mac ozeti", "konser", "röportaj", "roportaj",
+        "şarkı", "sarki", "müzik", "muzik", "nasıl yapılır", "nasil yapilir", "nasıl çekilir",
+        "düzenleme programı", "edit programı", "video programı", "uygulama öner", "video indir",
+        "mp4 indir", "özetle", "ozetle", "transkript", "senaryo yaz", "senaryosu yaz", "kod", "html", "python",
+    )
+    if any(h in metin_l for h in haric_vid):
+        return False
+    # Sadece mevcut bir videoyu/editi açıp izlemek istiyorsa YouTube'a bırak ('ronaldo edit aç', 'kedi videosu izle')
+    if re.search(r"\b(aç|ac|izle|oynat|çal|cal|dinle)\b", metin_l) and not re.search(
+        r"\b(üret|uret|oluştur|olustur|yap|canlandır|canlandir|çevir|cevir|dönüştür|donustur)\b", metin_l
+    ):
+        return False
     tetikleyiciler = [
-        "video üret", "video oluştur", "video yap", "videosunu yap", "videosunu üret",
-        "video çek", "animasyon üret", "animasyon yap", "kısa video", "klip üret",
-        "videoya çevir", "hareketli video"
+        "video üret", "video oluştur", "video yap", "videosunu yap", "videosunu üret", "videosunu oluştur",
+        "videosunu istiyorum", "videosu istiyorum", "video istiyorum", "videosu isterim", "video isterim",
+        "videosu ver", "videosunu ver", "video ver", "videosunu gönder", "video gönder", "videosu lazım",
+        "video çek", "animasyon üret", "animasyon yap", "animasyon oluştur", "animasyon istiyorum",
+        "kısa video", "klip üret", "klip yap", "klip oluştur", "videoya çevir", "videoya dönüştür",
+        "fotoğrafı canlandır", "resmi canlandır", "fotoğrafı hareketlendir", "resmi hareketlendir", "hareketli video",
     ]
     if any(k in metin_l for k in tetikleyiciler):
         return True
-    if ("video" in metin_l or "klip" in metin_l) and any(x in metin_l for x in ["üret", "oluştur", "yap", "hazırla", "çiz", "canlandır"]):
+    if any(n in metin_l for n in ("video", "videosu", "videosunu", "klip", "animasyon")) and any(
+        x in metin_l
+        for x in (
+            "üret", "oluştur", "yap", "hazırla", "çiz", "canlandır", "hareketlendir",
+            "istiyorum", "isterim", "lazım", "ver", "gönder", "çek", "çevir", "dönüştür",
+        )
+    ):
         return True
     return False
 
 def gorsel_istegi_mi(metin: str) -> bool:
-    if video_istegi_mi(metin):
+    s = str(metin or "").strip()
+    if not s or "http://" in s or "https://" in s:
         return False
-    metin_l = turkce_kucuk(metin)
-    # 1. Kullanıcı açıkça ASCII, metinle/noktalarla çizim, kod/grafik veya diyagram istediyse görsel motoruna yönlendirme!
+    if video_istegi_mi(s):
+        return False
+    metin_l = turkce_kucuk(s)
+    # 1. Kullanıcı açıkça ASCII, metinle/noktalarla çizim, kod/grafik, ürün önerisi veya diyagram istediyse görsel motoruna yönlendirme!
     metin_cizim_istisnalari = [
         "ascii", "noktalarla", "noktayla", "karakterlerle", "metinle çiz", "yazıyla çiz",
         "slash", "sembollerle", "matplotlib", "seaborn", "plotly", "chart", "grafik",
         "diyagram", "mermaid", "akış şeması", "flowchart", "svg", "turtle", "canvas",
         "html", "css", "python ile", "kodla", "kodu yaz", "oyun",
         "altını çiz", "sınır çiz", "yol haritası", "plan çiz", "rota çiz",
-        "çizelge", "nasıl çizilir", "çizim tekniği", "çizim dersi", "çizgi roman senaryo"
+        "çizelge", "nasıl çizilir", "çizim tekniği", "çizim dersi", "çizgi roman senaryo",
+        "fotoğraf makinesi", "kamera öner", "fiyatı", "kaç tl", "ne kadar",
     ]
     if any(ist in metin_l for ist in metin_cizim_istisnalari):
         return False
     # 2. Doğrudan görsel / çizim kalıpları
     tetikleyiciler = [
         "görsel üret", "resim üret", "görsel oluştur", "resim oluştur",
+        "görsel istiyorum", "resim istiyorum", "fotoğraf istiyorum", "fotoğrafını istiyorum",
+        "görselini istiyorum", "resmini istiyorum", "resmi lazım", "görseli lazım", "fotoğrafı lazım",
         "fotoğraf üret", "fotoğraf oluştur", "fotoğraf bul", "resim bul", "görsel bul",
         "fotoğraf gönder", "resim gönder", "görsel gönder", "fotoğrafı bulsana",
         "resmini yap", "resmini çiz", "görsel çiz", "fotoğrafını yap", "fotoğrafını çiz",
         "çizsene", "çiziver", "çizer misin", "çizebilir misin", "çizdir", "resmini göster",
         "illüstrasyon", "illustrasyon", "duvar kağıdı", "wallpaper",
-        "logo tasarla", "logo yap", "afiş tasarla", "poster tasarla", "karikatür çiz", "portre çiz"
+        "logo tasarla", "logo yap", "logo istiyorum", "afiş tasarla", "poster tasarla", "karikatür çiz", "portre çiz"
     ]
     if any(k in metin_l for k in tetikleyiciler):
         return True
     # 3. Doğal Türkçe "bana bir kedi çiz", "araba çiz", "şunu çiz" kalıpları (ASCII'ye düşmesini %100 engeller!)
     if re.search(r"\b(çiz|çizelim|çizsin|çizip|resmet|resimle)\b", metin_l):
         return True
-    if any(n in metin_l for n in ["görsel", "resim", "fotoğraf", "logo", "afiş", "poster", "karikatür", "portre"]) and any(
-        x in metin_l for x in ["bul", "yap", "göster", "gönder", "ver", "çiz", "üret", "oluştur", "tasarla", "hazırla"]
+    if any(n in metin_l for n in ["görsel", "resim", "resmi", "fotoğraf", "foto", "logo", "afiş", "poster", "karikatür", "portre", "wallpaper"]) and any(
+        x in metin_l for x in ["bul", "yap", "göster", "gönder", "ver", "çiz", "üret", "oluştur", "tasarla", "hazırla", "istiyorum", "isterim", "lazım"]
     ):
         return True
     return False
@@ -3773,14 +3810,15 @@ TURK_KULTUR_GORSEL_TARIFLERI = {
     "halay": "people standing shoulder to shoulder holding little fingers dancing traditional Turkish halay folk dance, leader waving a white handkerchief"
 }
 
-def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, stil: str = "Sinematik & Gerçekçi") -> str:
+def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, stil: str = "Doğal (İsteğime Göre)") -> str:
     """Türkçe görsel/video isteğini kültürel obje anatomisi ve net ışık/kompozisyonla amiral gemisi İngilizce prompta çevirir."""
     temiz = re.sub(
-        r"\b(bana|şu|sahnenin|görselini|videosunu|video|klip|animasyon|lütfen|görsel|görseli|resim|resmi|fotoğraf|fotoğrafı|resmini|üret|çiz|çizsene|çiziver|çizer|çizebilir|misin|çizdir|tasarla|resmet|gönder|yap|oluştur|bulsana|bul|göster|hazırla|ver)\b",
+        r"\b(bana|şu|sahnenin|görselini|görseli|videosunu|videosu|videoyu|videoya|video|klip|animasyon|animasyonu|lütfen|görsel|resim|resmi|resmini|fotoğraf|fotoğrafı|fotoğrafını|foto|üret|üretebilir|çiz|çizsene|çiziver|çizer|çizebilir|misin|mısın|musun|mısınız|çizdir|tasarla|resmet|gönder|yap|yapar|yapabilir|oluştur|oluşturabilir|bulsana|bul|göster|hazırla|ver|verebilir|versene|istiyorum|isterim|lazım|çevir|dönüştür|canlandır|hareketlendir|çek)\b",
         "",
         kullanici_istegi,
         flags=re.IGNORECASE
-    ).strip(" :.,;?-")
+    )
+    temiz = re.sub(r"\s+", " ", temiz).strip(" :.,;?-")
     if not temiz:
         temiz = kullanici_istegi
 
@@ -7194,7 +7232,7 @@ if st.session_state.aktif_ekran == "Resimler":
                     ing_prompt = gorsel_promptu_ingilizceye_cevir(yeni_gorsel_istegi, st.session_state.secili_model, secili_stil)
                     st.code(ing_prompt, language="text")
 
-                    st.write(f"**Adım 2:** Yüksek çözünürlüklü ({gw}x{gh}) görsel çiziliyor (HF Router / Z-Image-Turbo / Qwen-Image / FLUX)...")
+                    st.write(f"**Adım 2:** Yüksek çözünürlüklü ({gw}x{gh}) görsel çiziliyor (FLUX.1-Schnell → Z-Image-Turbo → Qwen-Image-2512 → Pollinations FLUX)...")
                     img, motor_adi = gorsel_uret(ing_prompt, genislik=gw, yukseklik=gh, oran=oran_secim)
                     if img:
                         kayit_yolu = gorseli_diske_kaydet(img, yeni_gorsel_istegi, motor_adi=motor_adi)
@@ -7721,7 +7759,7 @@ if st.session_state.aktif_ekran == "Videolar":
             Video Stüdyosu & AI Klip Motoru
         </h2>
         <p style="color:#8e8c85; font-size:0.9rem; margin-bottom:20px;">
-            Metinden veya yüklediğin fotoğraftan yapay zeka destekli sinematik MP4 videolar üret (Gemini Omni 1.2 Flash • LTX-2.3 • LTX-2 Turbo • Wan 2.2 Fast 14B).
+            Metinden veya yüklediğin fotoğraftan gerçek yapay zeka MP4 videoları üret (LTX-2 Turbo • LTX-2.3 Sesli AI Video • Wan 2.2 Fast 14B). Normal sohbette de doğrudan "… videosu yap / istiyorum" yazabilirsin.
         </p>
         """,
         unsafe_allow_html=True
@@ -7755,9 +7793,9 @@ if st.session_state.aktif_ekran == "Videolar":
 
             if hizli_go:
                 with st.status("Görsel Yapay Zeka ile Videoya Dönüştürülüyor...", expanded=True) as hv_st:
-                    ing_hv = gorsel_promptu_ingilizceye_cevir(hizli_hareket, st.session_state.secili_model, st.session_state.gorsel_stili)
+                    ing_hv = gorsel_promptu_ingilizceye_cevir(hizli_hareket, st.session_state.secili_model, "Doğal (İsteğime Göre)")
                     st.code(ing_hv, language="text")
-                    st.write("**Adım 2:** Gemini Omni 1.2 Flash / LTX-2.3 / LTX-2 Turbo / Wan 2.2 Fast motoru çalışıyor...")
+                    st.write("**Adım 2:** Gerçek AI Video motoru çalışıyor (LTX-2 Turbo → LTX-2.3 Sesli → Wan 2.2 Fast 14B)...")
                     mp4_bytes, v_motor = video_uret_gelismis(ing_hv, kaynak_gorsel=kaynak_hizli_pil, sure_sn=hizli_sure)
                     if mp4_bytes:
                         vyol = videoyu_diske_kaydet(mp4_bytes, f"I2V: {hizli_hareket}", motor_adi=v_motor)
@@ -7778,18 +7816,11 @@ if st.session_state.aktif_ekran == "Videolar":
             v_prompt = st.text_area(
                 "Video Sahnesi (Türkçe)",
                 placeholder=kisisel_oneri["video_placeholder"],
-                height=84,
+                height=88,
                 key="vid_t2v_prompt",
             )
             st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
-            vc1_s, vc2, vc3 = st.columns([2.2, 1.3, 1.5], gap="medium")
-            with vc1_s:
-                v_stil = st.selectbox(
-                    "Video Stili",
-                    ["Doğal (İsteğime Göre)", "Sinematik & Gerçekçi", "3D Render", "Anime & Manga", "Cyberpunk"],
-                    index=0,
-                    key="vid_t2v_stil",
-                )
+            vc2, vc3 = st.columns([1.4, 2.6], gap="medium")
             with vc2:
                 v_sure = st.selectbox("Video Süresi", [3, 4, 5, 6], index=1, format_func=lambda x: f"{x} saniye", key="vid_t2v_sure")
             with vc3:
@@ -7799,9 +7830,9 @@ if st.session_state.aktif_ekran == "Videolar":
             if v_uret_btn and v_prompt.strip():
                 with st.status("AI Video Motoru Çalışıyor...", expanded=True) as v_st:
                     st.write("**Adım 1:** Sahne net İngilizce sinematik video promptuna çevriliyor...")
-                    ing_v = gorsel_promptu_ingilizceye_cevir(v_prompt, st.session_state.secili_model, v_stil)
+                    ing_v = gorsel_promptu_ingilizceye_cevir(v_prompt, st.session_state.secili_model, "Doğal (İsteğime Göre)")
                     st.code(ing_v, language="text")
-                    st.write("**Adım 2:** Gerçek AI Video motorları deneniyor (Gemini Omni 1.2 → LTX-2.3 → LTX-2 Turbo → Wan 2.2)...")
+                    st.write("**Adım 2:** Gerçek AI Video motorları çalışıyor (LTX-2 Turbo → LTX-2.3 Sesli → Wan 2.2 Fast 14B)...")
                     mp4_bytes, v_motor = video_uret_gelismis(ing_v, kaynak_gorsel=None, sure_sn=v_sure)
                     if mp4_bytes:
                         vyol = videoyu_diske_kaydet(mp4_bytes, v_prompt, motor_adi=v_motor)
@@ -7837,7 +7868,7 @@ if st.session_state.aktif_ekran == "Videolar":
 
             if i2v_btn and kaynak_pil is not None:
                 with st.status("Görsel Videoya Dönüştürülüyor...", expanded=True) as iv_st:
-                    ing_iv = gorsel_promptu_ingilizceye_cevir(i2v_hareket, st.session_state.secili_model, st.session_state.gorsel_stili)
+                    ing_iv = gorsel_promptu_ingilizceye_cevir(i2v_hareket, st.session_state.secili_model, "Doğal (İsteğime Göre)")
                     st.code(ing_iv, language="text")
                     mp4_bytes, v_motor = video_uret_gelismis(ing_iv, kaynak_gorsel=kaynak_pil, sure_sn=4)
                     if mp4_bytes:
@@ -10073,8 +10104,8 @@ if kullanici_girdisi:
         if secili_arac_bu_tur == "video":
             st.session_state.aktif_arac = None
         with st.chat_message("assistant"):
-            with st.status("AI Video Motoru Çalışıyor...", expanded=True) as status_kutu:
-                adim_kaydet("Video üretim isteği algılandı (Doğal / İsteğime Göre)", status_kutu)
+            with st.status("🎬 AI Video Motoru Çalışıyor...", expanded=True) as status_kutu:
+                adim_kaydet("Doğal dil video üretim isteği algılandı — sahne hazırlanıyor...", status_kutu)
                 ing_v_prompt = gorsel_promptu_ingilizceye_cevir(
                     kullanici_girdisi,
                     st.session_state.secili_model,
@@ -10082,7 +10113,7 @@ if kullanici_girdisi:
                 )
                 status_kutu.code(ing_v_prompt, language="text")
                 kaynak_img = yuklenen_resimler[0] if yuklenen_resimler else None
-                adim_kaydet("AI video akışı hazırlanıyor (Gemini Omni 1.2 → LTX-2.3 → LTX-2 Turbo → Wan 2.2)...", status_kutu)
+                adim_kaydet("Gerçek AI Video üretiliyor (LTX-2 Turbo → LTX-2.3 Sesli → Wan 2.2 Fast 14B)...", status_kutu)
 
                 mp4_bytes, v_motor = video_uret_gelismis(ing_v_prompt, kaynak_gorsel=kaynak_img, sure_sn=4)
                 gecen_sure = f"{time.time() - baslangic_zamani:.2f} sn"
@@ -10093,8 +10124,8 @@ if kullanici_girdisi:
                     status_kutu.update(label=f"Video hazır ({gecen_sure})", state="complete", expanded=False)
 
                     aciklama_metni = (
-                        f"**{st.session_state.gorsel_stili}** tarzında hazırlanan video hazır! "
-                        f"*(Motor: **{v_motor}** • Video Stüdyosu galerisine de kaydedildi)*"
+                        f"🎬 **Videon hazır!** "
+                        f"*(Motor: **{v_motor}** • Video Stüdyosu galerisine de otomatik kaydedildi)*"
                     )
                     st.markdown(aciklama_metni)
                     st.video(mp4_bytes)
@@ -10187,17 +10218,25 @@ if kullanici_girdisi:
         gw, gh = boyut_harita.get(oran_sec, (1024, 1024))
         if secili_arac_bu_tur == "gorsel":
             st.session_state.aktif_arac = None
+        _g_low = turkce_kucuk(kullanici_girdisi)
+        _sohbet_g_stil = (
+            "Anime & Manga" if ("anime" in _g_low or "manga" in _g_low)
+            else "Cyberpunk" if "cyberpunk" in _g_low
+            else "3D Render" if ("3d" in _g_low or "pixar" in _g_low)
+            else "Yağlı Boya Tablo" if ("yağlı boya" in _g_low or "tablo" in _g_low)
+            else "Doğal (İsteğime Göre)"
+        )
         with st.chat_message("assistant"):
-            with st.status("Amiral Gemisi Görsel Motoru Çalışıyor...", expanded=True) as status_kutu:
-                adim_kaydet(f"Görsel üretim isteği algılandı ({st.session_state.gorsel_stili} • {oran_sec})", status_kutu)
-                adim_kaydet("Türkçe açıklama amiral gemisi İngilizce prompta çevriliyor...", status_kutu)
+            with st.status("🎨 AI Görsel Motoru Çalışıyor...", expanded=True) as status_kutu:
+                adim_kaydet(f"Görsel üretim isteği algılandı ({oran_sec})", status_kutu)
+                adim_kaydet("Türkçe açıklama İngilizce sahne promptuna çevriliyor...", status_kutu)
                 ing_prompt = gorsel_promptu_ingilizceye_cevir(
                     kullanici_girdisi,
                     st.session_state.secili_model,
-                    st.session_state.gorsel_stili
+                    _sohbet_g_stil,
                 )
                 status_kutu.code(ing_prompt, language="text")
-                adim_kaydet(f"Görsel {gw}x{gh} çözünürlükte çiziliyor (Gemini / Z-Image-Turbo / Qwen-Image / FLUX)...", status_kutu)
+                adim_kaydet(f"Görsel {gw}x{gh} çözünürlükte çiziliyor (FLUX.1-Schnell → Z-Image-Turbo → Qwen-Image-2512 → Pollinations FLUX)...", status_kutu)
 
                 uretilen, motor_adi = gorsel_uret(ing_prompt, genislik=gw, yukseklik=gh, oran=oran_sec)
                 gecen_sure = f"{time.time() - baslangic_zamani:.2f} sn"
@@ -10208,7 +10247,7 @@ if kullanici_girdisi:
                     status_kutu.update(label=f"Görsel hazır ({gecen_sure})", state="complete", expanded=False)
 
                     aciklama_metni = (
-                        f"**{st.session_state.gorsel_stili}** tarzında hazırlanan görsel hazır! "
+                        f"🎨 **Görselin hazır!** "
                         f"*(Motor: **{motor_adi}** • Görsel Stüdyosu galerisine de otomatik kaydedildi)*"
                     )
                     st.markdown(aciklama_metni)

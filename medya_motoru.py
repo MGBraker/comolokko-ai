@@ -81,7 +81,7 @@ def _gradio_cagri_yap(base_url: str, endpoint: str, data: list, headers: dict, t
         f"{base_url}/gradio_api/call{endpoint}/{eid}",
         headers=headers,
         stream=True,
-        timeout=min(timeout_s, 60),
+        timeout=(10, min(max(timeout_s, 30), 125)),
     )
     last_ev = ""
     t0 = time.time()
@@ -136,25 +136,28 @@ def _gradio_medya_url_bul(obj, base_url: str) -> str | None:
     return None
 
 
+_GEMINI_MEDIA_429_UNTIL = {"image": 0.0, "video": 0.0}
+
+
 # ==============================================================================
 # 1. ÇOK KATMANLI AMİRAL GEMİSİ GÖRSEL ÜRETİM MOTORU
 # ==============================================================================
 def _gemini_gorsel_uret(ingilizce_prompt: str, oran: str = "1:1") -> tuple[Image.Image | None, str]:
-    """GEMINI_API_KEY varsa Google'ın en yeni Gemini 3 Pro Image / 3.1 Flash Image motorlarıyla görsel üretir."""
+    """GEMINI_API_KEY ücretli görsel kotasına sahipse Google Gemini Image motorlarıyla görsel üretir."""
     api_key = gizli_anahtar_al("GEMINI_API_KEY")
-    if not api_key:
+    if not api_key or time.time() < _GEMINI_MEDIA_429_UNTIL["image"]:
         return None, ""
 
-    # En yeni Google Native Image modelleri (eski Imagen 3 kaldırıldı!)
+    # En yeni Google Native Image modelleri (Free Tier 429 dönerse 15 dk anında atlanır)
     g_headers = {"x-goog-api-key": api_key}
-    for model_ad in ["gemini-3-pro-image", "gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "nano-banana-pro-preview"]:
+    for model_ad in ["gemini-3.1-flash-image", "gemini-3-pro-image", "gemini-nano-banana-3"]:
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_ad}:generateContent"
             body = {
                 "contents": [{"parts": [{"text": f"Generate a high-resolution photorealistic image ({oran} aspect ratio): {ingilizce_prompt}"}]}],
                 "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
             }
-            r = requests.post(url, json=body, headers=g_headers, timeout=45)
+            r = requests.post(url, json=body, headers=g_headers, timeout=35)
             if r.status_code == 200:
                 cands = r.json().get("candidates", [])
                 for c in cands:
@@ -164,7 +167,8 @@ def _gemini_gorsel_uret(ingilizce_prompt: str, oran: str = "1:1") -> tuple[Image
                             raw = base64.b64decode(inline["data"])
                             return Image.open(io.BytesIO(raw)).convert("RGB"), f"Google {model_ad}"
             elif r.status_code == 429:
-                # Ücretsiz kota doluysa diğer Gemini görsel modellerinde boşuna bekleme
+                # Ücretsiz katmanda kota=0 ise sonraki çağrılarda beklemeden direkt HF/FLUX'a geç
+                _GEMINI_MEDIA_429_UNTIL["image"] = time.time() + 900.0
                 break
         except Exception:
             pass
@@ -215,48 +219,47 @@ def gorsel_uret_gelismis(
 
     hf_havuz = [
         (
-            "FLUX.2-klein-9B (Black Forest Labs)",
-            "https://black-forest-labs-flux-2-klein-9b.hf.space",
-            "/generate",
-            lambda s: [ingilizce_prompt, [], "Distilled (4 steps)", s, True, genislik, yukseklik, 4, 1.0, False],
-        ),
-        (
-            "FLUX.2-dev (Black Forest Labs)",
-            "https://black-forest-labs-flux-2-dev.hf.space",
+            "FLUX.1-Schnell (Black Forest Labs)",
+            "https://black-forest-labs-flux-1-schnell.hf.space",
             "/infer",
-            lambda s: [ingilizce_prompt, [], s, True, genislik, yukseklik, 28, 4.0, True],
+            lambda s: [ingilizce_prompt, s, True, genislik, yukseklik, 4],
+            25,
         ),
         (
             "Z-Image-Turbo (Alibaba)",
             "https://tongyi-mai-z-image-turbo.hf.space",
             "/generate",
             lambda s: [ingilizce_prompt, z_res_str, s, 8, 3.0, True, []],
+            38,
         ),
         (
             "Qwen-Image-2512",
             "https://qwen-qwen-image-2512.hf.space",
             "/infer",
-            lambda s: [ingilizce_prompt, s, True, oran, 4.0, 32, True],
+            lambda s: [ingilizce_prompt, s, True, oran, 4.0, 28, True],
+            40,
         ),
         (
             "Z-Image-Turbo (Mirror)",
             "https://mrfakename-z-image-turbo.hf.space",
             "/generate_image",
-            lambda s: [ingilizce_prompt, yukseklik, genislik, 9, s, True],
+            lambda s: [ingilizce_prompt, yukseklik, genislik, 8, s, True],
+            32,
         ),
         (
-            "FLUX.1-Krea-dev",
-            "https://black-forest-labs-flux-1-krea-dev.hf.space",
-            "/infer",
-            lambda s: [ingilizce_prompt, s, True, genislik, yukseklik, 4.5, 24],
+            "FLUX.2-klein-9B (Black Forest Labs)",
+            "https://black-forest-labs-flux-2-klein-9b.hf.space",
+            "/generate",
+            lambda s: [ingilizce_prompt, [], "Distilled (4 steps)", s, True, genislik, yukseklik, 4, 1.0, False],
+            22,
         ),
     ]
 
     ardisik_kota_hatasi = 0
-    for idx_s, (motor_ad, base_url, ep, payload_fn) in enumerate(hf_havuz):
+    for idx_s, (motor_ad, base_url, ep, payload_fn, t_limit) in enumerate(hf_havuz):
         try:
             each_seed = (seed + idx_s * 7919) % 2147483647
-            sonuc, kota_doldu = _gradio_cagri_yap(base_url, ep, payload_fn(each_seed), hf_headers, timeout_s=40)
+            sonuc, kota_doldu = _gradio_cagri_yap(base_url, ep, payload_fn(each_seed), hf_headers, timeout_s=t_limit)
             if sonuc:
                 img_url = _gradio_medya_url_bul(sonuc, base_url)
                 if img_url:
@@ -326,9 +329,9 @@ def gorsel_uret_gelismis(
         except Exception:
             pass
 
-    # 3. Son Yedek Motor (Pollinations Sana — 2026 canlı aktif model)
+    # 3. Hızlı & Anahtarsız Yedek Motor (Pollinations FLUX — canlı HTTP 200)
     encoded = urllib.parse.quote(ingilizce_prompt)
-    for pol_model in ("sana", "flux"):
+    for pol_model in ("flux", "turbo"):
         url = (
             f"https://image.pollinations.ai/prompt/{encoded}"
             f"?model={pol_model}&width={genislik}&height={yukseklik}&seed={seed % 1000000}&nologo=true&private=true"
@@ -337,15 +340,7 @@ def gorsel_uret_gelismis(
             resp = requests.get(url, timeout=28)
             if resp.status_code == 200 and len(resp.content) > 5000:
                 img = Image.open(io.BytesIO(resp.content)).convert("RGB")
-                w, h = img.size
-                if h >= 512:
-                    img = img.crop((0, 0, w, h - 44)).resize((w, h), Image.Resampling.LANCZOS)
-                anahtar_var = bool(hf_token or gizli_anahtar_al("GEMINI_API_KEY"))
-                etiket = (
-                    f"Pollinations {pol_model.upper()} (GPU kotası nedeniyle yedek)"
-                    if anahtar_var
-                    else f"Pollinations {pol_model.upper()} (Yedek Motor)"
-                )
+                etiket = f"Pollinations {pol_model.upper()} (Hızlı Yedek)"
                 return img, etiket
         except Exception:
             pass
@@ -362,7 +357,7 @@ def _gemini_omni_video_uret(
 ) -> tuple[bytes | None, str]:
     """Google Gemini Omni 1.2 Flash (Interactions API) ile gerçek 720p + doğal sesli AI video üretir."""
     api_key = gizli_anahtar_al("GEMINI_API_KEY")
-    if not api_key:
+    if not api_key or time.time() < _GEMINI_MEDIA_429_UNTIL["video"]:
         return None, ""
     try:
         headers = {
@@ -391,8 +386,11 @@ def _gemini_omni_video_uret(
                 "input": inp_payload,
                 "background": True,
             },
-            timeout=25,
+            timeout=15,
         )
+        if r.status_code == 429:
+            _GEMINI_MEDIA_429_UNTIL["video"] = time.time() + 900.0
+            return None, ""
         if r.status_code != 200:
             return None, ""
         iid = r.json().get("id")
@@ -586,60 +584,60 @@ def video_uret_gelismis(
     zerogpu_kota_doldu = False
     hareket_prompt = f"{ingilizce_prompt}, lively realistic character expressions and smooth cinematic camera motion"
 
-    # 1. Lightricks LTX-2.3 (2026 Amiral Gemisi — Doğrudan T2V veya I2V + Ses!)
+    # 1. AlexNasa LTX-2 Turbo (En Hızlı Gerçek AI Video — ~35 sn, Doğrudan T2V & I2V!)
     try:
-        ltx23_base = "https://lightricks-ltx-2-3.hf.space"
-        f_obj_23 = None
+        ltx2_base = "https://alexnasa-ltx-2-turbo.hf.space"
+        f_obj_2 = None
+        gen_mode = "Text-to-Video"
         if kaynak_gorsel is not None:
-            up_23 = _gradio_dosya_yukle(ltx23_base, kaynak_gorsel, hf_headers)
-            if up_23:
-                f_obj_23 = _gradio_filedata(ltx23_base, up_23)
-        ltx23_data = [
-            f_obj_23,
-            hareket_prompt,
-            float(min(max(3.0, sure_sn), 5.0)),
-            False,
-            seed % 100000,
-            True,
-            512,
-            768,
+            up_2 = _gradio_dosya_yukle(ltx2_base, kaynak_gorsel, hf_headers)
+            if up_2:
+                f_obj_2 = _gradio_filedata(ltx2_base, up_2)
+                gen_mode = "Image-to-Video"
+        ltx2_data = [
+            f_obj_2, None, hareket_prompt, None, gen_mode, False,
+            seed % 100000, True, 512, 768, "No LoRA", None,
         ]
-        sonuc, kota = _gradio_cagri_yap(ltx23_base, "/generate_video", ltx23_data, hf_headers, timeout_s=95)
+        sonuc, kota = _gradio_cagri_yap(ltx2_base, "/generate_video", ltx2_data, hf_headers, timeout_s=115)
         if kota:
             zerogpu_kota_doldu = True
         if sonuc:
-            v_url = _gradio_medya_url_bul(sonuc, ltx23_base)
+            v_url = _gradio_medya_url_bul(sonuc, ltx2_base)
             if v_url:
                 vr = requests.get(v_url, headers=hf_headers, timeout=45)
                 if vr.status_code == 200 and len(vr.content) > 20000:
-                    return vr.content, "Lightricks LTX-2.3 (Gerçek AI Video)"
+                    return vr.content, "LTX-2 Turbo (Gerçek AI Video)"
     except Exception:
         pass
 
-    # 2. AlexNasa LTX-2 Turbo (Hızlı T2V & I2V — ZeroGPU kotası dolmadıysa)
+    # 2. Lightricks LTX-2.3 (Sesli Gerçek AI Video — ~57 sn, T2V & I2V + Doğal Ses!)
     if not zerogpu_kota_doldu:
         try:
-            ltx2_base = "https://alexnasa-ltx-2-turbo.hf.space"
-            f_obj_2 = None
-            gen_mode = "Text-to-Video"
+            ltx23_base = "https://lightricks-ltx-2-3.hf.space"
+            f_obj_23 = None
             if kaynak_gorsel is not None:
-                up_2 = _gradio_dosya_yukle(ltx2_base, kaynak_gorsel, hf_headers)
-                if up_2:
-                    f_obj_2 = _gradio_filedata(ltx2_base, up_2)
-                    gen_mode = "Image-to-Video"
-            ltx2_data = [
-                f_obj_2, None, hareket_prompt, None, gen_mode, False,
-                seed % 100000, True, 512, 768, "No LoRA", None,
+                up_23 = _gradio_dosya_yukle(ltx23_base, kaynak_gorsel, hf_headers)
+                if up_23:
+                    f_obj_23 = _gradio_filedata(ltx23_base, up_23)
+            ltx23_data = [
+                f_obj_23,
+                hareket_prompt,
+                float(min(max(3.0, sure_sn), 5.0)),
+                False,
+                seed % 100000,
+                True,
+                512,
+                768,
             ]
-            sonuc, kota = _gradio_cagri_yap(ltx2_base, "/generate_video", ltx2_data, hf_headers, timeout_s=85)
+            sonuc, kota = _gradio_cagri_yap(ltx23_base, "/generate_video", ltx23_data, hf_headers, timeout_s=120)
             if kota:
                 zerogpu_kota_doldu = True
             if sonuc:
-                v_url = _gradio_medya_url_bul(sonuc, ltx2_base)
+                v_url = _gradio_medya_url_bul(sonuc, ltx23_base)
                 if v_url:
                     vr = requests.get(v_url, headers=hf_headers, timeout=45)
                     if vr.status_code == 200 and len(vr.content) > 20000:
-                        return vr.content, "LTX-2 Turbo (Gerçek AI Video)"
+                        return vr.content, "Lightricks LTX-2.3 (Sesli Gerçek AI Video)"
         except Exception:
             pass
 
