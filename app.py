@@ -3662,6 +3662,31 @@ def _youtube_video_ara(sorgu: str, limit: int = 3) -> list[dict]:
         pass
     return vids
 
+def video_suresi_coz(metin: str, varsayilan: int = 5) -> int:
+    """Kullanıcının Türkçe mesajından/tarifinden istenen video süresini (saniye) çözer; 6 sn sınırı yoktur (3–60 sn)."""
+    m = turkce_kucuk(str(metin or ""))
+    if not m:
+        return varsayilan
+    if re.search(r"\byarım\s+dakika", m):
+        return 30
+    dk_m = re.search(r"\b(\d+(?:[.,]\d+)?)\s*(?:dakikalık|dakika|dk'?lık|dk)\b", m)
+    if dk_m:
+        try:
+            sn = int(round(float(dk_m.group(1).replace(",", ".")) * 60))
+            return max(3, min(sn, 60))
+        except Exception:
+            pass
+    sn_m = re.search(r"\b(\d+)\s*(?:saniyelik|saniye|sn'?lik|sn|sec|seconds?)\b", m)
+    if sn_m:
+        try:
+            return max(3, min(int(sn_m.group(1)), 60))
+        except Exception:
+            pass
+    if "uzun video" in m or "uzun bir video" in m:
+        return 10
+    return varsayilan
+
+
 def video_istegi_mi(metin: str) -> bool:
     s = str(metin or "").strip()
     if not s or "http://" in s or "https://" in s:
@@ -3813,9 +3838,15 @@ TURK_KULTUR_GORSEL_TARIFLERI = {
 def gorsel_promptu_ingilizceye_cevir(kullanici_istegi: str, aktif_model: str, stil: str = "Doğal (İsteğime Göre)") -> str:
     """Türkçe görsel/video isteğini kültürel obje anatomisi ve net ışık/kompozisyonla amiral gemisi İngilizce prompta çevirir."""
     temiz = re.sub(
-        r"\b(bana|şu|sahnenin|görselini|görseli|videosunu|videosu|videoyu|videoya|video|klip|animasyon|animasyonu|lütfen|görsel|resim|resmi|resmini|fotoğraf|fotoğrafı|fotoğrafını|foto|üret|üretebilir|çiz|çizsene|çiziver|çizer|çizebilir|misin|mısın|musun|mısınız|çizdir|tasarla|resmet|gönder|yap|yapar|yapabilir|oluştur|oluşturabilir|bulsana|bul|göster|hazırla|ver|verebilir|versene|istiyorum|isterim|lazım|çevir|dönüştür|canlandır|hareketlendir|çek)\b",
+        r"\b(?:\d+(?:[.,]\d+)?\s*(?:saniyelik|saniye|sn'?lik|sn|dakikalık|dakika|dk'?lık|dk|sec|seconds?)|yarım\s+dakika(?:lık)?)\b",
         "",
         kullanici_istegi,
+        flags=re.IGNORECASE,
+    )
+    temiz = re.sub(
+        r"\b(bana|şu|sahnenin|görselini|görseli|videosunu|videosu|videoyu|videoya|video|klip|animasyon|animasyonu|lütfen|görsel|resim|resmi|resmini|fotoğraf|fotoğrafı|fotoğrafını|foto|üret|üretebilir|çiz|çizsene|çiziver|çizer|çizebilir|misin|mısın|musun|mısınız|çizdir|tasarla|resmet|gönder|yap|yapar|yapabilir|oluştur|oluşturabilir|bulsana|bul|göster|hazırla|ver|verebilir|versene|istiyorum|isterim|lazım|çevir|dönüştür|canlandır|hareketlendir|çek|olsun|uzunluğunda)\b",
+        "",
+        temiz,
         flags=re.IGNORECASE
     )
     temiz = re.sub(r"\s+", " ", temiz).strip(" :.,;?-")
@@ -7777,11 +7808,10 @@ if st.session_state.aktif_ekran == "Videolar":
                 st.image(kaynak_hizli_pil, use_container_width=True)
             with hc_ctrl:
                 hizli_hareket = st.text_input(
-                    "Videoda ne olsun? (Hareket / Kamera Tarifi)",
+                    "Videoda ne olsun? (Hareket / Kamera Tarifi — istersen süreyi yaz, örn: 10 saniye)",
                     value=secili_g_prompt or "Karakterler canlanıyor, yumuşak sinematik kamera hareketi",
                     key="vid_hizli_i2v_prompt"
                 )
-                hizli_sure = st.selectbox("Video Süresi", [3, 4, 5], index=1, format_func=lambda x: f"{x} saniye", key="vid_hizli_i2v_sure")
                 hb1, hb2 = st.columns([2.2, 1])
                 with hb1:
                     hizli_go = st.button("Bu Görseli Videoya Çevir (MP4)", icon=":material/movie:", type="primary", use_container_width=True, key="btn_hizli_i2v_go")
@@ -7792,7 +7822,8 @@ if st.session_state.aktif_ekran == "Videolar":
                         st.rerun()
 
             if hizli_go:
-                with st.status("Görsel Yapay Zeka ile Videoya Dönüştürülüyor...", expanded=True) as hv_st:
+                hizli_sure = video_suresi_coz(hizli_hareket, varsayilan=5)
+                with st.status(f"Görsel Yapay Zeka ile Videoya Dönüştürülüyor ({hizli_sure} sn)...", expanded=True) as hv_st:
                     ing_hv = gorsel_promptu_ingilizceye_cevir(hizli_hareket, st.session_state.secili_model, "Doğal (İsteğime Göre)")
                     st.code(ing_hv, language="text")
                     st.write("**Adım 2:** Gerçek AI Video motoru çalışıyor (LTX-2 Turbo → LTX-2.3 Sesli → Wan 2.2 Fast 14B)...")
@@ -7816,23 +7847,23 @@ if st.session_state.aktif_ekran == "Videolar":
             v_prompt = st.text_area(
                 "Video Sahnesi (Türkçe)",
                 placeholder=kisisel_oneri["video_placeholder"],
-                height=88,
+                height=92,
                 key="vid_t2v_prompt",
+                help="İstersen süreyi doğrudan yazabilirsin (örn: 10 saniye, 15 sn, 30 saniye). Yazmazsan varsayılan 5 sn üretilir.",
             )
-            st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
-            vc2, vc3 = st.columns([1.4, 2.6], gap="medium")
-            with vc2:
-                v_sure = st.selectbox("Video Süresi", [3, 4, 5, 6], index=1, format_func=lambda x: f"{x} saniye", key="vid_t2v_sure")
-            with vc3:
-                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+            vc_hint, vc_go = st.columns([3.0, 1.4], gap="medium")
+            with vc_hint:
+                st.caption("💡 İstersen süreyi sahne tarifinde yazabilirsin (örn: *10 saniyelik*, *15 sn*, *30 saniye*) — uzun videolarda son kareden kesintisiz devam eder.")
+            with vc_go:
                 v_uret_btn = st.button("Video Üret", icon=":material/movie:", type="primary", use_container_width=True, key="btn_t2v_go")
 
             if v_uret_btn and v_prompt.strip():
-                with st.status("AI Video Motoru Çalışıyor...", expanded=True) as v_st:
+                v_sure = video_suresi_coz(v_prompt, varsayilan=5)
+                with st.status(f"AI Video Motoru Çalışıyor ({v_sure} sn)...", expanded=True) as v_st:
                     st.write("**Adım 1:** Sahne net İngilizce sinematik video promptuna çevriliyor...")
                     ing_v = gorsel_promptu_ingilizceye_cevir(v_prompt, st.session_state.secili_model, "Doğal (İsteğime Göre)")
                     st.code(ing_v, language="text")
-                    st.write("**Adım 2:** Gerçek AI Video motorları çalışıyor (LTX-2 Turbo → LTX-2.3 Sesli → Wan 2.2 Fast 14B)...")
+                    st.write(f"**Adım 2:** Gerçek AI Video motorları çalışıyor ({v_sure} sn • LTX-2 Turbo → LTX-2.3 Sesli → Wan 2.2 Fast 14B)...")
                     mp4_bytes, v_motor = video_uret_gelismis(ing_v, kaynak_gorsel=None, sure_sn=v_sure)
                     if mp4_bytes:
                         vyol = videoyu_diske_kaydet(mp4_bytes, v_prompt, motor_adi=v_motor)
@@ -7867,10 +7898,11 @@ if st.session_state.aktif_ekran == "Videolar":
                 i2v_btn = st.button("Canlandır (MP4)", icon=":material/animation:", type="primary", use_container_width=True, key="btn_i2v_go")
 
             if i2v_btn and kaynak_pil is not None:
-                with st.status("Görsel Videoya Dönüştürülüyor...", expanded=True) as iv_st:
+                iv_sure = video_suresi_coz(i2v_hareket, varsayilan=5)
+                with st.status(f"Görsel Videoya Dönüştürülüyor ({iv_sure} sn)...", expanded=True) as iv_st:
                     ing_iv = gorsel_promptu_ingilizceye_cevir(i2v_hareket, st.session_state.secili_model, "Doğal (İsteğime Göre)")
                     st.code(ing_iv, language="text")
-                    mp4_bytes, v_motor = video_uret_gelismis(ing_iv, kaynak_gorsel=kaynak_pil, sure_sn=4)
+                    mp4_bytes, v_motor = video_uret_gelismis(ing_iv, kaynak_gorsel=kaynak_pil, sure_sn=iv_sure)
                     if mp4_bytes:
                         vyol = videoyu_diske_kaydet(mp4_bytes, f"I2V: {i2v_hareket}", motor_adi=v_motor)
                         st.session_state.pop("video_kaynak_gorsel_yol", None)
@@ -10103,9 +10135,10 @@ if kullanici_girdisi:
     if secili_arac_bu_tur == "video" or video_istegi_mi(kullanici_girdisi):
         if secili_arac_bu_tur == "video":
             st.session_state.aktif_arac = None
+        istenen_v_sure = video_suresi_coz(kullanici_girdisi, varsayilan=5)
         with st.chat_message("assistant"):
-            with st.status("🎬 AI Video Motoru Çalışıyor...", expanded=True) as status_kutu:
-                adim_kaydet("Doğal dil video üretim isteği algılandı — sahne hazırlanıyor...", status_kutu)
+            with st.status(f"🎬 AI Video Motoru Çalışıyor ({istenen_v_sure} sn)...", expanded=True) as status_kutu:
+                adim_kaydet(f"Doğal dil video üretim isteği algılandı (hedef süre: {istenen_v_sure} sn)", status_kutu)
                 ing_v_prompt = gorsel_promptu_ingilizceye_cevir(
                     kullanici_girdisi,
                     st.session_state.secili_model,
@@ -10113,9 +10146,10 @@ if kullanici_girdisi:
                 )
                 status_kutu.code(ing_v_prompt, language="text")
                 kaynak_img = yuklenen_resimler[0] if yuklenen_resimler else None
-                adim_kaydet("Gerçek AI Video üretiliyor (LTX-2 Turbo → LTX-2.3 Sesli → Wan 2.2 Fast 14B)...", status_kutu)
+                _ek_zincir = " • çoklu klip zinciriyle kesintisiz uzatılacak" if istenen_v_sure > 5 else ""
+                adim_kaydet(f"Gerçek AI Video üretiliyor ({istenen_v_sure} sn{_ek_zincir} • LTX-2 Turbo → LTX-2.3 Sesli → Wan 2.2 Fast 14B)...", status_kutu)
 
-                mp4_bytes, v_motor = video_uret_gelismis(ing_v_prompt, kaynak_gorsel=kaynak_img, sure_sn=4)
+                mp4_bytes, v_motor = video_uret_gelismis(ing_v_prompt, kaynak_gorsel=kaynak_img, sure_sn=istenen_v_sure)
                 gecen_sure = f"{time.time() - baslangic_zamani:.2f} sn"
 
                 if mp4_bytes:

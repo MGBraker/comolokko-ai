@@ -1,8 +1,10 @@
 import io
 import os
+import math
 import json
 import time
 import base64
+import subprocess
 import tempfile
 import urllib.parse
 from pathlib import Path
@@ -553,38 +555,121 @@ def _gradio_filedata(base_url: str, up_path: str) -> dict:
     }
 
 
-def video_uret_gelismis(
+def _mp4_son_kareyi_al(mp4_bytes: bytes) -> tuple[Image.Image | None, float]:
+    """Bir MP4 bayt akışının son karesini (PIL.Image) ve toplam süresini (saniye) çıkarır."""
+    import imageio.v2 as imageio
+
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tf:
+            tf.write(mp4_bytes)
+            tmp_path = tf.name
+        reader = imageio.get_reader(tmp_path, "ffmpeg")
+        meta = reader.get_meta_data() or {}
+        fps = float(meta.get("fps") or 24.0)
+        sure = float(meta.get("duration") or 0.0)
+        son_kare = None
+        kare_say = 0
+        for fr in reader:
+            son_kare = fr
+            kare_say += 1
+        reader.close()
+        if sure <= 0.0 and kare_say > 0:
+            sure = kare_say / max(1.0, fps)
+        if son_kare is not None:
+            return Image.fromarray(son_kare).convert("RGB"), max(1.0, sure)
+    except Exception:
+        pass
+    finally:
+        if tmp_path:
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+    return None, 5.0
+
+
+def _mp4_klipleri_birlestir(klipler: list[bytes], hedef_sure: int | None = None) -> bytes | None:
+    """
+    Birden fazla AI video klibini ffmpeg ile tek akıcı H.264 MP4 dosyasında birleştirir
+    ve istenirse hedef_sure saniyeye tam kırpar (farklı çözünürlük/fps klipleri otomatik eşitler).
+    """
+    if not klipler:
+        return None
+    try:
+        import imageio_ffmpeg
+        ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return klipler[0]
+
+    tmp_files = []
+    out_path = None
+    try:
+        for k_bytes in klipler:
+            tf = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+            tf.write(k_bytes)
+            tf.close()
+            tmp_files.append(tf.name)
+
+        out_tf = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+        out_path = out_tf.name
+        out_tf.close()
+
+        if len(tmp_files) == 1:
+            cmd = [ffmpeg_exe, "-y", "-i", tmp_files[0]]
+            if hedef_sure and hedef_sure > 0:
+                cmd += ["-t", str(int(hedef_sure))]
+            cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", out_path]
+        else:
+            cmd = [ffmpeg_exe, "-y"]
+            for p in tmp_files:
+                cmd += ["-i", p]
+            n = len(tmp_files)
+            v_scales = "".join(
+                f"[{i}:v]scale=768:512:force_original_aspect_ratio=decrease,pad=768:512:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1[v{i}];"
+                for i in range(n)
+            )
+            v_concat = "".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vout]"
+            cmd += [
+                "-filter_complex", v_scales + v_concat,
+                "-map", "[vout]",
+            ]
+            if hedef_sure and hedef_sure > 0:
+                cmd += ["-t", str(int(hedef_sure))]
+            cmd += ["-c:v", "libx264", "-preset", "fast", "-crf", "21", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out_path]
+
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+        if proc.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 2000:
+            return Path(out_path).read_bytes()
+    except Exception:
+        pass
+    finally:
+        for p in tmp_files:
+            try:
+                os.remove(p)
+            except Exception:
+                pass
+        if out_path:
+            try:
+                os.remove(out_path)
+            except Exception:
+                pass
+    return klipler[0]
+
+
+def _tek_klip_video_uret(
     ingilizce_prompt: str,
-    kaynak_gorsel: Image.Image | None = None,
-    sure_sn: int = 4,
-) -> tuple[bytes | None, str]:
-    """
-    2026 Amiral Gemisi Gerçek AI Video Üretim Motoru:
-      0) Google Gemini Omni 1.2 Flash (Sesli 720p Gerçek AI Video) & Veo 2
-      1) Lightricks LTX-2.3 (Text-to-Video & Image-to-Video + Sesli AI Video)
-      2) AlexNasa LTX-2 Turbo (Ultra Hızlı Gerçek AI Video)
-      3) Alibaba Wan 2.2 Fast 14B (zerogpu-aoti + r3gm ayna sunucu — 16:9 anahtar kareden canlandırma)
-      4) Lightricks LTX-Video-Distilled & MultimodalArt Wan 2.1 Fast
-      5) Garantili 3 Sahneli HD Sinematik Storyboard MP4 (Bulut GPU kotası doluysa)
-    Dönüş: (mp4_bytes | None, motor_etiketi: str)
-    """
-    seed = int(time.time() * 1000) % 2147483647
+    kaynak_gorsel: Image.Image | None,
+    klip_sure: float,
+    hf_headers: dict,
+    seed: int,
+) -> tuple[bytes | None, str, bool]:
+    """Tek bir gerçek AI difüzyon video klibi (3-5 sn) üretir. Dönüş: (mp4_bytes, motor_adi, zerogpu_kota_doldu)."""
     neg_v = "static, frozen, worst quality, inconsistent motion, blurry, jittery, distorted, watermark, text, dark creepy glowing eyes"
-
-    # 0. Google Gemini Omni 1.2 Flash (T2V & I2V + Doğal Ses — eski Veo 2 kaldırıldı!)
-    omni_bytes, omni_motor = _gemini_omni_video_uret(ingilizce_prompt, kaynak_gorsel=kaynak_gorsel, sure_sn=sure_sn)
-    if omni_bytes:
-        return omni_bytes, omni_motor
-
-    hf_headers = {"Content-Type": "application/json"}
-    hf_token = gizli_anahtar_al("HF_TOKEN")
-    if hf_token:
-        hf_headers["Authorization"] = f"Bearer {hf_token}"
-
-    zerogpu_kota_doldu = False
     hareket_prompt = f"{ingilizce_prompt}, lively realistic character expressions and smooth cinematic camera motion"
+    zerogpu_kota_doldu = False
 
-    # 1. AlexNasa LTX-2 Turbo (En Hızlı Gerçek AI Video — ~35 sn, Doğrudan T2V & I2V!)
+    # 1. AlexNasa LTX-2 Turbo (En Hızlı Gerçek AI Video — T2V & I2V!)
     try:
         ltx2_base = "https://alexnasa-ltx-2-turbo.hf.space"
         f_obj_2 = None
@@ -606,11 +691,11 @@ def video_uret_gelismis(
             if v_url:
                 vr = requests.get(v_url, headers=hf_headers, timeout=45)
                 if vr.status_code == 200 and len(vr.content) > 20000:
-                    return vr.content, "LTX-2 Turbo (Gerçek AI Video)"
+                    return vr.content, "LTX-2 Turbo (Gerçek AI Video)", False
     except Exception:
         pass
 
-    # 2. Lightricks LTX-2.3 (Sesli Gerçek AI Video — ~57 sn, T2V & I2V + Doğal Ses!)
+    # 2. Lightricks LTX-2.3 (Sesli Gerçek AI Video — T2V & I2V + Doğal Ses!)
     if not zerogpu_kota_doldu:
         try:
             ltx23_base = "https://lightricks-ltx-2-3.hf.space"
@@ -622,7 +707,7 @@ def video_uret_gelismis(
             ltx23_data = [
                 f_obj_23,
                 hareket_prompt,
-                float(min(max(3.0, sure_sn), 5.0)),
+                float(min(max(3.0, klip_sure), 5.0)),
                 False,
                 seed % 100000,
                 True,
@@ -637,59 +722,145 @@ def video_uret_gelismis(
                 if v_url:
                     vr = requests.get(v_url, headers=hf_headers, timeout=45)
                     if vr.status_code == 200 and len(vr.content) > 20000:
-                        return vr.content, "Lightricks LTX-2.3 (Sesli Gerçek AI Video)"
+                        return vr.content, "Lightricks LTX-2.3 (Sesli Gerçek AI Video)", False
         except Exception:
             pass
 
-    # 3. Metinden video isteniyorsa %100 sahneye sadık 16:9 anahtar kareyi çiz
+    # 3. Alibaba Wan 2.2 Fast (14B AOTI — Anahtar kareyi gerçekçi hareketle canlandırır)
+    if not zerogpu_kota_doldu:
+        hazir_kare = kaynak_gorsel
+        if hazir_kare is None:
+            hazir_kare, _ = gorsel_uret_gelismis(ingilizce_prompt, 1280, 720, oran="16:9")
+        if hazir_kare is not None:
+            try:
+                wan22_base = "https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space"
+                up_path = _gradio_dosya_yukle(wan22_base, hazir_kare, hf_headers)
+                if up_path:
+                    f_obj = _gradio_filedata(wan22_base, up_path)
+                    wan22_data = [
+                        f_obj, hareket_prompt, 6, neg_v,
+                        float(min(max(2.5, klip_sure), 5.0)), 1, 1, seed % 100000, True,
+                    ]
+                    sonuc, kota = _gradio_cagri_yap(wan22_base, "/generate_video", wan22_data, hf_headers, timeout_s=95)
+                    if kota:
+                        zerogpu_kota_doldu = True
+                    if sonuc:
+                        v_url = _gradio_medya_url_bul(sonuc, wan22_base)
+                        if v_url:
+                            vr = requests.get(v_url, headers=hf_headers, timeout=45)
+                            if vr.status_code == 200 and len(vr.content) > 20000:
+                                etiket = "Wan 2.2 Fast 14B (Gerçek AI Video)" if kaynak_gorsel is not None else "FLUX + Wan 2.2 Fast 14B (Gerçek AI Video)"
+                                return vr.content, etiket, False
+            except Exception:
+                pass
+
+    return None, "", zerogpu_kota_doldu
+
+
+def video_uret_gelismis(
+    ingilizce_prompt: str,
+    kaynak_gorsel: Image.Image | None = None,
+    sure_sn: int = 5,
+) -> tuple[bytes | None, str]:
+    """
+    2026 Amiral Gemisi Gerçek AI Video Üretim Motoru (6 sn sınırı olmadan — uzun videolarda son-kareden kesintisiz zincirleme!):
+      0) Google Gemini Omni 1.2 Flash (ücretli anahtar varsa)
+      1) AlexNasa LTX-2 Turbo (Hızlı T2V & I2V Gerçek AI Video)
+      2) Lightricks LTX-2.3 (Sesli T2V & I2V Gerçek AI Video)
+      3) Alibaba Wan 2.2 Fast 14B (I2V Gerçek AI Video)
+      4) 5 sn üzeri isteklerde (8 sn, 10 sn, 15 sn, 30 sn, 60 sn'ye kadar): önceki klibin son karesinden
+         Image-to-Video zinciriyle devam edip ffmpeg ile tek kesintisiz MP4 oluşturur!
+      5) Garantili HD Sinematik Storyboard MP4 (yalnızca tüm bulut GPU motorları kota/hata verirse)
+    Dönüş: (mp4_bytes | None, motor_etiketi: str)
+    """
+    hedef_sure = max(3, min(int(sure_sn or 5), 60))
+    seed = int(time.time() * 1000) % 2147483647
+
+    # 0. Google Gemini Omni 1.2 Flash (ücretli anahtar varsa, 10 sn'ye kadar tek çekimde)
+    if hedef_sure <= 10:
+        omni_bytes, omni_motor = _gemini_omni_video_uret(ingilizce_prompt, kaynak_gorsel=kaynak_gorsel, sure_sn=hedef_sure)
+        if omni_bytes:
+            return omni_bytes, omni_motor
+
+    hf_headers = {"Content-Type": "application/json"}
+    hf_token = gizli_anahtar_al("HF_TOKEN")
+    if hf_token:
+        hf_headers["Authorization"] = f"Bearer {hf_token}"
+
+    # 1. Tek klip (<= 5 sn) veya Çoklu Son-Kare Zinciri (> 5 sn, 60 sn'ye kadar limitsiz uzunluk!)
+    max_klip = 1 if hedef_sure <= 5 else min(12, max(2, math.ceil(hedef_sure / 4.8)))
+    klipler: list[bytes] = []
+    motor_adlari: list[str] = []
+    toplam_sn = 0.0
+    aktif_kare = kaynak_gorsel
+    zerogpu_kota_doldu = False
+
+    for k_idx in range(max_klip):
+        kalan = max(3.0, float(hedef_sure) - toplam_sn)
+        klip_prompt = (
+            ingilizce_prompt
+            if k_idx == 0
+            else f"{ingilizce_prompt}, seamless continuous motion continuing directly from the previous moment, smooth natural camera flow"
+        )
+        klip_bytes, klip_motor, kota = _tek_klip_video_uret(
+            klip_prompt,
+            kaynak_gorsel=aktif_kare,
+            klip_sure=min(5.0, kalan),
+            hf_headers=hf_headers,
+            seed=(seed + k_idx * 4099) % 2147483647,
+        )
+        if kota:
+            zerogpu_kota_doldu = True
+        if not klip_bytes:
+            break
+
+        klipler.append(klip_bytes)
+        if klip_motor and klip_motor not in motor_adlari:
+            motor_adlari.append(klip_motor)
+
+        son_kare, gercek_sn = _mp4_son_kareyi_al(klip_bytes)
+        toplam_sn += gercek_sn
+        if toplam_sn >= float(hedef_sure) - 0.35 or son_kare is None:
+            break
+        aktif_kare = son_kare
+
+    if klipler:
+        if len(klipler) == 1:
+            final_mp4 = _mp4_klipleri_birlestir(klipler, hedef_sure=hedef_sure) if (toplam_sn > hedef_sure + 0.8) else klipler[0]
+            return final_mp4, f"{motor_adlari[0]} • ~{min(hedef_sure, int(round(toplam_sn)))} sn"
+        final_mp4 = _mp4_klipleri_birlestir(klipler, hedef_sure=hedef_sure)
+        if final_mp4:
+            ana_motor = motor_adlari[0].split(" (")[0] if motor_adlari else "AI Video"
+            gercek_toplam = min(hedef_sure, int(round(toplam_sn)))
+            return final_mp4, f"{ana_motor} (Gerçek AI Video • {gercek_toplam} sn • {len(klipler)} Kesintisiz Klip)"
+
+    # 2. Garantili Çok Sahneli HD Sinematik Storyboard MP4 (Bulut GPU kotası doluysa)
+    kareler = []
     hazir_kare_1 = kaynak_gorsel
     hazir_kare_motor = ""
     if hazir_kare_1 is None:
         hazir_kare_1, hazir_kare_motor = gorsel_uret_gelismis(ingilizce_prompt, 1280, 720, oran="16:9")
-
-    # 4. Alibaba Wan 2.2 Fast (14B AOTI — Anahtar kareyi gerçekçi hareketle canlandırır)
-    if hazir_kare_1 is not None and not zerogpu_kota_doldu:
-        try:
-            wan22_base = "https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space"
-            up_path = _gradio_dosya_yukle(wan22_base, hazir_kare_1, hf_headers)
-            if up_path:
-                f_obj = _gradio_filedata(wan22_base, up_path)
-                wan22_data = [
-                    f_obj, hareket_prompt, 6, neg_v,
-                    float(min(max(2.5, sure_sn), 5.0)), 1, 1, seed % 100000, True,
-                ]
-                sonuc, kota = _gradio_cagri_yap(wan22_base, "/generate_video", wan22_data, hf_headers, timeout_s=95)
-                if kota:
-                    zerogpu_kota_doldu = True
-                if sonuc:
-                    v_url = _gradio_medya_url_bul(sonuc, wan22_base)
-                    if v_url:
-                        vr = requests.get(v_url, headers=hf_headers, timeout=45)
-                        if vr.status_code == 200 and len(vr.content) > 20000:
-                            etiket = "Wan 2.2 Fast 14B (Gerçek AI Video)" if kaynak_gorsel is not None else "FLUX.2 / Z-Image + Wan 2.2 Fast 14B (Gerçek AI Video)"
-                            return vr.content, etiket
-        except Exception:
-            pass
-
-    # 5. Garantili 3 Sahneli HD Sinematik Storyboard MP4 (Bulut GPU kotası doluysa bile akıcı çok-açılı MP4!)
-    kareler = []
     if hazir_kare_1 is not None:
         kareler.append(hazir_kare_1)
     if kaynak_gorsel is None and kareler:
+        hedef_sahne = min(6, max(3, math.ceil(hedef_sure / 4.0)))
         ek_acilar = [
             f"{ingilizce_prompt}, medium shot from a slightly different camera angle, lively expressive moment, crisp bright lighting",
             f"{ingilizce_prompt}, joyful close-up cinematic shot, sharp focus, vivid natural colors",
+            f"{ingilizce_prompt}, sweeping wide establishing shot, golden atmosphere, ultra sharp detail",
+            f"{ingilizce_prompt}, dynamic low-angle tracking shot, vivid natural motion",
+            f"{ingilizce_prompt}, final atmospheric scenic shot, rich lighting and depth",
         ]
-        for aci_p in ek_acilar:
+        for aci_p in ek_acilar[: max(0, hedef_sahne - 1)]:
             k_ek, _ = gorsel_uret_gelismis(aci_p, 1280, 720, oran="16:9")
             if k_ek is not None:
                 kareler.append(k_ek)
 
     if kareler:
-        mp4_bytes = _sinematik_mp4_sentezle(kareler, sure_sn=max(5, sure_sn), fps=24)
+        mp4_bytes = _sinematik_mp4_sentezle(kareler, sure_sn=hedef_sure, fps=24)
         if mp4_bytes:
             if zerogpu_kota_doldu:
-                return mp4_bytes, f"HD Storyboard ({len(kareler)} Sahne • Günlük ücretsiz ZeroGPU video kotası dolu)"
-            return mp4_bytes, f"HD Storyboard ({len(kareler)} Sahne • {hazir_kare_motor or 'AI Kareler'})"
+                return mp4_bytes, f"HD Storyboard ({hedef_sure} sn • {len(kareler)} Sahne • Günlük ücretsiz ZeroGPU video kotası dolu)"
+            return mp4_bytes, f"HD Storyboard ({hedef_sure} sn • {len(kareler)} Sahne • {hazir_kare_motor or 'AI Kareler'})"
 
     return None, ""
