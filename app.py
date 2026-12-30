@@ -1539,6 +1539,8 @@ BULUT_AI_MODELLERI = [
     ("Comolokko Otomatik (En İyi & Hızlı)", "auto"),
     # ── Anahtarsız / Hazır Ücretsiz Modeller ──
     ("OpenAI GPT-6 Luna (Ücretsiz • Anahtarsız)", "pollinations:openai-fast"),
+    ("Gemini 4 Hydrogen (Yeni Nesil Ücretsiz • Amiral)", "gemini-4-hydrogen"),
+    ("Gemini 4 Helium (Yeni Nesil Ücretsiz • Hızlı)", "gemini-4-helium"),
     ("Gemini 3.8 Flash (En Yeni Amiral Gemisi)", "gemini-3.8-flash"),
     ("Gemini 3.7 Flash (Yeni Nesil Akıl Yürütme)", "gemini-3.7-flash"),
     ("Gemini 3.6 Flash (Kod & Analiz)", "gemini-3.6-flash"),
@@ -1964,11 +1966,12 @@ def bulut_turbo_chat(
         else:
             harici_uyari_notu = f"*(ℹ️ `{tercih_model}` için **Ayarlar → Sistem & API** kısmına ücretsiz Groq anahtarı ekleyebilirsin; şu an ücretsiz aktif motorla yanıtlıyorum.)*\n\n"
 
-    # 1. Google Gemini 3.5–3.8 & Gemma 4 Havuzu (Eski 3.0/3.1/2.x modelleri temizlendi!)
+    # 1. Google Gemini 4 (Hydrogen/Helium), Gemini 3.5–3.8 & Gemma 4 Havuzu
     gemini_key = _gizli_anahtar_oku("GEMINI_API_KEY")
     if not tam_metin and gemini_key:
         if derin_dusunme:
             havuz = [
+                "gemini-4-helium",
                 "gemini-3.8-flash",
                 "gemini-3.7-flash",
                 "gemini-3.6-flash",
@@ -1980,6 +1983,7 @@ def bulut_turbo_chat(
         else:
             havuz = [
                 "gemini-3.5-flash-lite",
+                "gemini-4-helium",
                 "gemini-3.8-flash",
                 "gemini-3.7-flash",
                 "gemini-3.6-flash",
@@ -2000,7 +2004,7 @@ def bulut_turbo_chat(
         ardisik_503 = 0
         for g_model in havuz:
             # 2 ardışık 429/503 alındıysa daha fazla bekletmeden Groq/Pollinations yedeğine geç!
-            if ardisik_503 >= 2 and g_model not in ("gemini-3.5-flash-lite", "gemma-4-26b-a4b-it"):
+            if ardisik_503 >= 2 and g_model not in ("gemini-3.5-flash-lite", "gemini-4-helium", "gemma-4-26b-a4b-it"):
                 continue
             try:
                 g_body = {
@@ -2010,11 +2014,14 @@ def bulut_turbo_chat(
                     "max_tokens": min(max(int(max_tokens), 512), 65536),
                     "stream": bool(stream),
                 }
-                if g_model == "gemini-3.5-flash-lite":
-                    g_body["reasoning_effort"] = "medium" if derin_dusunme else "minimal"
-                elif g_model in ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"):
+                if g_model in ("gemini-3.5-flash-lite", "gemini-4-helium"):
+                    g_body["reasoning_effort"] = "high" if (derin_dusunme and g_model == "gemini-4-helium") else ("medium" if derin_dusunme else "minimal")
+                elif g_model in ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"):
                     g_body["reasoning_effort"] = "high" if derin_dusunme else "low"
-                req_timeout = (8, 75) if (gorseller_b64 or derin_dusunme) else (6, 65)
+                if g_model == "gemini-4-hydrogen":
+                    req_timeout = (8, 55) if (gorseller_b64 or derin_dusunme) else (8, 45)
+                else:
+                    req_timeout = (8, 75) if (gorseller_b64 or derin_dusunme) else (6, 65)
                 r = _http_sess.post(
                     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
                     json=g_body,
@@ -2049,7 +2056,10 @@ def bulut_turbo_chat(
                             except Exception:
                                 pass
                         if ilk_delta:
-                            def _gemini_canli_akis(ilk=ilk_delta, it=satir_iter, resp_obj=r, not_basi=harici_uyari_notu, mdl_adi=g_model):
+                            _etkin_not = harici_uyari_notu
+                            if not _etkin_not and secili_kod and secili_kod != "auto" and ":" not in secili_kod and g_model != secili_kod:
+                                _etkin_not = f"*(ℹ️ Seçili `{secili_kod}` şu an Google sunucusunda aşırı yoğun/zaman aşımı verdi; bekletmemek için `{g_model}` ile yanıtladım.)*\n\n"
+                            def _gemini_canli_akis(ilk=ilk_delta, it=satir_iter, resp_obj=r, not_basi=_etkin_not, mdl_adi=g_model):
                                 # Gemma 4 / Gemini akışında <thought>...</thought> iç düşüncelerini canlı süz
                                 # + yanıt yarım kalırsa (finish_reason=length / kopma / kapanmamış kod bloğu) otomatik devam et!
                                 ic_dusunce = False
@@ -2201,7 +2211,10 @@ def bulut_turbo_chat(
                     else:
                         aday = r.json()["choices"][0]["message"].get("content", "")
                         if aday and aday.strip():
-                            tam_metin = aday
+                            _etkin_not = harici_uyari_notu
+                            if not _etkin_not and secili_kod and secili_kod != "auto" and ":" not in secili_kod and g_model != secili_kod:
+                                _etkin_not = f"*(ℹ️ Seçili `{secili_kod}` şu an Google sunucusunda aşırı yoğun/zaman aşımı verdi; bekletmemek için `{g_model}` ile yanıtladım.)*\n\n"
+                            tam_metin = (_etkin_not + aday) if _etkin_not else aday
                             break
                 else:
                     son_hata = RuntimeError(f"Gemini {g_model}: HTTP {r.status_code}")
@@ -2300,7 +2313,10 @@ def bulut_turbo_chat(
                     else:
                         aday = r.json()["choices"][0]["message"].get("content", "")
                         if aday and aday.strip():
-                            tam_metin = aday
+                            _etkin_not = harici_uyari_notu
+                            if not _etkin_not and secili_kod and secili_kod != "auto" and ":" not in secili_kod and g_model != secili_kod:
+                                _etkin_not = f"*(ℹ️ Seçili `{secili_kod}` şu an Google sunucusunda aşırı yoğun/zaman aşımı verdi; bekletmemek için `{g_model}` ile yanıtladım.)*\n\n"
+                            tam_metin = (_etkin_not + aday) if _etkin_not else aday
                             break
                 else:
                     son_hata = RuntimeError(f"Pollinations yanıt kodu: {r.status_code}")
