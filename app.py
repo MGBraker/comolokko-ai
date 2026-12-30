@@ -6119,7 +6119,7 @@ if st.session_state.aktif_ekran == "CanliSes":
             st.markdown(
                 """
                 <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:1.75rem; margin-bottom:2px;">
-                    🌍 Canlı Sesli Tercüman <span style="font-size:0.75rem;color:#4ade80;font-family:sans-serif;font-weight:600;vertical-align:middle;">GEMINI 3.5 LIVE TRANSLATE</span>
+                    🌍 Canlı Sesli Tercüman <span style="font-size:0.75rem;color:#4ade80;font-family:sans-serif;font-weight:600;vertical-align:middle;">GEMINI 4 LIVE TRANSLATE</span>
                 </h2>
                 """,
                 unsafe_allow_html=True,
@@ -6128,7 +6128,7 @@ if st.session_state.aktif_ekran == "CanliSes":
             st.markdown(
                 """
                 <h2 style="font-family:'Newsreader',serif; font-weight:400; font-size:1.75rem; margin-bottom:2px;">
-                    🎙️ Canlı Ses & Görüşme <span style="font-size:0.75rem;color:#d97757;font-family:sans-serif;font-weight:600;vertical-align:middle;">GEMINI 3.8 LIVE VISION</span>
+                    📹 Canlı Sesli & Görüntülü Görüşme <span style="font-size:0.75rem;color:#fbbf24;font-family:sans-serif;font-weight:700;vertical-align:middle;">GEMINI 4 LIVE VISION</span>
                 </h2>
                 """,
                 unsafe_allow_html=True,
@@ -6175,7 +6175,7 @@ if st.session_state.aktif_ekran == "CanliSes":
             if tok_yeni:
                 st.session_state["canli_ses_token"] = tok_yeni
                 st.session_state["canli_ses_hata"] = ""
-                analitik_kaydet("canli_ses", "gemini-3.5-live-translate" if tercume_aktif else "gemini-3.8-live")
+                analitik_kaydet("canli_ses", "gemini-4-live-translate" if tercume_aktif else "gemini-4-live")
             else:
                 st.session_state["canli_ses_hata"] = tok_hata
 
@@ -6256,6 +6256,19 @@ if st.session_state.aktif_ekran == "CanliSes":
         )
         if _gecmis_canli:
             canli_sistem += _gecmis_canli
+        _aktif_sid_canli = st.session_state.get("aktif_sohbet_id")
+        _aktif_msj_canli = ((st.session_state.get("sohbetler") or {}).get(_aktif_sid_canli) or {}).get("mesajlar", [])[-6:]
+        if _aktif_msj_canli:
+            _son_satirlar = []
+            for _cm in _aktif_msj_canli:
+                _cr = "Kullanıcı" if _cm.get("role") == "user" else "Comolokko"
+                _cc = _cm.get("content", "")
+                _ct = " ".join(p.get("text", "") for p in _cc if isinstance(p, dict) and p.get("type") == "text") if isinstance(_cc, list) else str(_cc)
+                _ct = _ct.strip()[:260]
+                if _ct:
+                    _son_satirlar.append(f"- {_cr}: {_ct}")
+            if _son_satirlar:
+                canli_sistem += "\nKullanıcının az önce açık olan sohbetindeki son mesajlar (gerekirse buradan devam et):\n" + "\n".join(_son_satirlar)
         _ozel_t_canli = str(st.session_state.get("ozel_sistem_talimati", "")).strip()
         if _ozel_t_canli:
             canli_sistem += f"\nKullanıcının özel tercihleri: {_ozel_t_canli}"
@@ -6269,8 +6282,9 @@ if st.session_state.aktif_ekran == "CanliSes":
             hedef_dil_kodu=st.session_state.get("canli_hedef_dil", "en"),
             ses_izleri=kayitli_ses_izleri,
             sahip_adi=aktif_kullanici.get("ad", "Hesap Sahibi"),
+            varsayilan_goruntulu=bool(st.session_state.pop("canli_oto_kamera", False)),
         )
-        components.html(canli_html, height=640, scrolling=False)
+        components.html(canli_html, height=706, scrolling=False)
     else:
         st.error(f"Canlı ses bağlantısı kurulamadı: {st.session_state.get('canli_ses_hata', 'Bilinmeyen hata')}")
         st.info("Alternatif olarak **Keşfet → Pro Hub → Canlı Sesli Sohbet** sekmesindeki kayıtlı sesli sohbet modunu kullanabilirsin.")
@@ -8808,7 +8822,7 @@ if not isinstance(aktif_sohbet.get("mesajlar"), list):
 
 # Eğer sohbette mesaj varsa zarif bir başlık ve sağ üst aksiyonlar göster
 if len(aktif_sohbet["mesajlar"]) > 0:
-    ust_col1, ust_col_p, ust_col2, ust_col3, ust_col_opt = st.columns([4.4, 1.2, 1.2, 1.2, 0.8])
+    ust_col1, ust_col_live, ust_col_p, ust_col2, ust_col3, ust_col_opt = st.columns([3.8, 1.35, 1.15, 1.15, 1.15, 0.75])
     with ust_col1:
         _pin_b = "📌 " if aktif_sohbet.get("sabit") else ""
         _klasor_b = aktif_sohbet.get("klasor", "Genel")
@@ -8823,6 +8837,13 @@ if len(aktif_sohbet["mesajlar"]) > 0:
             f"{_kar_rozet}</div>",
             unsafe_allow_html=True
         )
+    with ust_col_live:
+        if st.button("Canlı Görüşme", icon=":material/videocam:", use_container_width=True, key="btn_sohbet_canli_gorusme", help="Bu sohbetin bağlamıyla Gemini 4 Live sesli & görüntülü görüşmeye geç"):
+            st.session_state.aktif_ekran = "CanliSes"
+            st.session_state["canli_mod"] = "sohbet"
+            st.session_state["canli_oto_kamera"] = True
+            st.session_state.pop("canli_ses_token", None)
+            st.rerun()
     with ust_col_p:
         if st.button(t("paylas", aktif_dil), icon=":material/share:", use_container_width=True, key="btn_sohbet_paylas"):
             sid_paylas = sohbet_paylas(
@@ -9009,7 +9030,14 @@ if len(aktif_sohbet["mesajlar"]) == 0 and not st.session_state.get("hizli_girdi"
                 if st.button(kart["baslik"], icon=kart["ikon"], use_container_width=True, key=f"hero_kart_{k_idx}_{st.session_state.oneri_tohumu}_{aktif_dil}"):
                     st.session_state["hizli_girdi"] = kart["prompt"]
                     st.rerun()
-        _, c_yen, _ = st.columns([2.6, 1.1, 2.6])
+        _, c_live_hero, c_yen, _ = st.columns([1.2, 2.3, 1.2, 1.2])
+        with c_live_hero:
+            if st.button("Canlı Sesli & Görüntülü Sohbet", icon=":material/videocam:", type="primary", use_container_width=True, key="btn_hero_canli_gorusme"):
+                st.session_state.aktif_ekran = "CanliSes"
+                st.session_state["canli_mod"] = "sohbet"
+                st.session_state["canli_oto_kamera"] = True
+                st.session_state.pop("canli_ses_token", None)
+                st.rerun()
         with c_yen:
             if st.button(t("yenile", aktif_dil), icon=":material/refresh:", type="tertiary", use_container_width=True, key="btn_hero_yenile"):
                 st.session_state.oneri_tohumu = st.session_state.get("oneri_tohumu", 0) + 1
@@ -10075,6 +10103,30 @@ if kullanici_girdisi:
 
     # Aktif seçili Yapay Zeka Aracı (Varsa gerçek motoru doğrudan tetikler!)
     secili_arac_bu_tur = st.session_state.get("aktif_arac")
+
+    # --------------------------------------------------------------------------
+    # SENARYO -1.7: SOHBETTEN DOĞRUDAN CANLI SESLİ & GÖRÜNTÜLÜ GÖRÜŞMEYE GEÇİŞ
+    # --------------------------------------------------------------------------
+    _g_canli_l = turkce_kucuk(kullanici_girdisi)
+    if (
+        not yuklenen_dosya_objeleri
+        and not secili_arac_bu_tur
+        and len(kullanici_girdisi) <= 90
+        and any(
+            k in _g_canli_l
+            for k in (
+                "görüntülü konuş", "goruntulu konus", "görüntülü sohbet", "goruntulu sohbet",
+                "görüntülü görüşme", "goruntulu gorusme", "sesli konuşalım", "sesli konusalim",
+                "sesli sohbet aç", "sesli sohbet ac", "canlı görüşme", "canli gorusme",
+                "canlı ses aç", "canli ses ac", "karşılıklı konuşalım", "karsilikli konusalim",
+            )
+        )
+    ):
+        st.session_state.aktif_ekran = "CanliSes"
+        st.session_state["canli_mod"] = "sohbet"
+        st.session_state["canli_oto_kamera"] = True
+        st.session_state.pop("canli_ses_token", None)
+        st.rerun()
 
     # --------------------------------------------------------------------------
     # SENARYO -1.5: ANINDA YOUTUBE VİDEO / EDİT / ŞARKI OYNATICI ('ronaldo edit aç' vb.)

@@ -251,12 +251,15 @@ def canli_ses_studyo_html(
     hedef_dil_kodu: str = "en",
     ses_izleri: list[dict] | None = None,
     sahip_adi: str = "Hesap Sahibi",
+    varsayilan_goruntulu: bool = False,
 ) -> str:
     """
-    Gemini 3.8 Live (Ses + Canlı Kamera + Canlı Ekran Paylaşımı + Gerçek Zamanlı Ses İzi Tanıma) ve
-    Gemini 3.5 Live Translate (Anlık Sesli Tercüman) destekli mobil uyumlu canlı görüşme stüdyosu.
+    Gemini 4 Live (Ses + Canlı Kamera + Canlı Ekran Paylaşımı + Dudak Senkronlu Mimikli AI Avatar +
+    Gerçek Zamanlı Ses İzi Tanıma) ve Gemini 4 Live Translate (Anlık Sesli Tercüman) destekli
+    karşılıklı sesli & görüntülü görüşme stüdyosu.
     """
-    secili_model = "models/gemini-3.5-live-translate-preview" if tercume_modu else "models/gemini-3.8-live"
+    secili_model = "models/gemini-4-live-translate" if tercume_modu else "models/gemini-4-live"
+    yedek_model = "models/gemini-3.5-live-translate-preview" if tercume_modu else "models/gemini-3.8-live"
     vp_list = [
         {"ad": x.get("ad", "Kullanıcı"), "sahip": bool(x.get("sahip")), "vec": x.get("vec", []), "f0": float(x.get("f0", 0.0) or 0.0)}
         for x in (ses_izleri or [])
@@ -267,6 +270,7 @@ def canli_ses_studyo_html(
             {
                 "token": ephemeral_token,
                 "model": secili_model,
+                "fallbackModel": yedek_model,
                 "voice": ses_adi if ses_adi in SES_PROFILLERI else "Aoede",
                 "system": sistem_talimati,
                 "langLabel": dil_etiketi,
@@ -274,6 +278,7 @@ def canli_ses_studyo_html(
                 "targetLang": hedef_dil_kodu,
                 "voiceprints": vp_list,
                 "ownerName": sahip_adi,
+                "defaultVideo": bool(varsayilan_goruntulu and not tercume_modu),
             },
             ensure_ascii=False,
         )
@@ -289,12 +294,12 @@ def canli_ses_studyo_html(
     hazir_baslik = (
         "Canlı Anlık Sesli Tercümana Hazır"
         if tercume_modu
-        else "Anlık Sesli & Görüntülü Sohbete Hazır"
+        else "Karşılıklı Sesli & Görüntülü Görüşmeye Hazır"
     )
     hazir_alt = (
         "Başlat'a bas ve kendi dilinde konuş — seçtiğin hedef dile anında sesli çevrilsin."
         if tercume_modu
-        else "Konuş, istersen 📷 Kamera veya 🖥️ Ekran Paylaş aç — Comolokko gördüklerini canlı yorumlasın!"
+        else "📹 Görüntülü Başlat ile yüz yüze görüşmeye geç veya 📞 Sesli Başlat ile konuş — ekran paylaşımı da açık!"
     )
 
     return """<!DOCTYPE html>
@@ -307,15 +312,15 @@ def canli_ses_studyo_html(
   html, body { background: transparent; color: #f4f3ef; overflow: hidden; }
   .studio {
     width: 100%;
-    height: 620px;
+    height: 688px;
     border-radius: 22px;
-    background: radial-gradient(ellipse 85% 60% at 50% 18%, rgba(217,119,87,0.14), rgba(168,85,247,0.06) 45%, #111110 85%);
-    border: 1px solid rgba(255,255,255,0.10);
+    background: radial-gradient(ellipse 90% 65% at 50% 15%, rgba(217,119,87,0.16), rgba(99,102,241,0.08) 45%, #0e0f14 88%);
+    border: 1px solid rgba(255,255,255,0.11);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: space-between;
-    padding: 16px 18px 14px 18px;
+    padding: 14px 16px 12px 16px;
     position: relative;
   }
   .top-bar {
@@ -326,120 +331,149 @@ def canli_ses_studyo_html(
     gap: 8px;
     flex-wrap: wrap;
   }
+  .top-left, .top-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .live-pill {
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    padding: 5px 12px;
+    padding: 5px 11px;
     border-radius: 999px;
-    background: rgba(255,255,255,0.05);
+    background: rgba(255,255,255,0.055);
     border: 1px solid rgba(255,255,255,0.10);
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     color: #d6d4cd;
   }
+  .live-pill.timer { font-variant-numeric: tabular-nums; color: #fbbf24; border-color: rgba(251,191,36,0.28); display: none; }
+  .live-pill.timer.on { display: inline-flex; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #787670; transition: all 0.25s ease; }
   .dot.listening  { background: #22c55e; box-shadow: 0 0 12px #22c55e; }
   .dot.speaking   { background: #d97757; box-shadow: 0 0 14px #d97757; }
   .dot.connecting { background: #f59e0b; box-shadow: 0 0 12px #f59e0b; }
   .dot.muted      { background: #ef4444; box-shadow: 0 0 10px #ef4444; }
 
-  .center-stage {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 18px;
-    min-height: 188px;
-  }
-  .orb-stage {
-    position: relative;
-    width: 184px;
-    height: 184px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-  }
-  .halo {
-    position: absolute;
-    border-radius: 50%;
-    border: 1px solid rgba(217,119,87,0.22);
-    width: 162px; height: 162px;
-    transition: transform 0.08s ease-out;
-    pointer-events: none;
-  }
-  .halo2 {
-    position: absolute;
-    border-radius: 50%;
-    border: 1px dashed rgba(168,85,247,0.22);
-    width: 184px; height: 184px;
-    animation: spinSlow 18s linear infinite;
-    pointer-events: none;
-  }
-  @keyframes spinSlow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  .orb {
-    width: 124px;
-    height: 124px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 32% 28%, #ffb499 0%, #d97757 38%, #7c3aed 78%, #1e1b2e 100%);
-    box-shadow: 0 0 36px rgba(217,119,87,0.35), inset 0 0 22px rgba(255,255,255,0.25);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 2rem;
-    color: rgba(255,255,255,0.92);
+  .avatar-mode-btn {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #d6d4cd;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 0.72rem;
     cursor: pointer;
-    transition: transform 0.07s ease-out, box-shadow 0.2s ease, background 0.35s ease;
-    user-select: none;
+    transition: all 0.15s ease;
   }
-  .orb.speaking {
-    background: radial-gradient(circle at 30% 30%, #fde68a 0%, #d97757 42%, #ec4899 78%, #3b0764 100%);
-    box-shadow: 0 0 56px rgba(217,119,87,0.68), 0 0 90px rgba(168,85,247,0.38), inset 0 0 26px rgba(255,255,255,0.35);
-  }
-  .orb.listening {
-    background: radial-gradient(circle at 32% 28%, #86efac 0%, #10b981 36%, #0284c7 76%, #0f172a 100%);
-    box-shadow: 0 0 48px rgba(16,185,129,0.52), 0 0 80px rgba(2,132,199,0.28), inset 0 0 24px rgba(255,255,255,0.28);
-  }
+  .avatar-mode-btn:hover { background: rgba(255,255,255,0.13); }
 
+  /* Face-to-Face Video Call Stage */
+  .call-stage {
+    position: relative;
+    width: 100%;
+    height: 274px;
+    margin-top: 8px;
+    border-radius: 18px;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 42%, rgba(36,41,66,0.92) 0%, rgba(16,18,28,0.98) 68%, #090a0f 100%);
+    border: 1px solid rgba(255,255,255,0.09);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0 0 60px rgba(0,0,0,0.55);
+  }
+  .ai-canvas-wrap {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #avatarCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: pointer;
+  }
+  .ai-name-tag {
+    position: absolute;
+    bottom: 10px;
+    left: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(10,12,18,0.72);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #f4f3ef;
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .ai-wave {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 22px;
+    pointer-events: none;
+  }
+  .ai-wave span {
+    width: 3px;
+    height: 4px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #fbbf24, #d97757);
+    transition: height 0.06s ease-out, background 0.25s ease;
+    opacity: 0.85;
+  }
+  .ai-wave.listening span { background: linear-gradient(180deg, #86efac, #10b981); }
+
+  /* User PiP Video Feed (FaceTime / Meet style) */
   .video-wrap {
     display: none;
-    position: relative;
-    width: 248px;
-    height: 152px;
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    width: 196px;
+    height: 124px;
     border-radius: 14px;
     overflow: hidden;
-    border: 1px solid rgba(217,119,87,0.45);
+    border: 2px solid rgba(217,119,87,0.65);
     background: #000;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.55);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.68);
+    z-index: 6;
   }
   .video-wrap.on { display: block; }
   .video-wrap video { width: 100%; height: 100%; object-fit: cover; }
+  .video-wrap.mirror video { transform: scaleX(-1); }
   .video-tag {
-    position: absolute; top: 7px; left: 8px;
-    background: rgba(0,0,0,0.68); color: #ffb499;
-    font-size: 0.68rem; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    position: absolute; top: 6px; left: 7px;
+    background: rgba(0,0,0,0.72); color: #ffd0be;
+    font-size: 0.64rem; font-weight: 700; padding: 2px 7px; border-radius: 999px;
   }
 
-  .status-title { font-size: 0.98rem; font-weight: 600; color: #f4f3ef; text-align: center; min-height: 22px; }
-  .status-sub { font-size: 0.76rem; color: #8f8d86; text-align: center; margin-top: 2px; }
+  .status-block { width: 100%; margin-top: 6px; }
+  .status-title { font-size: 0.96rem; font-weight: 600; color: #f4f3ef; text-align: center; min-height: 20px; }
+  .status-sub { font-size: 0.74rem; color: #929089; text-align: center; margin-top: 2px; }
 
   .transcript-box {
     width: 100%;
-    height: 148px;
+    height: 132px;
     overflow-y: auto;
     border-radius: 14px;
-    background: rgba(0,0,0,0.34);
-    border: 1px solid rgba(255,255,255,0.07);
-    padding: 9px 12px;
+    background: rgba(0,0,0,0.36);
+    border: 1px solid rgba(255,255,255,0.08);
+    padding: 8px 11px;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin: 8px 0;
+    margin: 7px 0;
   }
-  .msg { max-width: 88%; padding: 6px 10px; border-radius: 11px; font-size: 0.82rem; line-height: 1.42; word-wrap: break-word; }
-  .msg.user { align-self: flex-end; background: rgba(217,119,87,0.20); border: 1px solid rgba(217,119,87,0.35); color: #ffdfd3; }
-  .msg.ai   { align-self: flex-start; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.10); color: #f4f3ef; }
-  .msg.sys  { align-self: center; background: transparent; color: #8c8a84; font-size: 0.74rem; padding: 2px 6px; }
+  .msg { max-width: 88%; padding: 6px 10px; border-radius: 11px; font-size: 0.81rem; line-height: 1.42; word-wrap: break-word; }
+  .msg.user { align-self: flex-end; background: rgba(217,119,87,0.22); border: 1px solid rgba(217,119,87,0.38); color: #ffdfd3; }
+  .msg.ai   { align-self: flex-start; background: rgba(255,255,255,0.065); border: 1px solid rgba(255,255,255,0.11); color: #f4f3ef; }
+  .msg.sys  { align-self: center; background: transparent; color: #8c8a84; font-size: 0.73rem; padding: 2px 6px; text-align: center; }
 
   .controls {
     width: 100%;
@@ -452,8 +486,8 @@ def canli_ses_studyo_html(
   .btn {
     border: 1px solid rgba(255,255,255,0.14);
     border-radius: 999px;
-    padding: 9px 16px;
-    font-size: 0.82rem;
+    padding: 9px 15px;
+    font-size: 0.81rem;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.16s ease;
@@ -461,66 +495,72 @@ def canli_ses_studyo_html(
     align-items: center;
     gap: 6px;
   }
-  .btn-start { background: linear-gradient(135deg, #d97757, #b85d3f); color: #fff; border-color: rgba(255,255,255,0.2); box-shadow: 0 6px 20px rgba(217,119,87,0.35); }
+  .btn-video-start { background: linear-gradient(135deg, #d97757, #9333ea); color: #fff; border-color: rgba(255,255,255,0.24); box-shadow: 0 6px 22px rgba(217,119,87,0.38); }
+  .btn-video-start:hover { transform: translateY(-1px); filter: brightness(1.08); }
+  .btn-start { background: linear-gradient(135deg, #10b981, #059669); color: #fff; border-color: rgba(255,255,255,0.2); box-shadow: 0 5px 18px rgba(16,185,129,0.30); }
   .btn-start:hover { transform: translateY(-1px); filter: brightness(1.08); }
-  .btn-stop { background: rgba(239,68,68,0.18); color: #fca5a5; border-color: rgba(239,68,68,0.45); }
-  .btn-sec { background: rgba(255,255,255,0.06); color: #e5e4e0; }
-  .btn-sec:hover { background: rgba(255,255,255,0.12); }
-  .btn-active { background: rgba(217,119,87,0.24); color: #ffd0be; border-color: rgba(217,119,87,0.55); }
-  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn-stop { background: rgba(239,68,68,0.22); color: #fecaca; border-color: rgba(239,68,68,0.55); }
+  .btn-sec { background: rgba(255,255,255,0.065); color: #e5e4e0; }
+  .btn-sec:hover { background: rgba(255,255,255,0.13); }
+  .btn-active { background: rgba(217,119,87,0.26); color: #ffd0be; border-color: rgba(217,119,87,0.58); }
+  .btn:disabled { opacity: 0.40; cursor: not-allowed; transform: none; }
 
   .text-row { width: 100%; display: flex; gap: 6px; margin-top: 6px; }
   .text-row input {
-    flex: 1; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10);
+    flex: 1; background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.10);
     border-radius: 10px; padding: 7px 11px; color: #f4f3ef; font-size: 0.80rem; outline: none;
   }
   .text-row input:focus { border-color: rgba(217,119,87,0.55); }
 
   @media (max-width: 600px) {
-    .studio { height: 590px; padding: 12px; }
-    .orb-stage { width: 140px; height: 140px; }
-    .orb { width: 98px; height: 98px; font-size: 1.6rem; }
-    .halo { width: 124px; height: 124px; }
-    .halo2 { width: 140px; height: 140px; }
-    .video-wrap { width: 150px; height: 112px; }
-    .btn { padding: 8px 12px; font-size: 0.76rem; }
+    .studio { height: 650px; padding: 11px; }
+    .call-stage { height: 232px; }
+    .video-wrap { width: 124px; height: 90px; right: 8px; bottom: 8px; }
+    .btn { padding: 8px 11px; font-size: 0.75rem; }
   }
 </style>
 </head>
 <body>
 <div class="studio">
   <div class="top-bar">
-    <div class="live-pill">
-      <span id="dot" class="dot"></span>
-      <span id="badgeText">Gemini Live • Hazır</span>
+    <div class="top-left">
+      <div class="live-pill">
+        <span id="dot" class="dot"></span>
+        <span id="badgeText">Gemini 4 Live • Hazır</span>
+      </div>
+      <div id="callTimer" class="live-pill timer">⏱ 00:00</div>
+      <div id="speakerPill" class="live-pill" style="display:none;">🧬 Ses İzi</div>
     </div>
-    <div id="speakerPill" class="live-pill" style="display:none;">🧬 Ses İzi Bekleniyor</div>
-    <div class="live-pill">__META_BADGE__</div>
+    <div class="top-right">
+      <button id="btnAvatarMode" class="avatar-mode-btn" title="Avatar görünümünü değiştir">🤖 Canlı Yüz</button>
+      <div class="live-pill">__META_BADGE__</div>
+    </div>
   </div>
 
-  <div class="center-stage">
-    <div class="orb-stage">
-      <div class="halo2"></div>
-      <div id="halo" class="halo"></div>
-      <div id="orb" class="orb" title="Konuşmayı Başlat / Bitir">✦</div>
+  <div class="call-stage">
+    <div class="ai-canvas-wrap">
+      <canvas id="avatarCanvas" width="760" height="320" title="Görüşmeyi Başlat / Bitir"></canvas>
+      <div class="ai-name-tag">✦ Comolokko AI <span id="aiModelPill" style="color:#fbbf24;font-weight:700;">LIVE 4</span></div>
+      <div id="aiWave" class="ai-wave"></div>
     </div>
-    <div id="videoWrap" class="video-wrap">
+    <div id="videoWrap" class="video-wrap mirror">
       <video id="liveVideo" autoplay playsinline webkit-playsinline muted></video>
-      <span id="videoTag" class="video-tag">CANLI GÖRÜNTÜ</span>
+      <span id="videoTag" class="video-tag">📷 SEN</span>
     </div>
   </div>
 
-  <div>
+  <div class="status-block">
     <div id="statusTitle" class="status-title">__HAZIR_BASLIK__</div>
     <div id="statusSub" class="status-sub">__HAZIR_ALT__</div>
   </div>
 
   <div id="transcript" class="transcript-box">
-    <div class="msg sys">🎧 Kulaklık kullanırsan yankı olmaz ve konuşurken sözünü anında kesebilirsin.</div>
+    <div class="msg sys">🎧 Kulaklık kullanırsan yankı olmaz; Comolokko konuşurken istediğin an sözünü kesip karşılıklı konuşabilirsin.</div>
   </div>
 
   <div class="controls">
-    <button id="btnToggle" class="btn btn-start">📞 Başlat</button>
+    <button id="btnVideoStart" class="btn btn-video-start">📹 Görüntülü Başlat</button>
+    <button id="btnToggle" class="btn btn-start">📞 Sesli Başlat</button>
     <button id="btnMute" class="btn btn-sec" disabled>🔇 Sustur</button>
     <button id="btnCam" class="btn btn-sec" disabled>📷 Kamera</button>
     <button id="btnFlip" class="btn btn-sec" style="display:none;" disabled>🔄 Çevir</button>
@@ -528,7 +568,7 @@ def canli_ses_studyo_html(
   </div>
 
   <div class="text-row">
-    <input id="liveTextInput" type="text" placeholder="Görüşme sırasında metin de gönderebilirsin (Enter)..." disabled />
+    <input id="liveTextInput" type="text" placeholder="Görüşme sırasında yazılı not/link de gönderebilirsin (Enter)..." disabled />
     <button id="btnSendText" class="btn btn-sec" style="padding:7px 14px;border-radius:10px;" disabled>Gönder</button>
   </div>
 </div>
@@ -538,13 +578,18 @@ def canli_ses_studyo_html(
 <script>
 const CFG = __CFG_JSON__;
 
-const orb = document.getElementById('orb');
-const halo = document.getElementById('halo');
+const avatarCanvas = document.getElementById('avatarCanvas');
+const avCtx = avatarCanvas.getContext('2d');
+const aiWave = document.getElementById('aiWave');
+const aiModelPill = document.getElementById('aiModelPill');
+const btnAvatarMode = document.getElementById('btnAvatarMode');
+const callTimerEl = document.getElementById('callTimer');
 const dot = document.getElementById('dot');
 const badgeText = document.getElementById('badgeText');
 const statusTitle = document.getElementById('statusTitle');
 const statusSub = document.getElementById('statusSub');
 const transcript = document.getElementById('transcript');
+const btnVideoStart = document.getElementById('btnVideoStart');
 const btnToggle = document.getElementById('btnToggle');
 const btnMute = document.getElementById('btnMute');
 const btnCam = document.getElementById('btnCam');
@@ -558,6 +603,14 @@ const videoTag = document.getElementById('videoTag');
 const frameCanvas = document.getElementById('frameCanvas');
 const frameCtx = frameCanvas.getContext('2d');
 
+// 18-bar audio spectrum visualizer
+const WAVE_BARS = [];
+for (let i = 0; i < 18; i++) {
+  const sp = document.createElement('span');
+  aiWave.appendChild(sp);
+  WAVE_BARS.push(sp);
+}
+
 const hasDisplayMedia = !!(
   (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) ||
   (window.parent && window.parent.navigator && window.parent.navigator.mediaDevices && window.parent.navigator.mediaDevices.getDisplayMedia)
@@ -565,8 +618,10 @@ const hasDisplayMedia = !!(
 const isMobileUA = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
 
 if (CFG.translateMode) {
+  btnVideoStart.style.display = 'none';
   btnCam.style.display = 'none';
   btnScreen.style.display = 'none';
+  btnToggle.textContent = '📞 Tercümanı Başlat';
 } else if (!hasDisplayMedia || isMobileUA) {
   btnScreen.style.display = 'none';
 }
@@ -579,6 +634,8 @@ let camFacing = 'user'; // 'user' | 'environment'
 let videoTimer = null;
 let inCtx = null;
 let outCtx = null;
+let outAnalyser = null;
+let outFreqData = null;
 let processor = null;
 let sourceNode = null;
 let isLive = false;
@@ -588,6 +645,271 @@ let activeSources = [];
 let currentUserBubble = null;
 let currentAiBubble = null;
 let speakingResetTimer = null;
+let callStartTs = 0;
+let timerInterval = null;
+let activeModelName = CFG.model;
+let fallbackTried = false;
+let startWithCamPending = false;
+
+// =========================================================================
+// 60FPS DUDAK SENKRONLU & MİMİKLİ CANLI AI AVATAR MOTORU
+// =========================================================================
+let avatarStyle = 'face'; // 'face' | 'orb'
+let avatarModeState = 'idle'; // 'idle' | 'connecting' | 'listening' | 'speaking' | 'muted'
+let userAudioLevel = 0;
+let aiAudioLevel = 0;
+let mouthOpen = 0;
+let mouthWidth = 0;
+let blinkVal = 0;
+let nextBlinkAt = performance.now() + 2600;
+let gazeX = 0, gazeY = 0, targetGazeX = 0, targetGazeY = 0;
+let nextGazeAt = performance.now() + 1800;
+
+btnAvatarMode.onclick = () => {
+  avatarStyle = (avatarStyle === 'face') ? 'orb' : 'face';
+  btnAvatarMode.textContent = (avatarStyle === 'face') ? '🤖 Canlı Yüz' : '✦ Enerji Küresi';
+};
+
+function drawAvatarLoop(now) {
+  const w = avatarCanvas.width;
+  const h = avatarCanvas.height;
+  const cx = w * 0.5;
+  const cy = h * 0.49;
+
+  // Live FFT read from AI speech output for true syllable-level lip-sync!
+  let liveAiAmp = 0;
+  let liveHiFreq = 0;
+  if (outAnalyser && outFreqData && activeSources.length > 0) {
+    outAnalyser.getByteFrequencyData(outFreqData);
+    let lowSum = 0, hiSum = 0;
+    for (let i = 1; i < 16; i++) lowSum += outFreqData[i];
+    for (let i = 16; i < 42; i++) hiSum += outFreqData[i];
+    liveAiAmp = Math.min(1, (lowSum / (15 * 145)));
+    liveHiFreq = Math.min(1, (hiSum / (26 * 120)));
+  }
+  aiAudioLevel = aiAudioLevel * 0.62 + liveAiAmp * 0.38;
+  userAudioLevel = userAudioLevel * 0.78;
+
+  // Update bottom 18-bar audio wave
+  const waveLvl = avatarModeState === 'speaking' ? aiAudioLevel : (avatarModeState === 'listening' ? userAudioLevel : 0);
+  aiWave.className = 'ai-wave' + (avatarModeState === 'listening' ? ' listening' : '');
+  for (let i = 0; i < WAVE_BARS.length; i++) {
+    const dist = 1 - Math.abs(i - 8.5) / 9.5;
+    let barH = 3;
+    if (waveLvl > 0.02) {
+      const wobble = 0.65 + 0.35 * Math.sin(now * 0.015 + i * 0.85);
+      barH = Math.max(4, Math.min(22, 4 + waveLvl * 20 * dist * wobble));
+    }
+    WAVE_BARS[i].style.height = barH.toFixed(1) + 'px';
+  }
+
+  // Smooth blink & natural gaze micro-movements
+  if (now > nextBlinkAt) {
+    blinkVal = 1.0;
+    nextBlinkAt = now + 2400 + Math.random() * 3400;
+  } else {
+    blinkVal = Math.max(0, blinkVal - 0.14);
+  }
+  if (now > nextGazeAt) {
+    const span = videoMode === 'cam' ? 5.5 : 3.2;
+    targetGazeX = (Math.random() - 0.5) * span;
+    targetGazeY = (Math.random() - 0.5) * (span * 0.65);
+    nextGazeAt = now + 1600 + Math.random() * 2400;
+  }
+  gazeX += (targetGazeX - gazeX) * 0.06;
+  gazeY += (targetGazeY - gazeY) * 0.06;
+
+  // Smooth lip-sync mouth dynamics
+  const targetOpen = avatarModeState === 'speaking' ? Math.min(1, aiAudioLevel * 1.45 + 0.06) : 0;
+  const targetW = avatarModeState === 'speaking' ? (liveHiFreq - 0.3) * 0.55 : 0;
+  mouthOpen += (targetOpen - mouthOpen) * 0.38;
+  mouthWidth += (targetW - mouthWidth) * 0.25;
+
+  avCtx.clearRect(0, 0, w, h);
+
+  // Ambient aura glow behind avatar
+  const glowR = 115 + (avatarModeState === 'speaking' ? aiAudioLevel * 55 : userAudioLevel * 45);
+  const auraColor =
+    avatarModeState === 'speaking'   ? 'rgba(217,119,87,0.42)' :
+    avatarModeState === 'listening'  ? 'rgba(16,185,129,0.36)' :
+    avatarModeState === 'connecting' ? 'rgba(245,158,11,0.32)' :
+    avatarModeState === 'muted'      ? 'rgba(239,68,68,0.22)' :
+                                       'rgba(124,58,237,0.28)';
+  const gBg = avCtx.createRadialGradient(cx, cy, 18, cx, cy, glowR);
+  gBg.addColorStop(0, auraColor);
+  gBg.addColorStop(1, 'rgba(0,0,0,0)');
+  avCtx.fillStyle = gBg;
+  avCtx.beginPath();
+  avCtx.arc(cx, cy, glowR, 0, Math.PI * 2);
+  avCtx.fill();
+
+  // Floating breath bob
+  const bobY = Math.sin(now * 0.0022) * 3.5;
+
+  if (avatarStyle === 'orb') {
+    const r = 64 + waveLvl * 18;
+    const og = avCtx.createRadialGradient(cx - 18, cy - 20 + bobY, 8, cx, cy + bobY, r);
+    if (avatarModeState === 'speaking') {
+      og.addColorStop(0, '#fde68a'); og.addColorStop(0.45, '#d97757'); og.addColorStop(0.85, '#ec4899'); og.addColorStop(1, '#3b0764');
+    } else if (avatarModeState === 'listening') {
+      og.addColorStop(0, '#86efac'); og.addColorStop(0.45, '#10b981'); og.addColorStop(0.85, '#0284c7'); og.addColorStop(1, '#0f172a');
+    } else {
+      og.addColorStop(0, '#ffb499'); og.addColorStop(0.45, '#d97757'); og.addColorStop(0.85, '#7c3aed'); og.addColorStop(1, '#1e1b2e');
+    }
+    avCtx.fillStyle = og;
+    avCtx.beginPath();
+    avCtx.arc(cx, cy + bobY, r, 0, Math.PI * 2);
+    avCtx.fill();
+    avCtx.strokeStyle = 'rgba(255,255,255,0.22)';
+    avCtx.lineWidth = 1.6;
+    avCtx.beginPath();
+    avCtx.arc(cx, cy + bobY, r + 14 + waveLvl * 10, 0, Math.PI * 2);
+    avCtx.stroke();
+  } else {
+    // Expressive Holographic Humanoid AI Face (Sleek, Friendly, Lip-Synced)
+    const fy = cy + bobY;
+    const headTilt = avatarModeState === 'listening' ? Math.sin(now * 0.002) * 0.035 : Math.sin(now * 0.0014) * 0.015;
+    avCtx.save();
+    avCtx.translate(cx, fy);
+    avCtx.rotate(headTilt);
+
+    // Subtle neck & shoulders silhouette
+    const shGrad = avCtx.createLinearGradient(0, 68, 0, 145);
+    shGrad.addColorStop(0, 'rgba(99,102,241,0.38)');
+    shGrad.addColorStop(1, 'rgba(15,17,28,0.0)');
+    avCtx.fillStyle = shGrad;
+    avCtx.beginPath();
+    avCtx.ellipse(0, 126, 98, 44, 0, Math.PI, 0);
+    avCtx.fill();
+
+    // Outer holo ring
+    avCtx.strokeStyle = avatarModeState === 'speaking' ? 'rgba(251,191,36,0.38)' : (avatarModeState === 'listening' ? 'rgba(52,211,153,0.42)' : 'rgba(255,255,255,0.14)');
+    avCtx.lineWidth = 2;
+    avCtx.beginPath();
+    avCtx.arc(0, -4, 92 + waveLvl * 12, 0, Math.PI * 2);
+    avCtx.stroke();
+
+    // Head base (warm futuristic glass-sculpted face)
+    const headGrad = avCtx.createRadialGradient(-22, -36, 12, 0, -4, 86);
+    headGrad.addColorStop(0, '#3a3f63');
+    headGrad.addColorStop(0.55, '#1f2338');
+    headGrad.addColorStop(1, '#121524');
+    avCtx.fillStyle = headGrad;
+    avCtx.beginPath();
+    avCtx.ellipse(0, -6, 70, 82, 0, 0, Math.PI * 2);
+    avCtx.fill();
+    avCtx.strokeStyle = 'rgba(255,255,255,0.22)';
+    avCtx.lineWidth = 1.6;
+    avCtx.stroke();
+
+    // Inner luminous visor mask
+    const maskGrad = avCtx.createLinearGradient(0, -56, 0, 58);
+    maskGrad.addColorStop(0, 'rgba(12,15,28,0.92)');
+    maskGrad.addColorStop(1, 'rgba(22,26,46,0.88)');
+    avCtx.fillStyle = maskGrad;
+    avCtx.beginPath();
+    avCtx.roundRect(-52, -46, 104, 90, 34);
+    avCtx.fill();
+    avCtx.strokeStyle = avatarModeState === 'speaking' ? 'rgba(217,119,87,0.55)' : (avatarModeState === 'listening' ? 'rgba(16,185,129,0.55)' : 'rgba(148,163,184,0.22)');
+    avCtx.lineWidth = 1.4;
+    avCtx.stroke();
+
+    // Eyebrows (expressive lift when speaking/listening)
+    const browLift = avatarModeState === 'speaking' ? -3.5 - aiAudioLevel * 4.5 : (avatarModeState === 'listening' ? -2.5 - userAudioLevel * 3 : 0);
+    avCtx.strokeStyle = avatarModeState === 'speaking' ? '#ffd0be' : (avatarModeState === 'listening' ? '#a7f3d0' : '#cbd5e1');
+    avCtx.lineWidth = 3;
+    avCtx.lineCap = 'round';
+    // Left brow
+    avCtx.beginPath();
+    avCtx.moveTo(-34, -24 + browLift);
+    avCtx.quadraticCurveTo(-22, -30 + browLift, -11, -24 + browLift);
+    avCtx.stroke();
+    // Right brow
+    avCtx.beginPath();
+    avCtx.moveTo(11, -24 + browLift);
+    avCtx.quadraticCurveTo(22, -30 + browLift, 34, -24 + browLift);
+    avCtx.stroke();
+
+    // Eyes (expressive luminous irises + blink + gaze)
+    const eyeH = Math.max(1.8, 12.5 * (1 - blinkVal));
+    const eyeGlow = avatarModeState === 'speaking' ? '#ffb499' : (avatarModeState === 'listening' ? '#6ee7b7' : '#93c5fd');
+    for (const ex of [-22, 22]) {
+      avCtx.save();
+      avCtx.translate(ex + gazeX, -8 + gazeY);
+      avCtx.shadowColor = eyeGlow;
+      avCtx.shadowBlur = 12;
+      avCtx.fillStyle = eyeGlow;
+      avCtx.beginPath();
+      avCtx.ellipse(0, 0, 9.5, eyeH, 0, 0, Math.PI * 2);
+      avCtx.fill();
+      if (eyeH > 4) {
+        avCtx.shadowBlur = 0;
+        avCtx.fillStyle = '#ffffff';
+        avCtx.beginPath();
+        avCtx.arc(-3, -3, 2.6, 0, Math.PI * 2);
+        avCtx.fill();
+      }
+      avCtx.restore();
+    }
+
+    // Cheek subtle glow when smiling/speaking
+    if (avatarModeState === 'speaking' || avatarModeState === 'listening') {
+      avCtx.fillStyle = avatarModeState === 'speaking' ? 'rgba(217,119,87,0.22)' : 'rgba(16,185,129,0.18)';
+      avCtx.beginPath(); avCtx.ellipse(-34, 12, 9, 5, 0, 0, Math.PI * 2); avCtx.fill();
+      avCtx.beginPath(); avCtx.ellipse(34, 12, 9, 5, 0, 0, Math.PI * 2); avCtx.fill();
+    }
+
+    // Real-time Lip-Synced Mouth (Multi-Viseme)
+    const mW = 19 + mouthWidth * 10 + (avatarModeState === 'listening' ? 3 : 0);
+    const mH = 2.5 + mouthOpen * 16;
+    const smileCurve = avatarModeState === 'muted' ? -2 : 5;
+    avCtx.save();
+    avCtx.translate(0, 22);
+    if (mouthOpen > 0.08) {
+      // Open speaking mouth with inner warm resonance glow
+      avCtx.shadowColor = '#fbbf24';
+      avCtx.shadowBlur = 10;
+      avCtx.fillStyle = '#ffb499';
+      avCtx.beginPath();
+      avCtx.moveTo(-mW, 0);
+      avCtx.quadraticCurveTo(0, -mH * 0.45, mW, 0);
+      avCtx.quadraticCurveTo(0, mH * 1.15, -mW, 0);
+      avCtx.closePath();
+      avCtx.fill();
+      // Inner cavity
+      avCtx.shadowBlur = 0;
+      avCtx.fillStyle = 'rgba(24,14,32,0.72)';
+      avCtx.beginPath();
+      avCtx.ellipse(0, mH * 0.22, mW * 0.68, Math.max(1.5, mH * 0.42), 0, 0, Math.PI * 2);
+      avCtx.fill();
+    } else {
+      // Natural calm smile curve
+      avCtx.strokeStyle = eyeGlow;
+      avCtx.shadowColor = eyeGlow;
+      avCtx.shadowBlur = 8;
+      avCtx.lineWidth = 3.2;
+      avCtx.lineCap = 'round';
+      avCtx.beginPath();
+      avCtx.moveTo(-mW * 0.85, 0);
+      avCtx.quadraticCurveTo(0, smileCurve, mW * 0.85, 0);
+      avCtx.stroke();
+    }
+    avCtx.restore();
+
+    avCtx.restore();
+  }
+
+  requestAnimationFrame(drawAvatarLoop);
+}
+requestAnimationFrame(drawAvatarLoop);
+
+function updateCallTimer() {
+  if (!isLive || !callStartTs) return;
+  const s = Math.max(0, Math.floor((Date.now() - callStartTs) / 1000));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  callTimerEl.textContent = `⏱ ${mm}:${ss}`;
+}
 
 function addSys(text) {
   const d = document.createElement('div');
@@ -622,8 +944,8 @@ function appendBubble(who, chunk) {
 }
 
 function setState(mode, title, sub) {
+  avatarModeState = mode || 'idle';
   dot.className = 'dot ' + mode;
-  orb.className = 'orb ' + (mode === 'speaking' ? 'speaking' : (mode === 'listening' ? 'listening' : ''));
   if (title) statusTitle.textContent = title;
   if (sub !== undefined) statusSub.textContent = sub;
   const labels = {
@@ -631,15 +953,9 @@ function setState(mode, title, sub) {
     listening: 'Canlı • Dinliyor',
     speaking: CFG.translateMode ? 'Canlı • Çeviriyor' : 'Canlı • Konuşuyor',
     muted: 'Canlı • Mikrofon Kapalı',
-    '': 'Gemini Live • Hazır'
+    '': 'Gemini 4 Live • Hazır'
   };
-  badgeText.textContent = labels[mode] || 'Gemini Live';
-}
-
-function pulseOrb(level) {
-  const s = 1 + Math.min(0.24, level * 1.4);
-  orb.style.transform = `scale(${s.toFixed(3)})`;
-  halo.style.transform = `scale(${(1 + Math.min(0.35, level * 2.0)).toFixed(3)})`;
+  badgeText.textContent = labels[mode] || 'Gemini 4 Live';
 }
 
 function downsampleTo16k(float32Buf, inputRate) {
@@ -694,19 +1010,19 @@ function playPcm24k(base64Data) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const int16 = new Int16Array(bytes.buffer);
   const float32 = new Float32Array(int16.length);
-  let sumSq = 0;
   for (let i = 0; i < int16.length; i++) {
-    const v = int16[i] / 32768.0;
-    float32[i] = v;
-    sumSq += v * v;
+    float32[i] = int16[i] / 32768.0;
   }
-  pulseOrb(Math.sqrt(sumSq / Math.max(1, float32.length)) * 1.3);
 
   const audioBuf = outCtx.createBuffer(1, float32.length, 24000);
   audioBuf.getChannelData(0).set(float32);
   const src = outCtx.createBufferSource();
   src.buffer = audioBuf;
-  src.connect(outCtx.destination);
+  if (outAnalyser) {
+    src.connect(outAnalyser);
+  } else {
+    src.connect(outCtx.destination);
+  }
   const startAt = Math.max(outCtx.currentTime + 0.015, nextPlayTime);
   src.start(startAt);
   nextPlayTime = startAt + audioBuf.duration;
@@ -717,8 +1033,7 @@ function playPcm24k(base64Data) {
   clearTimeout(speakingResetTimer);
   speakingResetTimer = setTimeout(() => {
     if (isLive && activeSources.length === 0) {
-      setState(isMuted ? 'muted' : 'listening', isMuted ? 'Mikrofon susturuldu' : 'Dinliyorum, konuşabilirsin…', '');
-      pulseOrb(0);
+      setState(isMuted ? 'muted' : 'listening', isMuted ? 'Mikrofon susturuldu' : 'Dinliyorum, konuşabilirsin…', videoMode === 'cam' ? 'Kameran açık — gördüklerim hakkında istediğini sorabilirsin.' : '');
     }
   }, Math.max(250, (nextPlayTime - outCtx.currentTime) * 1000 + 180));
 }
@@ -767,14 +1082,16 @@ async function toggleVideoMode(targetMode) {
   try {
     if (targetMode === 'cam') {
       videoStream = await getMediaDevice('getUserMedia', { video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: camFacing }, audio: false });
-      videoTag.textContent = camFacing === 'environment' ? '📷 ARKA KAMERA' : '📷 ÖN KAMERA';
+      videoTag.textContent = camFacing === 'environment' ? '📷 ARKA KAMERA' : '📷 SEN';
+      videoWrap.classList.toggle('mirror', camFacing === 'user');
       btnCam.className = 'btn btn-active';
       btnCam.textContent = '📷 Kamerayı Kapat';
       btnFlip.style.display = 'inline-flex';
       btnFlip.disabled = false;
     } else {
       videoStream = await getMediaDevice('getDisplayMedia', { video: { frameRate: 5 }, audio: false });
-      videoTag.textContent = '🖥️ CANLI EKRAN';
+      videoTag.textContent = '🖥️ EKRANIN';
+      videoWrap.classList.remove('mirror');
       btnScreen.className = 'btn btn-active';
       btnScreen.textContent = '🖥️ Paylaşımı Durdur';
       btnFlip.style.display = 'none';
@@ -786,7 +1103,7 @@ async function toggleVideoMode(targetMode) {
     const vTrack = videoStream.getVideoTracks()[0];
     if (vTrack) vTrack.onended = () => stopVideoShare();
 
-    addSys(targetMode === 'cam' ? '📷 Canlı kamera açıldı — gösterdiğin her şeyi Comolokko anında görüyor!' : '🖥️ Ekran paylaşımı açıldı — ekranındaki kodu/soruyu konuşarak sorabilirsin!');
+    addSys(targetMode === 'cam' ? '📷 Canlı kamera açıldı — Comolokko seni ve gösterdiklerini gerçek zamanlı görüyor!' : '🖥️ Ekran paylaşımı açıldı — ekranındaki kodu/soruyu konuşarak sorabilirsin!');
     videoTimer = setInterval(() => {
       if (!isLive || !ws || ws.readyState !== WebSocket.OPEN || !liveVideo.videoWidth) return;
       frameCtx.drawImage(liveVideo, 0, 0, frameCanvas.width, frameCanvas.height);
@@ -804,14 +1121,131 @@ async function toggleVideoMode(targetMode) {
   }
 }
 
-async function startLive() {
+function connectLiveWs(modelToUse) {
+  activeModelName = modelToUse;
+  aiModelPill.textContent = modelToUse.includes('gemini-4') ? 'LIVE 4' : 'LIVE 3.8';
+  const uri = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(CFG.token)}`;
+  ws = new WebSocket(uri);
+
+  ws.onopen = () => {
+    let setupObj;
+    if (CFG.translateMode) {
+      setupObj = {
+        setup: {
+          model: modelToUse,
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            translationConfig: {
+              targetLanguageCode: CFG.targetLang,
+              echoTargetLanguage: true
+            }
+          },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {}
+        }
+      };
+    } else {
+      setupObj = {
+        setup: {
+          model: modelToUse,
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: CFG.voice } } }
+          },
+          systemInstruction: { parts: [{ text: CFG.system }] },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {}
+        }
+      };
+    }
+    ws.send(JSON.stringify(setupObj));
+  };
+
+  ws.onmessage = async (evt) => {
+    try {
+      const txt = (evt.data instanceof Blob) ? await evt.data.text() : evt.data;
+      const msg = JSON.parse(txt);
+
+      if (msg.setupComplete) {
+        isLive = true;
+        isMuted = false;
+        callStartTs = Date.now();
+        callTimerEl.classList.add('on');
+        callTimerEl.textContent = '⏱ 00:00';
+        clearInterval(timerInterval);
+        timerInterval = setInterval(updateCallTimer, 1000);
+
+        btnVideoStart.style.display = 'none';
+        btnToggle.disabled = false;
+        btnToggle.className = 'btn btn-stop';
+        btnToggle.textContent = '🔴 Görüşmeyi Bitir';
+        btnMute.disabled = false;
+        btnCam.disabled = false;
+        btnScreen.disabled = false;
+        liveTextInput.disabled = false;
+        btnSendText.disabled = false;
+        setState('listening', 'Bağlandı! Karşılıklı konuşabilirsin…', CFG.translateMode ? 'Konuştuğun anında hedef dile çevrilecek.' : 'Konuşmaya başla — kamera veya ekran paylaşımıyla her şeyi gösterebilirsin.');
+        addSys(`✅ Canlı bağlantı kuruldu (${modelToUse.replace('models/', '')})!`);
+        startMicStreaming();
+        if (startWithCamPending && !CFG.translateMode) {
+          startWithCamPending = false;
+          await toggleVideoMode('cam');
+        }
+        return;
+      }
+
+      const sc = msg.serverContent;
+      if (!sc) return;
+
+      if (sc.interrupted) {
+        stopPlaybackQueue();
+        currentAiBubble = null;
+        setState(isMuted ? 'muted' : 'listening', 'Seni dinliyorum…', '');
+      }
+      if (sc.inputTranscription && sc.inputTranscription.text) appendBubble('user', sc.inputTranscription.text);
+      if (sc.outputTranscription && sc.outputTranscription.text) appendBubble('ai', sc.outputTranscription.text);
+      if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
+        for (const p of sc.modelTurn.parts) {
+          if (p.inlineData && p.inlineData.data) playPcm24k(p.inlineData.data);
+        }
+      }
+      if (sc.turnComplete) { currentAiBubble = null; currentUserBubble = null; }
+    } catch (err) {}
+  };
+
+  ws.onerror = () => {
+    if (!isLive && !fallbackTried && CFG.fallbackModel && modelToUse !== CFG.fallbackModel) {
+      fallbackTried = true;
+      addSys('⚡ Yedek canlı kanala geçiliyor (Gemini 3.8 Live)...');
+      try { ws.close(); } catch (e) {}
+      connectLiveWs(CFG.fallbackModel);
+      return;
+    }
+    addSys('⚠️ Canlı ses bağlantısında geçici hata oluştu. Yukarıdan "Yeni Oturum"a basıp tekrar dene.');
+  };
+  ws.onclose = () => {
+    if (!isLive && !fallbackTried && CFG.fallbackModel && modelToUse !== CFG.fallbackModel) {
+      fallbackTried = true;
+      connectLiveWs(CFG.fallbackModel);
+      return;
+    }
+    const wasLive = isLive;
+    stopLive(false);
+    if (wasLive) addSys('📞 Görüşme sona erdi.');
+  };
+}
+
+async function startLive(withCamera = false) {
   if (isLive) return;
   if (!CFG.token) {
     addSys('⚠️ Geçici oturum anahtarı alınamadı — lütfen "Yeni Oturum"a bas.');
     return;
   }
-  setState('connecting', 'Mikrofon bağlanıyor…', 'Gemini Live bağlantısı kuruluyor');
+  fallbackTried = false;
+  startWithCamPending = !!withCamera;
+  setState('connecting', withCamera ? 'Kamera ve mikrofon bağlanıyor…' : 'Mikrofon bağlanıyor…', 'Gemini 4 Live bağlantısı kuruluyor');
   btnToggle.disabled = true;
+  btnVideoStart.disabled = true;
 
   try {
     micStream = await getMediaDevice('getUserMedia', {
@@ -826,92 +1260,14 @@ async function startLive() {
       outCtx = new AudioCtx();
     }
     if (outCtx.state === 'suspended') await outCtx.resume();
+    outAnalyser = outCtx.createAnalyser();
+    outAnalyser.fftSize = 128;
+    outAnalyser.smoothingTimeConstant = 0.65;
+    outAnalyser.connect(outCtx.destination);
+    outFreqData = new Uint8Array(outAnalyser.frequencyBinCount);
     nextPlayTime = outCtx.currentTime;
 
-    const uri = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(CFG.token)}`;
-    ws = new WebSocket(uri);
-
-    ws.onopen = () => {
-      let setupObj;
-      if (CFG.translateMode) {
-        setupObj = {
-          setup: {
-            model: CFG.model,
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              translationConfig: {
-                targetLanguageCode: CFG.targetLang,
-                echoTargetLanguage: true
-              }
-            },
-            inputAudioTranscription: {},
-            outputAudioTranscription: {}
-          }
-        };
-      } else {
-        setupObj = {
-          setup: {
-            model: CFG.model,
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: CFG.voice } } }
-            },
-            systemInstruction: { parts: [{ text: CFG.system }] },
-            inputAudioTranscription: {},
-            outputAudioTranscription: {}
-          }
-        };
-      }
-      ws.send(JSON.stringify(setupObj));
-    };
-
-    ws.onmessage = async (evt) => {
-      try {
-        const txt = (evt.data instanceof Blob) ? await evt.data.text() : evt.data;
-        const msg = JSON.parse(txt);
-
-        if (msg.setupComplete) {
-          isLive = true;
-          isMuted = false;
-          btnToggle.disabled = false;
-          btnToggle.className = 'btn btn-stop';
-          btnToggle.textContent = '🔴 Bitir';
-          btnMute.disabled = false;
-          btnCam.disabled = false;
-          btnScreen.disabled = false;
-          liveTextInput.disabled = false;
-          btnSendText.disabled = false;
-          setState('listening', 'Bağlandı! Konuşabilirsin…', CFG.translateMode ? 'Konuştuğun anında hedef dile çevrilecek.' : 'İstersen 📷 Kamera veya 🖥️ Ekran Paylaş da açabilirsin.');
-          addSys('✅ Canlı bağlantı kuruldu!');
-          startMicStreaming();
-          return;
-        }
-
-        const sc = msg.serverContent;
-        if (!sc) return;
-
-        if (sc.interrupted) {
-          stopPlaybackQueue();
-          currentAiBubble = null;
-          setState(isMuted ? 'muted' : 'listening', 'Seni dinliyorum…', '');
-        }
-        if (sc.inputTranscription && sc.inputTranscription.text) appendBubble('user', sc.inputTranscription.text);
-        if (sc.outputTranscription && sc.outputTranscription.text) appendBubble('ai', sc.outputTranscription.text);
-        if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
-          for (const p of sc.modelTurn.parts) {
-            if (p.inlineData && p.inlineData.data) playPcm24k(p.inlineData.data);
-          }
-        }
-        if (sc.turnComplete) { currentAiBubble = null; currentUserBubble = null; }
-      } catch (err) {}
-    };
-
-    ws.onerror = () => addSys('⚠️ Canlı ses bağlantısında geçici hata oluştu. Yukarıdan "Yeni Oturum"a basıp tekrar dene.');
-    ws.onclose = () => {
-      const wasLive = isLive;
-      stopLive(false);
-      if (wasLive) addSys('📞 Görüşme sona erdi.');
-    };
+    connectLiveWs(CFG.model);
   } catch (err) {
     addSys('⚠️ Mikrofon izni verilmedi: ' + (err.message || err));
     stopLive(false);
@@ -1005,7 +1361,6 @@ function startMicStreaming() {
       }
       activeFrames++;
 
-      // Autocorrelation F0 (74 Hz - 363 Hz -> lag 44..215)
       if (sq > 1e-6) {
         let bestLag = -1, bestVal = 0.42;
         for (let lag = 44; lag <= 215; lag++) {
@@ -1059,7 +1414,7 @@ function startMicStreaming() {
     if (Math.sqrt(sq / pcm16.length) < 0.014) return;
     vpRing.push(f32);
     vpRingLen += f32.length;
-    if (vpRingLen < 18000) return; // ~1.12 sn aktif konuşma biriktir
+    if (vpRingLen < 18000) return;
 
     const merged = new Float32Array(vpRingLen);
     let off = 0;
@@ -1105,7 +1460,9 @@ function startMicStreaming() {
     const input = e.inputBuffer.getChannelData(0);
     let sum = 0;
     for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
-    if (activeSources.length === 0) pulseOrb(Math.sqrt(sum / input.length) * 2.2);
+    if (activeSources.length === 0) {
+      userAudioLevel = Math.min(1, Math.sqrt(sum / input.length) * 3.8);
+    }
     const pcm16 = downsampleTo16k(input, inCtx.sampleRate);
     feedVoiceprint(pcm16);
     ws.send(JSON.stringify({ realtimeInput: { audio: { data: int16ToBase64(pcm16), mimeType: 'audio/pcm;rate=16000' } } }));
@@ -1117,7 +1474,11 @@ function startMicStreaming() {
 function stopLive(closeWs = true) {
   isLive = false;
   isMuted = false;
+  startWithCamPending = false;
   clearTimeout(speakingResetTimer);
+  clearInterval(timerInterval);
+  callStartTs = 0;
+  callTimerEl.classList.remove('on');
   stopPlaybackQueue();
   stopVideoShare();
   try { if (processor) { processor.disconnect(); processor = null; } } catch (e) {}
@@ -1125,13 +1486,20 @@ function stopLive(closeWs = true) {
   try { if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; } } catch (e) {}
   try { if (inCtx) { inCtx.close(); inCtx = null; } } catch (e) {}
   try { if (outCtx) { outCtx.close(); outCtx = null; } } catch (e) {}
+  outAnalyser = null;
+  outFreqData = null;
   try { if (closeWs && ws && ws.readyState <= 1) ws.close(); } catch (e) {}
   ws = null;
-  pulseOrb(0);
-  setState('', 'Görüşme Sonlandırıldı', 'Tekrar konuşmak için Başlat veya "Yeni Oturum"a bas.');
+  userAudioLevel = 0;
+  aiAudioLevel = 0;
+  setState('', 'Görüşme Sonlandırıldı', 'Tekrar görüşmek için Görüntülü/Sesli Başlat veya "Yeni Oturum"a bas.');
+  if (!CFG.translateMode) {
+    btnVideoStart.style.display = 'inline-flex';
+    btnVideoStart.disabled = false;
+  }
   btnToggle.disabled = false;
   btnToggle.className = 'btn btn-start';
-  btnToggle.textContent = '📞 Başlat';
+  btnToggle.textContent = CFG.translateMode ? '📞 Tercümanı Başlat' : '📞 Sesli Başlat';
   btnMute.disabled = true;
   btnMute.textContent = '🔇 Sustur';
   btnCam.disabled = true;
@@ -1149,8 +1517,9 @@ function sendLiveText() {
   liveTextInput.value = '';
 }
 
-btnToggle.onclick = () => { if (isLive) stopLive(true); else startLive(); };
-orb.onclick = () => { if (isLive) stopLive(true); else startLive(); };
+btnVideoStart.onclick = () => startLive(true);
+btnToggle.onclick = () => { if (isLive) stopLive(true); else startLive(false); };
+avatarCanvas.onclick = () => { if (isLive) stopLive(true); else startLive(CFG.defaultVideo); };
 btnCam.onclick = () => toggleVideoMode('cam');
 btnFlip.onclick = async () => {
   if (!isLive || videoMode !== 'cam') return;
